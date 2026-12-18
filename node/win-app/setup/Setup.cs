@@ -1,0 +1,206 @@
+// Waffles-setup.exe: install Waffles for this Windows user, with a window.
+//
+//   1. Stop a running Waffles (or yapping) for this home: `yap service stop`.
+//   2. Put yap.exe, WafflesApp.exe and WebView2's files in %USERPROFILE%\.yapping\bin
+//      (files in use are renamed *.old first, as install.ps1 does), and the old
+//      yapping.exe goes.
+//   3. Put that folder on the user's PATH (so `yap` works in a new terminal).
+//   4. `yap service install`: starts the tray app now and at every login.
+//   5. Open the app's window, which asks you to sign in (the browser does the
+//      rest and the window moves on by itself).
+//   6. Add Waffles to Claude Code, if Claude Code is here.
+//   7. A Start menu entry, and an entry under Settings › Apps to uninstall.
+//
+//   Waffles-setup.exe /quiet       the same, no window (for scripts and tests)
+//   Waffles-setup.exe /uninstall   remove the program (keys and messages stay)
+// YAP_HOME and YAP_SERVER mean what they mean to yap.exe.
+
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace WafflesSetup {
+  static class P {
+    public static readonly string Home = (Environment.GetEnvironmentVariable("YAP_HOME") is string h && h.Length > 0 ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".yapping")).TrimEnd('\\', '/');
+    public static readonly string Bin = Path.Combine(Home, "bin");
+    public static readonly string Yap = Path.Combine(Bin, "yap.exe");
+    public static readonly string App = Path.Combine(Bin, "WafflesApp.exe");
+    public static readonly string Log = Path.Combine(Path.GetTempPath(), "Waffles-setup.log");
+    public static void Say(string s) { try { File.AppendAllText(Log, DateTime.Now.ToString("s") + " " + s + Environment.NewLine); } catch { } }
+  }
+
+  static class Steps {
+    static int Run(string exe, string args, int waitMs = 60000) {
+      try {
+        var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.EnvironmentVariables["YAP_HOME"] = P.Home;
+        var p = Process.Start(psi);
+        var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(waitMs)) { P.Say($"{Path.GetFileName(exe)} {args}: still running after {waitMs} ms"); return -1; }
+        P.Say($"{Path.GetFileName(exe)} {args} → {p.ExitCode} {o.Result.Trim()} {e.Result.Trim()}");
+        return p.ExitCode;
+      } catch (Exception x) { P.Say($"{exe} {args}: {x.Message}"); return -1; }
+    }
+
+    public static void Install(Action<string> status) {
+      bool was = File.Exists(P.Yap);
+      status(was ? "Stopping the running copy…" : "Getting ready…");
+      Directory.CreateDirectory(P.Bin);
+      if (was) Run(P.Yap, "service stop");
+      foreach (var f in Directory.GetFiles(P.Bin, "*.old")) try { File.Delete(f); } catch { }
+
+      status("Copying Waffles…");
+      using (var s = typeof(Steps).Assembly.GetManifestResourceStream("payload.zip"))
+      using (var zip = new ZipArchive(s, ZipArchiveMode.Read)) {
+        foreach (var e in zip.Entries) {
+          if (e.FullName.EndsWith("/")) continue;
+          var dst = Path.GetFullPath(Path.Combine(P.Bin, e.FullName));
+          if (!dst.StartsWith(P.Bin + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+          Directory.CreateDirectory(Path.GetDirectoryName(dst));
+          if (File.Exists(dst)) {
+            // A running program can't be overwritten, but it can be renamed.
+            try { File.Delete(dst); } catch { File.Move(dst, dst + "." + DateTime.Now.Ticks + ".old"); }
+          }
+          e.ExtractToFile(dst);
+        }
+      }
+      // Before the rename the tray app was yapping.exe.
+      foreach (var old in new[] { "yapping.exe", "yapping.exe.config" }) {
+        var p = Path.Combine(P.Bin, old);
+        if (File.Exists(p)) try { File.Delete(p); } catch { try { File.Move(p, p + "." + DateTime.Now.Ticks + ".old"); } catch { } }
+      }
+      // The command is `waffles`: a shim beside yap.exe (as install.ps1 writes it).
+      File.WriteAllText(Path.Combine(P.Bin, "waffles.cmd"), "@\"%~dp0yap.exe\" %*\r\n", Encoding.ASCII);
+      // Self, for uninstalling from Settings › Apps.
+      try { File.Copy(Application.ExecutablePath, Path.Combine(P.Bin, "Waffles-setup.exe"), true); } catch { }
+
+      status("Adding Waffles to your PATH…");
+      var path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
+      var parts = path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase)).ToList();
+      parts.Add(P.Bin);
+      var next = string.Join(";", parts);
+      if (next != path) Environment.SetEnvironmentVariable("Path", next, EnvironmentVariableTarget.User);
+
+      status("Starting Waffles…");
+      Run(P.Yap, "service install");
+
+      // Start menu, and Settings › Apps.
+      try {
+        var menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Waffles.lnk");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic lnk = shell.CreateShortcut(menu);
+        lnk.TargetPath = P.App; lnk.WorkingDirectory = P.Bin; lnk.Description = "Waffles"; lnk.IconLocation = P.App + ",0";
+        lnk.Save();
+      } catch (Exception x) { P.Say("shortcut: " + x.Message); }
+      try {
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Waffles")) {
+          k.SetValue("DisplayName", "Waffles");
+          k.SetValue("Publisher", "Waffles");
+          k.SetValue("DisplayIcon", P.App + ",0");
+          k.SetValue("DisplayVersion", typeof(Steps).Assembly.GetName().Version.ToString(3));
+          k.SetValue("InstallLocation", P.Bin);
+          k.SetValue("UninstallString", "\"" + Path.Combine(P.Bin, "Waffles-setup.exe") + "\" /uninstall");
+          k.SetValue("NoModify", 1, RegistryValueKind.DWord); k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+      } catch (Exception x) { P.Say("uninstall entry: " + x.Message); }
+
+      // Claude Code, if it's here (as install.ps1 does).
+      var claude = Where("claude.exe") ?? Where("claude.cmd");
+      if (claude != null && Run(claude, "mcp get waffles", 20000) != 0 && Run(claude, "mcp get yapping", 20000) != 0) Run(claude, $"mcp add -s user waffles \"{P.Yap}\" mcp", 30000);
+    }
+
+    public static void Uninstall() {
+      if (File.Exists(P.Yap)) Run(P.Yap, "service uninstall");
+      foreach (var n in new[] { "yap.exe", "waffles.cmd", "yapd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "yapping.exe", "yapping.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
+        var p = Path.Combine(P.Bin, n);
+        try { if (File.Exists(p)) File.Delete(p); } catch { }
+      }
+      try { Directory.Delete(Path.Combine(P.Bin, "runtimes"), true); } catch { }
+      try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Waffles.lnk")); } catch { }
+      try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Waffles", false); } catch { }
+      var path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
+      var next = string.Join(";", path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase)));
+      if (next != path) Environment.SetEnvironmentVariable("Path", next, EnvironmentVariableTarget.User);
+      // This exe can't delete itself while it runs: Windows does, after a moment.
+      try { Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Path.Combine(P.Bin, "Waffles-setup.exe") + "\"") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+    }
+
+    static string Where(string exe) {
+      foreach (var d in (Environment.GetEnvironmentVariable("Path") + ";" + Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User)).Split(';')) {
+        try { var p = Path.Combine(d.Trim(), exe); if (d.Length > 0 && File.Exists(p)) return p; } catch { }
+      }
+      var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", exe);
+      return File.Exists(local) ? local : null;
+    }
+  }
+
+  sealed class Window : Form {
+    readonly Label title = new Label { AutoSize = false, Font = new Font("Segoe UI Semibold", 15f), ForeColor = Color.FromArgb(0x15, 0x15, 0x15), Height = 36 };
+    readonly Label body = new Label { AutoSize = false, Font = new Font("Segoe UI", 10f), ForeColor = Color.FromArgb(0x44, 0x44, 0x44) };
+    readonly Button done = new Button { Text = "Close", Width = 110, Height = 32, Visible = false, FlatStyle = FlatStyle.System };
+
+    public Window() {
+      Text = "Waffles setup";
+      using (var s = typeof(Window).Assembly.GetManifestResourceStream("Waffles.ico")) Icon = new Icon(s);
+      BackColor = Color.White;
+      FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+      StartPosition = FormStartPosition.CenterScreen;
+      AutoScaleMode = AutoScaleMode.Dpi;
+      ClientSize = new Size(560, 340);
+      var logo = new PictureBox { Image = new Icon(Icon, 64, 64).ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(28, 28), Size = new Size(64, 64) };
+      title.Location = new Point(110, 30); title.Width = 420;
+      body.Location = new Point(112, 70); body.Size = new Size(420, 210);
+      done.Location = new Point(ClientSize.Width - done.Width - 24, ClientSize.Height - done.Height - 18);
+      done.Click += (s, e) => Close();
+      Controls.AddRange(new Control[] { logo, title, body, done });
+      title.Text = "Installing Waffles";
+      body.Text = "Just a moment…";
+      Shown += async (s, e) => await Go();
+    }
+
+    async Task Go() {
+      try {
+        await Task.Run(() => Steps.Install(m => BeginInvoke((Action)(() => body.Text = m))));
+        title.Text = "Waffles is installed";
+        body.Text = "Sign in, in the Waffles window that just opened: it sends you to your browser and comes back by itself.\n\n"
+          + "Waffles sits in the tray (the ^ by the clock) and starts when you sign in to Windows.\n\n"
+          + "WhatsApp on Windows: activity only. Waffles sees who wrote and when, not the words (WhatsApp for Windows keeps them encrypted).";
+        // The window: sign-in is the first thing it asks.
+        try { Process.Start(new ProcessStartInfo(P.App) { UseShellExecute = false, WorkingDirectory = P.Bin }); } catch (Exception x) { P.Say("open: " + x.Message); }
+      } catch (Exception x) {
+        P.Say("install failed: " + x);
+        title.Text = "Waffles couldn't be installed";
+        body.Text = x.Message + "\n\nThe details are in " + P.Log + ". Or install from PowerShell instead:\nirm https://yap.luqmaan.dev/install.ps1 | iex";
+      }
+      done.Visible = true;
+      done.Focus();
+    }
+  }
+
+  static class Program {
+    [STAThread]
+    static int Main(string[] args) {
+      bool quiet = args.Any(a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase) || a == "--quiet");
+      if (args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase) || a == "--uninstall")) {
+        Steps.Uninstall();
+        if (!quiet) MessageBox.Show("Waffles is removed. Your keys and messages are still in " + P.Home + ".", "Waffles");
+        return 0;
+      }
+      if (quiet) {
+        try { Steps.Install(m => P.Say(m)); P.Say("installed"); return 0; } catch (Exception x) { P.Say("install failed: " + x); return 1; }
+      }
+      Application.EnableVisualStyles();
+      Application.SetCompatibleTextRenderingDefault(false);
+      Application.Run(new Window());
+      return 0;
+    }
+  }
+}

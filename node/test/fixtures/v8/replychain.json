@@ -1,0 +1,26 @@
+{
+ "conversationId": "19:abc@thread.v2",
+ "replyChainId": "1768557031836",
+ "version": 1768557031836,
+ "messageMap": {
+  "1768557031836": {
+   "id": "1768557031836",
+   "content": "<div>Hello &amp; welcome</div>",
+   "imDisplayName": "Ann Lee (Org)",
+   "originalArrivalTime": 1768557031836,
+   "messageType": "RichText/Html",
+   "creator": "8:orgid:aaaa-bbbb",
+   "isSentByCurrentUser": false,
+   "properties": {
+    "edittime": 0
+   }
+  },
+  "1768557031999": {
+   "id": "1768557031999",
+   "content": "ünïcödé ✓ emoji 😀 日本語",
+   "composetime": "2026-01-16T10:00:00.000Z",
+   "messageType": "Text",
+   "isSentByCurrentUser": true
+  }
+ }
+}

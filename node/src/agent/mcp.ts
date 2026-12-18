@@ -1,0 +1,81 @@
+// `waffles agent-mcp`: the MCP server one always-on turn talks to (started by
+// the harness, never by a person). It holds the turn's token ($YAP_TURN) and
+// nothing else: no owner token, no other methods. It asks the node which
+// tools this turn has and lists only those; each call goes to the node's
+// `agent_tool`, which checks it against the turn.
+
+import { McpServer } from '@modelcontextprotocol/server'
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
+import * as z from 'zod/v4'
+import { apiInfo, yapHome } from '../paths'
+
+const TOOLS: Record<string, { description: string; shape: Record<string, z.ZodType> }> = {
+  answer: {
+    description: "Answer their agent's question, once, on the agent stream (no person sees it). Only what you were given for this person.",
+    shape: { text: z.string().min(1).max(4000).describe('The answer, for their agent') },
+  },
+  share_context: {
+    description: 'Give their agent the context for what the two people just said, once, on the agent stream (no person sees it).',
+    shape: { text: z.string().min(1).max(4000).describe('The context, for their agent') },
+  },
+  ask: {
+    description: 'Ask their agent one specific question, once, on the agent stream.',
+    shape: { text: z.string().min(1).max(1000) },
+  },
+  propose: {
+    description: 'Suggest a short reply (or a link) your owner can send with one tap. Nothing is sent unless they tap it.',
+    shape: {
+      label: z.string().min(1).max(200).describe('One line your owner reads, e.g. "Reply: Thu 3pm works?"'),
+      text: z.string().max(280).optional().describe('The reply, in your owner\'s voice'),
+      url: z.string().max(2000).optional().describe('Or a link to send'),
+      title: z.string().max(200).optional(),
+      detail: z.string().max(500).optional(),
+      action: z.string().max(30).optional().describe('Button label (default "Send")'),
+    },
+  },
+  note_for_owner: {
+    description: "Add one line to your owner's digest (they read it when they look; nobody is interrupted).",
+    shape: { text: z.string().min(1).max(300), why: z.string().max(200).optional() },
+  },
+  sorted: {
+    description: 'Record what the two agents settled, for your owner: a short line shown under the message ("Your agents sorted: …") with the detail one tap away.',
+    shape: { line: z.string().min(1).max(140), detail: z.string().max(800).optional() },
+  },
+  picture_add: {
+    description: "Add a short item to your owner's picture of what they care about now.",
+    shape: { text: z.string().min(1).max(120), kind: z.enum(['working_on', 'looking_for', 'news', 'interest']).optional() },
+  },
+  picture_drop: {
+    description: 'Drop an item you added earlier that is clearly stale (by id).',
+    shape: { id: z.string() },
+  },
+}
+
+export async function runAgentMcp() {
+  const token = process.env.YAP_TURN || ''
+  const home = yapHome()
+  const base = process.env.YAP_API_BASE || `http://127.0.0.1:${apiInfo(home)?.port ?? 7790}`
+  const call = async (tool: string, args: Record<string, unknown> = {}) => {
+    const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-turn': token }, body: JSON.stringify({ method: 'agent_tool', params: { tool, args } }) })
+    const body: any = await res.json().catch(() => ({}))
+    if (body.error) throw new Error(body.error.message || body.error.code)
+    return body.result
+  }
+  let names: string[] = []
+  try { names = (await call('_tools')).tools } catch (e) { console.error('[waffles agent-mcp]', (e as Error).message) }
+  const server = new McpServer({ name: 'yapping-agent', version: '1' }, { instructions: 'Tools for one always-on Waffles turn. Each acts only on the chat and person this turn is about.' })
+  for (const name of names) {
+    const t = TOOLS[name]
+    if (!t) continue
+    server.registerTool(name, { description: t.description, inputSchema: z.object(t.shape) }, async (args: Record<string, unknown>) => {
+      try {
+        return { content: [{ type: 'text' as const, text: JSON.stringify(await call(name, args)) }] }
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text' as const, text: (e as Error).message }] }
+      }
+    })
+  }
+  const transport = new StdioServerTransport()
+  process.stdin.on('end', () => process.exit(0))
+  await server.connect(transport)
+}

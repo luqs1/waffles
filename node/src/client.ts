@@ -1,0 +1,93 @@
+// A tiny client for the local API, used by `waffles mcp` and the CLI.
+
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { connect } from 'node:net'
+import { apiInfo, apiPort, homeId, localPort, yapHome } from './paths'
+
+export class LocalError extends Error {
+  constructor(public code: string, message: string, public data?: Record<string, unknown>) {
+    super(message)
+  }
+}
+
+export function localClient(opts: { home?: string; base?: string } = {}) {
+  const home = opts.home || yapHome()
+  const fixed = (opts.base || process.env.YAP_API || '').replace(/\/+$/, '') || null
+  let found: string | null = fixed
+  const token = () => {
+    const p = join(home, 'local-token')
+    return existsSync(p) ? readFileSync(p, 'utf8').trim() : ''
+  }
+
+  // Is a Waffles node (not some other program) answering at this base?
+  async function probe(base: string, ms = 1500): Promise<any | null> {
+    try {
+      const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(ms) })
+      const body: any = await r.json()
+      return body?.app === 'yapping' && body.ok && (fixed || body.home === homeId(home)) ? body : null
+    } catch {
+      return null
+    }
+  }
+
+  // Where this home's node is: the port it wrote down, or the default.
+  async function locate(ms = 1500): Promise<{ base: string; health: any } | null> {
+    const ports = [...new Set([apiPort(home), localPort()].filter((p): p is number => !!p))]
+    for (const base of fixed ? [fixed] : ports.map((p) => `http://127.0.0.1:${p}`)) {
+      const h = await probe(base, ms)
+      if (h) return { base, health: h }
+    }
+    return null
+  }
+
+  // No answer in time is not the same as not running. The node wrote down
+  // its port and process when it started: if that process is alive and still
+  // holds the port, it is there, just too busy to answer right now.
+  async function alive(): Promise<{ pid: number; port: number } | null> {
+    const info = fixed ? undefined : apiInfo(home)
+    if (!info?.pid) return null
+    try { process.kill(info.pid, 0) } catch { return null }
+    const listening = await new Promise<boolean>((res) => {
+      const s = connect({ host: '127.0.0.1', port: info.port })
+      const done = (ok: boolean) => { s.destroy(); res(ok) }
+      s.once('connect', () => done(true))
+      s.once('error', () => done(false))
+      s.setTimeout(800, () => done(false))
+    })
+    return listening ? { pid: info.pid, port: info.port } : null
+  }
+
+  async function rpc<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const base = found || (found = (await locate())?.base ?? null)
+    const down = () => new LocalError('node_down', "Your Waffles node isn't running on this Mac.")
+    if (!base) throw down()
+    let res: Response
+    try {
+      res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-token': token() }, body: JSON.stringify({ method, params }) })
+    } catch {
+      if (!fixed) found = null
+      throw down()
+    }
+    const body: any = await res.json().catch(() => ({}))
+    if (body.error) throw new LocalError(body.error.code || 'error', body.error.message || String(body.error), body.error.data)
+    return body.result as T
+  }
+
+  // ok: it answered. busy: it is running but didn't answer, even given
+  // `patientMs` more (never a reason to reinstall or start another).
+  // Neither: nothing is running for this home.
+  async function health(o: { patientMs?: number } = {}): Promise<{ ok: boolean; busy?: boolean | string | null; pid?: number; version?: string; connected?: boolean; signedIn?: boolean; base?: string }> {
+    let l = await locate()
+    if (!l) {
+      const there = await alive()
+      if (!there) return { ok: false }
+      l = await locate(o.patientMs ?? 6000)
+      if (!l) return { ok: false, busy: true, pid: there.pid, base: `http://127.0.0.1:${there.port}` }
+    }
+    found = l.base
+    return { ...l.health, base: l.base }
+  }
+
+  return { rpc, health, probe, token }
+}

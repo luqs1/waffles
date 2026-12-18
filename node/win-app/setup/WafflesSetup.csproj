@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Waffles-setup.exe: the Windows installer people download from the site.
+       One file: the node (yap.exe) and the tray app (WafflesApp.exe + WebView2)
+       ride inside as payload.zip, which build.sh makes first. Per-user, no
+       administrator: the same steps as install.ps1, with a window instead of
+       a terminal. .NET Framework 4.8, so nothing else to install. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Waffles-setup</AssemblyName>
+    <RootNamespace>WafflesSetup</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationManifest>../app.manifest</ApplicationManifest>
+    <ApplicationIcon>../Waffles.ico</ApplicationIcon>
+    <Version>0.2.0</Version>
+    <Product>Waffles</Product>
+    <AssemblyTitle>Waffles setup</AssemblyTitle>
+    <Description>Waffles setup</Description>
+    <Company>Waffles</Company>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../Waffles.ico" LogicalName="Waffles.ico" />
+    <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="Microsoft.CSharp" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

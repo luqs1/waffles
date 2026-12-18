@@ -1,0 +1,10 @@
+[
+ {
+  "$error": "boom",
+  "name": "Error"
+ },
+ {
+  "$error": "bad type",
+  "name": "TypeError"
+ }
+]

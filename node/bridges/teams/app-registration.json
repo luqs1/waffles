@@ -1,0 +1,64 @@
+{
+  "displayName": "yapping",
+  "description": "Reads your Microsoft Teams chats and channels on your own computer, so your AI assistant has the context. Read-only: replies stay in Teams.",
+  "signInAudience": "AzureADMultipleOrgs",
+  "isFallbackPublicClient": true,
+  "publicClient": {
+    "redirectUris": [
+      "http://127.0.0.1",
+      "http://localhost"
+    ]
+  },
+  "web": {
+    "redirectUris": [],
+    "implicitGrantSettings": {
+      "enableAccessTokenIssuance": false,
+      "enableIdTokenIssuance": false
+    }
+  },
+  "requiredResourceAccess": [
+    {
+      "resourceAppId": "00000003-0000-0000-c000-000000000000",
+      "resourceAccess": [
+        {
+          "id": "37f7f235-527c-4136-accd-4a02d197296e",
+          "type": "Scope"
+        },
+        {
+          "id": "14dad69e-099b-42c9-810b-d002981feec1",
+          "type": "Scope"
+        },
+        {
+          "id": "7427e0e9-2fba-42fe-b0c0-848c9e6a8182",
+          "type": "Scope"
+        },
+        {
+          "id": "e1fe6dd8-ba31-4d61-89e7-88639da4683d",
+          "type": "Scope"
+        },
+        {
+          "id": "f501c180-9344-439a-bca0-6cbf209fd270",
+          "type": "Scope"
+        },
+        {
+          "id": "485be79e-c497-4b35-9400-0e3fa7f2a5d4",
+          "type": "Scope"
+        },
+        {
+          "id": "9d8982ae-4365-4f57-95e9-d6032a4c0b87",
+          "type": "Scope"
+        },
+        {
+          "id": "767156cb-16ae-4d10-8f8b-41b657c8c8c8",
+          "type": "Scope"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "marketingUrl": "https://TODO-yapping-domain/",
+    "privacyStatementUrl": "https://TODO-yapping-domain/privacy",
+    "termsOfServiceUrl": "https://TODO-yapping-domain/terms",
+    "supportUrl": "https://TODO-yapping-domain/support"
+  }
+}

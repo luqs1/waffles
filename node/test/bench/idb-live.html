@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>idb writer</title>
+<script>
+// Writes to IndexedDB all the time (a stand-in for WhatsApp in WebView2), so a
+// reader in another process can be tried against files Chromium holds open.
+const open = indexedDB.open('live-check', 1)
+open.onupgradeneeded = () => open.result.createObjectStore('rows')
+open.onsuccess = () => {
+  const db = open.result
+  let n = 0
+  const pad = 'x'.repeat(2000)
+  setInterval(() => {
+    const tx = db.transaction('rows', 'readwrite')
+    for (let i = 0; i < 50; i++) { n++; tx.objectStore('rows').put({ n, t: Date.now(), pad }, 'row' + n) }
+    document.title = 'rows ' + n
+  }, 100)
+}
+</script>

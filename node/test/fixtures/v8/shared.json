@@ -1,0 +1,13 @@
+{
+ "a": {
+  "id": "shared"
+ },
+ "b": {
+  "id": "shared"
+ },
+ "list": [
+  {
+   "id": "shared"
+  }
+ ]
+}

@@ -1,0 +1,3 @@
+[test]
+# Tests never read the real WhatsApp on the machine they run on (test/setup.ts).
+preload = ["./test/setup.ts"]

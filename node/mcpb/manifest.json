@@ -1,0 +1,49 @@
+{
+  "manifest_version": "0.3",
+  "name": "yapping",
+  "display_name": "Waffles",
+  "version": "0.1.0",
+  "description": "Your chats with real people, in a sidebar beside Claude.",
+  "long_description": "Waffles is a messenger that lives beside your AI. Text the people you work with (and your WhatsApp chats, once linked) from a sidebar in Claude.\n\n- **Messages stay on your Mac.** They're end-to-end encrypted between devices; the Waffles server only relays sealed envelopes.\n- **Claude sees a chat only if you switch it on**, chat by chat.\n- **Claude never writes to people for you.** It can suggest a reply, a link or an invite, and nothing is sent until you approve it.\n\nOn first launch a browser page opens: sign in and click \"Link this Mac\".\n\nWhatsApp comes in through Waffles for Mac (the install line at waffles.to/add): it is the one program on your Mac that reads WhatsApp, so macOS asks about it once. With the app installed, this extension starts it when needed and talks to it.",
+  "author": {
+    "name": "Luqmaan",
+    "url": "https://waffles.to"
+  },
+  "homepage": "https://waffles.to",
+  "support": "https://waffles.to",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/yap",
+    "mcp_config": {
+      "command": "${__dirname}/server/yap",
+      "args": ["mcp"],
+      "env": {
+        "YAP_AGENT": "claude",
+        "YAP_KEEP_RUNNING": "${user_config.keep_running}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "waffles_inbox", "description": "Show your Waffles inbox and open the sidebar" },
+    { "name": "waffles_read", "description": "Read a chat you've let Claude see" },
+    { "name": "waffles_send", "description": "Send your exact words to someone" },
+    { "name": "waffles_propose", "description": "Suggest a reply, link, file or invite for you to approve" },
+    { "name": "waffles_sign_in", "description": "Link this Mac to your Waffles account" }
+  ],
+  "tools_generated": true,
+  "keywords": ["messaging", "chat", "whatsapp", "messenger", "sidebar"],
+  "privacy_policies": ["https://waffles.to/privacy"],
+  "compatibility": {
+    "platforms": ["darwin"]
+  },
+  "user_config": {
+    "keep_running": {
+      "type": "boolean",
+      "title": "Keep Waffles running when Claude is closed",
+      "description": "Messages keep arriving on this Mac while Claude is closed, so they're here when you come back.",
+      "default": false,
+      "required": false
+    }
+  }
+}

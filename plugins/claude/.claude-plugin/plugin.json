@@ -1,0 +1,20 @@
+{
+  "name": "yapping",
+  "version": "0.2.0",
+  "description": "Chat with people in a pane beside Claude. Claude helps, in the chats you let it see.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "node": {
+      "type": "string",
+      "title": "Waffles node",
+      "description": "Where the Waffles node on this Mac listens",
+      "default": "http://127.0.0.1:7790"
+    },
+    "home": {
+      "type": "string",
+      "title": "Waffles folder",
+      "description": "Leave empty for ~/.yapping",
+      "default": ""
+    }
+  }
+}

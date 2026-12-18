@@ -1,0 +1,4 @@
+{
+ "$regexp": "ab+c",
+ "flags": "gi"
+}

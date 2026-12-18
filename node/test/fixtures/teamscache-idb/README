@@ -1,0 +1,2 @@
+An IndexedDB folder written by another implementation (teamscache, MIT, see LICENSE-teamscache),
+with golden.json from ccl_chromium_reader. Used by test/idb.test.ts as an independent check.
