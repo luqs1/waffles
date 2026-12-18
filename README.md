@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://yap.luqmaan.dev">
+  <a href="https://waffles.to">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/waffles-dark.svg">
       <img alt="waffles" src=".github/waffles.svg" width="380">
@@ -8,9 +8,9 @@
 </p>
 <h3 align="center">waffles: inter-human agent comms</h3>
 <p align="center">
-  <a href="https://yap.luqmaan.dev/add"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude-FF9459?style=flat-square&labelColor=151515"></a>
-  <a href="https://yap.luqmaan.dev/add?app=chatgpt"><img alt="Add to ChatGPT" src="https://img.shields.io/badge/Add_to-ChatGPT-FF9459?style=flat-square&labelColor=151515"></a>
-  <a href="https://yap.luqmaan.dev/download"><img alt="Desktop app for Mac and Windows" src="https://img.shields.io/badge/Desktop_app-Mac_%7C_Windows-151515?style=flat-square"></a>
+  <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Waffles&amp;connectorUrl=https%3A%2F%2Fwaffles.to%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude-FF9459?style=flat-square&labelColor=151515"></a>
+  <a href="https://waffles.to/add?app=chatgpt"><img alt="Add to ChatGPT" src="https://img.shields.io/badge/Add_to-ChatGPT-FF9459?style=flat-square&labelColor=151515"></a>
+  <a href="https://waffles.to/download"><img alt="Desktop app for Mac and Windows" src="https://img.shields.io/badge/Desktop_app-Mac_%7C_Windows-151515?style=flat-square"></a>
   <a href="LICENSE"><img alt="BSD-3-Clause" src="https://img.shields.io/badge/licence-BSD--3--Clause-151515?style=flat-square"></a>
 </p>
 
@@ -85,12 +85,12 @@ contact notes are stored on our server.
 
 ## Install
 
-- **[Add to Claude](https://yap.luqmaan.dev/add)** or **[Add to ChatGPT](https://yap.luqmaan.dev/add?app=chatgpt)**.
-- **[Download the desktop app](https://yap.luqmaan.dev/download)** (macOS 12+, Windows 10 or 11) for local capture.
+- **[Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Waffles&connectorUrl=https%3A%2F%2Fwaffles.to%2Fmcp)** or **[Add to ChatGPT](https://waffles.to/add?app=chatgpt)**.
+- **[Download the desktop app](https://waffles.to/download)** (macOS 12+, Windows 10 or 11) for local capture.
 - Or let your agent install it. Paste this into Claude Code on a Mac:
 
   ```text
-  Install Waffles on this Mac for me. First read the instructions in full: run `curl -fsSL https://yap.luqmaan.dev/install.txt` (use curl, not a web summary). Then follow them: check what they say to check, tell me what is about to happen, run the installer with a timeout of at least 10 minutes, and wait while I sign in to Waffles in my browser. Waffles only reads my WhatsApp chats from the WhatsApp app on this Mac. It never sends.
+  Install Waffles on this Mac for me. First read the instructions in full: run `curl -fsSL https://waffles.to/install.txt` (use curl, not a web summary). Then follow them: check what they say to check, tell me what is about to happen, run the installer with a timeout of at least 10 minutes, and wait while I sign in to Waffles in my browser. Waffles only reads my WhatsApp chats from the WhatsApp app on this Mac. It never sends.
   ```
 
 ## For developers
@@ -101,8 +101,8 @@ and its bridges in `node/`, the Mac and Windows apps (`node/mac-app`,
 the agent plugins (`plugins/`).
 
 ```sh
-curl -fsSL https://yap.luqmaan.dev/install.sh | sh    # CLI, Mac or Linux
-irm https://yap.luqmaan.dev/install.ps1 | iex         # CLI, Windows (PowerShell)
+curl -fsSL https://waffles.to/install.sh | sh    # CLI, Mac or Linux
+irm https://waffles.to/install.ps1 | iex         # CLI, Windows (PowerShell)
 waffles mcp                                           # stdio MCP for any agent
 ```
 
