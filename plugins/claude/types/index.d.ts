@@ -67,7 +67,7 @@ export type View = { chat: string | null; open: string[]; band: string | null }
 
 declare module 'claude-code' {
   interface PluginState {
-    Waffles: {
+    yapping: {
       snap: Shaped<Snap | null>
       view: Shaped<View>
       tick: number
