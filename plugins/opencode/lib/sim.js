@@ -15,13 +15,13 @@ export const HARNESSES = {
   opencode: { name: 'opencode', color: '#1A1A1A' },
   pi: { name: 'pi', color: '#5B6CF0' },
   codex: { name: 'Codex', color: '#10A37F' },
-  mobile: { name: 'yapping', color: '#25D366' },
+  mobile: { name: 'Waffles', color: '#25D366' },
 }
 
 // Honest one-liners: what a bridge costs you. WhatsApp and iMessage are
 // end-to-end encrypted; the real loss there is that agents can't join.
 export const BRIDGES = {
-  yap: { name: 'yapping' },
+  yap: { name: 'Waffles' },
   whatsapp: { name: 'WhatsApp', note: "Their agent can't join you on WhatsApp." },
   imessage: { name: 'iMessage', note: "Their agent can't join you on iMessage." },
   slack: { name: 'Slack', note: "Workspace admins can read Slack DMs, and Theo's agent can't join." },
@@ -110,8 +110,8 @@ const SCENARIOS = [
       ['mine', `Sending the staging link and a test login. Pointing ${o.name} at onboarding, it's the bit that changed`],
       ['them', `Got it. I'll remind ${o.name} at 4`],
     ],
-    ready: (o) => ({ label: `Send ${o.name} the demo link and a test login?`, detail: 'staging.yapping.app · login: demo / ••••••', action: 'Send' }),
-    result: (me, o) => ({ kind: 'attachment', attachment: { type: 'link', title: 'Waffles demo (staging)', subtitle: 'staging.yapping.app · test login inside', url: 'https://staging.yapping.app' } }),
+    ready: (o) => ({ label: `Send ${o.name} the demo link and a test login?`, detail: 'staging.waffles.to · login: demo / ••••••', action: 'Send' }),
+    result: (me, o) => ({ kind: 'attachment', attachment: { type: 'link', title: 'Waffles demo (staging)', subtitle: 'staging.waffles.to · test login inside', url: 'https://staging.waffles.to' } }),
     done: (o) => `Sent. ${o.name}'s agent will nudge them at 4`,
   },
   {

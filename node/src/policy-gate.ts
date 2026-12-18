@@ -3,7 +3,7 @@
 // run before an agent sends anything. Counts come from the node's own
 // message history, so they survive restarts and need no extra state.
 
-import { DEFAULT_TIER, TIERS, checkAgentSend, checkHumanSend, isTier, lowestTier, type Refusal, type Tier } from './policy'
+import { DEFAULT_TIER, UNKNOWN_TIER, TIERS, checkAgentSend, checkHumanSend, isTier, lowestTier, type Refusal, type Tier } from './policy'
 import type { Json, openStore } from './store'
 
 type Store = ReturnType<typeof openStore>
@@ -13,7 +13,12 @@ const DAY = 24 * HOUR
 export function policyGate(store: Store, me: () => string) {
   const tierOf = (userId: string): Tier => {
     const t = store.get(`tier:${userId}`)
-    return isTier(t) ? t : DEFAULT_TIER
+    if (isTier(t)) return t
+    // People from WhatsApp/Slack/Teams/email aren't Waffles contacts and have no
+    // tier: they keep the old default (human sends there are the user's own
+    // words; agents can't use those networks at all). A Waffles contact the
+    // server hasn't given a tier yet gets the most restrictive one.
+    return store.user(userId)?.bridge ? DEFAULT_TIER : UNKNOWN_TIER
   }
   const setTier = (userId: string, tier: unknown) => { if (isTier(tier)) store.set(`tier:${userId}`, tier) }
 

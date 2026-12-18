@@ -72,7 +72,7 @@ export function fakeServer() {
       const d = byToken(req)
       if (!d) return json({ error: 'unauthorized' }, 401)
       if (p === '/api/me') return json({ user: users.get(d.userId), devices: [...devices.values()].filter((x) => x.userId === d.userId).map(pub) })
-      if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: tiers.has(`${d.userId}>${user.id}`) ? { tier: tiers.get(`${d.userId}>${user.id}`) } : {}, ...(identities.has(user.id) ? { identities: identities.get(user.id) } : {}) })))
+      if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: { tier: tiers.get(`${d.userId}>${user.id}`) ?? "team" } /* the real server always sends one (users.ts tierOf) */, ...(identities.has(user.id) ? { identities: identities.get(user.id) } : {}) })))
       if (req.method === 'POST' && p === '/api/feedback') { const body = await req.json(); feedback.push({ userId: d.userId, body }); return json({ ok: true, id: `fb${feedback.length}`, to: 'Luqmaan (who makes Waffles)', note: 'Sent.' }) }
       const rel = p.match(/^\/api\/relationships\/([^/]+)$/)
       if (req.method === 'PUT' && rel) {
@@ -162,6 +162,15 @@ export function fakeServer() {
     setTier(owner: string, contact: string, tier: string) {
       tiers.set(`${owner}>${contact}`, tier)
       this.push(owner, { t: 'relationship', userId: contact, tier })
+    },
+    // Someone new joins (an invite accepted): everyone's contact here, at `tier`
+    // for `owner`, announced to the owner's nodes as hub.contactAdded does.
+    // `frameTier: false` sends the frame without a tier, as servers before fix5 did.
+    addContact(owner: string, u: { id: string; name: string }, tier: string, opts: { frameTier?: boolean } = {}) {
+      const user = { id: u.id, name: u.name, email: `${u.id}@example.com`, avatar: null }
+      users.set(u.id, user)
+      tiers.set(`${owner}>${u.id}`, tier)
+      this.push(owner, { t: 'contact_added', user, ...(opts.frameTier === false ? {} : { tier }) })
     },
     // A server group (server/src/groups.ts): create or update, and tell every member.
     setGroup(g: { chat: string; title: string; members: string[] }, also: string[] = []) {

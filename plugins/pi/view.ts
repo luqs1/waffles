@@ -394,7 +394,7 @@ export class YapView implements Component, Focusable {
 				: `connecting to ${this.yap.where}…`;
 		const lines: string[] = [];
 		for (let r = 0; r < H; r++) {
-			const t = r === Math.floor(H / 2) - 1 ? paint(C.header, bold(center("yapping", width))) : r === Math.floor(H / 2) ? paint(C.muted, center(msg, width)) : r === H - 1 ? paint(C.dim, " esc close") : "";
+			const t = r === Math.floor(H / 2) - 1 ? paint(C.header, bold(center("Waffles", width))) : r === Math.floor(H / 2) ? paint(C.muted, center(msg, width)) : r === H - 1 ? paint(C.dim, " esc close") : "";
 			lines.push(fill(t, width, C.main));
 		}
 		return lines;

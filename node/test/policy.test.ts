@@ -106,6 +106,23 @@ describe('the node enforces tiers', () => {
     expect((await alice.rpc('inbox')).chats.find((c: any) => c.chat === ab).tier).toBe('acquaintance')
   })
 
+  test('a new contact has the tier the server sent from the first look (no team default in between)', async () => {
+    const t0 = Date.now()
+    fake.addContact(ALICE.id, { id: 'p_dana', name: 'Dana' }, 'group')
+    // The first look that sees Dana at all already has her tier: never team, never a default.
+    const seen = await until(async () => (await alice.rpc('contacts')).find((u: any) => u.id === 'p_dana'), 'Dana to arrive')
+    expect(seen.tier).toBe('group')
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
+  test('an older server (no tier in the frame): the node refreshes at once, and is never more open than acquaintance meanwhile', async () => {
+    fake.addContact(ALICE.id, { id: 'p_eli', name: 'Eli' }, 'group', { frameTier: false })
+    const looks: string[] = []
+    await until(async () => { const u = (await alice.rpc('contacts')).find((x: any) => x.id === 'p_eli'); if (u) looks.push(u.tier); return u?.tier === 'group' }, 'Eli at group', 2000)
+    expect(looks.every((t) => t === 'acquaintance' || t === 'group')).toBe(true)
+    expect(looks.at(-1)).toBe('group')
+  })
+
   test('set_tier: the person picks a tier from the sidebar; it is saved on the server', async () => {
     expect(await alice.rpc('set_tier', { user: CAROL.id, tier: 'close' })).toEqual({ user: CAROL.id, tier: 'close' })
     expect((await alice.rpc('contacts')).find((u: any) => u.id === CAROL.id).tier).toBe('close')

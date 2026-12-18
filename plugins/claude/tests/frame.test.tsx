@@ -23,7 +23,7 @@ function setup(on: any, snap: any, opened: any[], closed: any[]) {
   on('fs.read', () => ({ value: 'tok' }))
   on('env.get', () => ({ value: '/Users/test' }))
   on('command.register', () => ({ value: { command: 'yap' } }))
-  on('tool.register', (_: unknown, e: any) => ({ value: { tool: `mcp__waffles__${e.name}` } }))
+  on('tool.register', (_: unknown, e: any) => ({ value: { tool: `mcp__yapping__${e.name}` } }))
   on('ui.open', (_: unknown, e: any) => { opened.push(e); return { value: { isPlaced: true } } })
   on('ui.close', (_: unknown, e: any) => { closed.push(e); return { value: undefined } })
   on('ui.status', () => ({ value: undefined }))
@@ -35,7 +35,7 @@ test('the pane names itself, says what it is for, and closes for good', async ($
   setup(on, SNAP, opened, closed)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   // Unread chats: it opens itself once, titled Waffles, closable with Escape.
-  expect(opened.at(-1)).toMatchObject({ id: 'yapping', title: 'yapping', closeOnEscape: true })
+  expect(opened.at(-1)).toMatchObject({ id: 'yapping', title: 'Waffles', closeOnEscape: true })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^Waffles$/ })).toBeDefined()

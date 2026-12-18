@@ -165,8 +165,8 @@ export default {
     // ── actions ──────────────────────────────────────────────────────────
     const act = (a: Record<string, unknown>) =>
       yap.action({ client: LOCAL, ...a }).then(
-        (res: any) => (res?.error ? ctx.ui.toast.show({ variant: "warning", title: "yapping", message: res.error }) : res),
-        (err: unknown) => ctx.ui.toast.show({ variant: "error", title: "yapping", message: String(err) }),
+        (res: any) => (res?.error ? ctx.ui.toast.show({ variant: "warning", title: "Waffles", message: res.error }) : res),
+        (err: unknown) => ctx.ui.toast.show({ variant: "error", title: "Waffles", message: String(err) }),
       )
     const currentChat = () => store.s?.chats.find((c) => c.id === store.selected)
     const select = (id: string) => setStore("selected", id)
@@ -253,7 +253,7 @@ export default {
               id: "yap.open",
               title: "Waffles: open chats",
               description: "Message people without leaving opencode",
-              group: "yapping",
+              group: "Waffles",
               palette: true,
               slash: { name: "yap", aliases: ["yapping"], arguments: true },
               bind: "<leader>p",
@@ -267,7 +267,7 @@ export default {
               id: "yap.panel",
               title: "Waffles: side panel",
               description: "Open Waffles beside the current session",
-              group: "yapping",
+              group: "Waffles",
               palette: true,
               slash: { name: "yap-panel" },
               run() {
@@ -282,7 +282,7 @@ export default {
               id: "yap.waiting",
               title: "Waffles: waiting for you",
               description: `What ${LOCAL} has ready for your approval`,
-              group: "yapping",
+              group: "Waffles",
               palette: true,
               slash: { name: "yap-waiting" },
               run: reviewPending,
@@ -291,7 +291,7 @@ export default {
               id: "yap.send",
               title: "Waffles: quick send",
               description: "/yap-send <person> <message>",
-              group: "yapping",
+              group: "Waffles",
               palette: true,
               slash: { name: "yap-send", arguments: true },
               async run(raw?: string) {
@@ -640,22 +640,22 @@ export default {
       ctx.keymap.layer(() => ({
         enabled: props.active,
         commands: [
-          { bind: "escape", title: props.panel ? "close Waffles" : "back", group: "yapping", run: props.onClose },
-          { bind: "tab", title: "next chat", group: "yapping", run: () => move(1) },
-          { bind: "shift+tab", title: "previous chat", group: "yapping", run: () => move(-1) },
-          { bind: "ctrl+y", title: "approve", group: "yapping", run: () => approve(readyIn(store.selected)) },
-          { bind: "ctrl+n", title: "not now", group: "yapping", run: () => dismiss(readyIn(store.selected)) },
+          { bind: "escape", title: props.panel ? "close Waffles" : "back", group: "Waffles", run: props.onClose },
+          { bind: "tab", title: "next chat", group: "Waffles", run: () => move(1) },
+          { bind: "shift+tab", title: "previous chat", group: "Waffles", run: () => move(-1) },
+          { bind: "ctrl+y", title: "approve", group: "Waffles", run: () => approve(readyIn(store.selected)) },
+          { bind: "ctrl+n", title: "not now", group: "Waffles", run: () => dismiss(readyIn(store.selected)) },
           {
             bind: "ctrl+l",
             title: `watch ${LOCAL}`,
-            group: "yapping",
+            group: "Waffles",
             run: () => observe(readyIn(store.selected) ?? latest(assistsIn(store.selected))),
           },
-          { bind: "ctrl+s", title: `${LOCAL} can see this chat`, group: "yapping", run: () => toggleSees(chat()) },
+          { bind: "ctrl+s", title: `${LOCAL} can see this chat`, group: "Waffles", run: () => toggleSees(chat()) },
           {
             bind: "ctrl+b",
             title: "invite to Waffles",
-            group: "yapping",
+            group: "Waffles",
             run: () => {
               const c = chat()
               if (c && c.transport !== "yap") void act({ t: "invite_p2p", chatId: c.id })

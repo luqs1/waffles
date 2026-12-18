@@ -111,7 +111,7 @@ function Install-Yapping {
   }
 
   $Was = Test-Path $Yap
-  if ($Was) { Say "Updating Waffles in $Dir..." } else { Say "Installing Waffles in $Dir..." }
+  if ($Was) { Say 'Updating Waffles...' } else { Say 'Installing Waffles...' }
 
   # 1. Download, and check it before touching anything.
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -180,7 +180,7 @@ function Install-Yapping {
       Say '  already signed in on this computer'
     } elseif (-not $NoLogin) {
       Say ''
-      Say 'Now sign in. A browser window opens: sign in with Google, then press "Link this computer".'
+      Say 'Now sign in. A browser window opens: sign in, then press "Link this computer".'
       if ($Dry) { Say '  would run: waffles login' } else {
         Yap login
         if ($LASTEXITCODE -ne 0) {
@@ -233,7 +233,7 @@ function Install-Yapping {
       Say '  It runs in the background and starts when you log in (Task Manager > Startup apps: Waffles).'
       Say '  waffles open shows your chats in the browser.'
     }
-    Say "  waffles   the command (yap works too), in $Bin (on your PATH in new terminal windows)." 
+    Say '  waffles   the command (yap works too), on your PATH in new terminal windows.'
     Say ''
     Say "WhatsApp: activity only. From WhatsApp for Windows on this computer, Waffles shows who"
     Say "wrote, when and in which chat, but not the words: WhatsApp encrypts them here. It never"
@@ -252,8 +252,12 @@ function Install-Yapping {
         Say "Claude Desktop or claude.ai instead: $Base/add"
       }
     }
-    if (-not $NoService -and -not $NoOpen -and -not $Dry -and -not $Was) {
-      if (Test-Path $App) { Start-Process $App } else { Yap open | Out-Null }
+    # Last: the tray app, so Waffles is there to see (service install starts it too;
+    # this covers the times it didn't, and updates). Only one copy ever runs.
+    if (-not $NoService -and -not $NoOpen -and -not $Dry) {
+      if (Test-Path $App) {
+        if (-not (Get-Process -Name 'WafflesApp' -ErrorAction SilentlyContinue)) { Start-Process $App }
+      } elseif (-not $Was) { Yap open | Out-Null }
     }
   } finally {
     if (Test-Path $Tmp) { Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue }

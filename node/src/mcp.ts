@@ -102,6 +102,10 @@ export function ok(result: unknown) {
   const sc = asObject(result)
   return { content: [{ type: 'text' as const, text: JSON.stringify(sc) }], structuredContent: sc }
 }
+// What a tool says when the node on this computer predates it.
+export const oldNodeMessage = (what: string) =>
+  `${what} needs a newer Waffles on this computer: the Waffles app (or \`waffles daemon\`) running here is an older version. Quit and reopen the Waffles desktop app so it updates itself (or, without the app, run the install command again and restart \`waffles daemon\`), then try again. Until then, waffles_contacts still lists the user's contacts, and feedback can go to Luqmaan as a Waffles message.`
+
 function fail(e: unknown) {
   const err = e as LocalError
   const error = { code: err.code || 'error', message: err.message || String(e), ...(err.data || {}) }
@@ -142,6 +146,18 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
     try {
       return shape(await o.call(method, withHarness ? { ...args, harness: harness() } : args))
     } catch (e) {
+      return fail(e)
+    }
+  }
+
+  // A tool newer than the node answering it (a new MCP with an older desktop
+  // app or `waffles daemon` still running): say so plainly, not "Unknown method".
+  const newer = (method: string, missing: string, withHarness = false) => async (args: Record<string, unknown> = {}) => {
+    try {
+      return forModel(await o.call(method, withHarness ? { ...args, harness: harness() } : args))
+    } catch (e) {
+      const err = e as LocalError
+      if (err.code === 'unknown_method' || /Unknown method/.test(err.message || '')) return fail({ code: 'node_too_old', message: oldNodeMessage(missing) })
       return fail(e)
     }
   }
@@ -297,7 +313,7 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
     inputSchema: z.object({ who: z.string().min(1).max(200).describe('Part of a name, an email address, a @username or a contact id') }),
     annotations: { title: 'Look up a contact', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: { ui: { visibility: ['model'] } },
-  }, tool('person'))
+  }, newer('person', 'Looking people up'))
   registerAppTool(server, 'waffles_invite', {
     title: 'Waffles invite link',
     description: INVITE_DESCRIPTION,
@@ -316,7 +332,7 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
     }),
     annotations: { title: 'Send feedback', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     _meta: { ui: { visibility: ['model'] } },
-  }, async (args: Record<string, unknown> = {}) => tool('feedback', true)({ ...args, client: server.server.getClientVersion()?.name }))
+  }, async (args: Record<string, unknown> = {}) => newer('feedback', 'Sending feedback', true)({ ...args, client: server.server.getClientVersion()?.name }))
 
   // Files, any kind, end-to-end encrypted (node send_file / fetch_file).
   registerAppTool(server, 'waffles_send_file', {

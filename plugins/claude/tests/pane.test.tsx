@@ -13,6 +13,7 @@ const PANE = {
 const BAND = { plugin: 'yapping', component: 'AbovePrompt', props: { hasSurvey: false } } as const
 
 const sent: any[] = []
+const registered: string[] = []
 const theo = Object.values(SNAP.assists).find((a: any) => a.chatId === 'br-theo')!
 
 function relay(on: any) {
@@ -28,7 +29,7 @@ function relay(on: any) {
   on('env.get', () => ({ value: '/Users/test' }))
   on('ui.copy', () => ({ value: { isCopied: true } }))
   on('command.register', () => ({ value: { command: 'yap' } }))
-  on('tool.register', (_: unknown, e: any) => ({ value: { tool: `mcp__waffles__${e.name}` } }))
+  on('tool.register', (_: unknown, e: any) => { registered.push(e.name); return { value: { tool: `mcp__yapping__${e.name}` } } })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
@@ -106,4 +107,22 @@ test('Claude reads, sends and proposes through the node', async ($, on) => {
   expect(sent).toContainEqual(call('send', { chat: 'Finn', text: 'running 5 late', agent: true }))
   await $.tool.call({ tool: 'mcp__waffles__waffles_propose', chat: 'Finn', label: 'Send Finn the deck?', payload: { kind: 'file', title: 'deck.pdf' } } as any)
   expect(sent.some(s => s.method === 'propose' && s.params.label === 'Send Finn the deck?')).toBe(true)
+})
+
+// The plugin's id is "yapping", so Claude Code calls the tools it registers
+// mcp__yapping__waffles_*. Every registered tool must be answered under that
+// id, and under the MCP server's and pre-rename names too.
+test('every registered tool is answered under the id Claude Code calls it by', async ($, on) => {
+  registered.length = 0
+  await start($, on)
+  expect([...new Set(registered)].sort()).toEqual(['waffles_inbox', 'waffles_propose', 'waffles_read', 'waffles_send'])
+  const args: Record<string, Record<string, unknown>> = { inbox: {}, read: { chat: 'Mum' }, send: { chat: 'Finn', text: 'hi' }, propose: { chat: 'Finn', label: 'x', payload: { kind: 'text', text: 'x' } } }
+  for (const name of new Set(registered)) {
+    const n = name.replace('waffles_', '')
+    for (const id of [`mcp__yapping__${name}`, `mcp__waffles__waffles_${n}`, `mcp__yapping__yap_${n}`]) {
+      sent.length = 0
+      await $.tool.call({ tool: id, ...args[n] } as any)
+      expect(sent.some(s => s.method === n)).toBe(true)
+    }
+  }
 })

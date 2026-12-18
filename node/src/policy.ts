@@ -25,6 +25,10 @@ export const lowestTier = (tiers: Tier[]): Tier =>
 //   unknown (old rows)                              team: they were all direct invites
 export const BIG_GROUP = 50
 export const DEFAULT_TIER: Tier = 'team'
+// The node's tier for someone it has no tier for yet (a contact the server
+// hasn't told it about, or a frame from an old server with no tier): the most
+// restrictive one, never DEFAULT_TIER, so nobody gets work context by a race.
+export const UNKNOWN_TIER: Tier = 'acquaintance'
 export const groupTier = (members: number): Tier => (members > BIG_GROUP ? 'acquaintance' : 'group')
 
 export type AgentLimits = {

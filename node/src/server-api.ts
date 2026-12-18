@@ -64,7 +64,7 @@ export function serverApi(base: string, token?: string) {
       call<{ code: string; url: string; kind?: string; tier?: string; label?: string | null; expiresAt?: number; maxUses?: number | null }>('POST', '/api/invites', o),
     // Who people are on each channel (contacts only), and WhatsApp's reverse OTP (server/src/identities.ts).
     whatsappSelf: (phone: string) => call<{ ok: boolean }>('POST', '/api/identities/whatsapp/self', { phone }),
-    attestWhatsApp: (b: { code: string; phone: string; chat?: string }) =>
+    attestWhatsApp: (b: { code: string; phone?: string; hidden?: boolean; chat?: string; title?: string }) =>
       call<{ user: User; phone: string }>('POST', '/api/whatsapp/attest', b),
     setTier: (userId: string, tier: string) => call<{ tier: string }>('PUT', `/api/relationships/${encodeURIComponent(userId)}`, { tier }),
     groups: () => call<{ id: string; chat: string; title: string; url: string; members: string[] }[]>('GET', '/api/groups'),

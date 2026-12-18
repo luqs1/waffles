@@ -287,6 +287,19 @@ export async function startNode(opts: NodeOpts) {
     const chat = store.get(`wa_chat:${id}`) || `wa:${wa}`
     return { whatsapp: { chat, ...(store.chat(chat) ? { title: store.chat(chat)!.title } : {}) } }
   }
+  // The other way: WhatsApp chat or person id → the Waffles contact it was linked to.
+  const contactByWhatsapp = (): Map<string, Json> => {
+    const m = new Map<string, Json>()
+    for (const u of store.users()) {
+      if (u.bridge) continue
+      const wa = store.get(`wa_person:${u.id}`), chat = store.get(`wa_chat:${u.id}`)
+      if (!wa && !chat) continue
+      const c = { id: u.id, name: u.name, tier: policy.tierOf(u.id), chat: dmId(me() || '', u.id) }
+      if (wa) m.set(`wa:${wa}`, c)
+      if (chat) m.set(chat, c)
+    }
+    return m
+  }
   // The sign-in email is already the contact's `email`: list only their other verified addresses.
   const withIdentities = (u: Json) => {
     const ids = identitiesOf(u.id).filter((i) => !(i.channel === 'email' && String(i.handle || i.display || '').toLowerCase() === String(u.email || '').toLowerCase()))
@@ -645,7 +658,10 @@ export async function startNode(opts: NodeOpts) {
         })
         break
       case 'contact_added':
-        if (f.user?.id) upsertUser(f.user)
+        // The server says how we met (tier); apply it now, then pick up the full
+        // contact (identities, tier as the server has it) without waiting a minute.
+        if (f.user?.id) { upsertUser(f.user); if (f.tier) policy.setTier(f.user.id, f.tier) }
+        serial(async () => { await refreshContacts().catch(() => {}) })
         break
       case 'relationship':
         policy.setTier(String(f.userId), f.tier)
@@ -745,17 +761,41 @@ export async function startNode(opts: NodeOpts) {
     for (const m of messages) {
       if (m.fromMe || !m.text || Date.now() - m.ts > 7 * 86400_000) continue
       const code = m.text.match(WA_CODE)?.[0]?.toUpperCase()
-      if (!code || attesting.has(code) || store.get(`wa_code:${code}`)) continue
+      if (!code || attesting.has(code) || (store.get(`wa_code:${code}`) || 'hidden') !== 'hidden') continue // a hidden one may come again, from a visible number
       const jid = (m.from || m.sender?.id || '').replace(/^wa:/, '')
       const phone = (m.sender?.handle || m.chat.members.find((x) => x.id === m.from)?.handle || '').replace(/\D/g, '') || (/^\d+@s\.whatsapp\.net$/.test(jid) ? jid.split('@')[0] : '')
-      if (!phone) { log('whatsapp: a verification code arrived from a number WhatsApp hides; ask them to message from a saved contact'); continue }
       attesting.add(code)
+      if (!phone) {
+        // WhatsApp hides this sender's number (an @lid chat, not in the owner's
+        // contacts). Still tell the server the code arrived, so their page can
+        // say so, and link this chat to the contact; the number stays unknown.
+        log('whatsapp: a verification code arrived from a number WhatsApp hides; linking the chat without the number')
+        void attestHidden(code, m)
+        continue
+      }
       void attest(code, phone, m, 0)
     }
   }
+  // The owner's name for that WhatsApp chat (their phone's contact name), for their own tools.
+  const chatTitle = (chat: string, m: BridgedMessage) => store.chat(chat)?.title || (m.chat.kind === 'dm' ? m.chat.title : m.sender?.name) || undefined
+  async function attestHidden(code: string, m: BridgedMessage) {
+    try {
+      const chat = m.chat.kind === 'dm' ? m.chat.id : m.from
+      const r = await api().attestWhatsApp({ code, hidden: true, chat, title: chatTitle(chat, m) })
+      store.set(`wa_code:${code}`, 'hidden')
+      store.set(`wa_chat:${r.user.id}`, chat)
+      store.set(`wa_person:${r.user.id}`, String(m.from || chat).replace(/^wa:/, ''))
+      upsertUser(r.user)
+      await refreshContacts().catch(() => {})
+      emit({ type: 'identity', user: r.user.id, channel: 'whatsapp', chat })
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      if (status && status >= 400 && status < 500) store.set(`wa_code:${code}`, 'refused')
+    } finally { attesting.delete(code) }
+  }
   async function attest(code: string, phone: string, m: BridgedMessage, tries: number): Promise<void> {
     try {
-      const r = await api().attestWhatsApp({ code, phone, chat: m.chat.id })
+      const r = await api().attestWhatsApp({ code, phone, chat: m.chat.kind === 'dm' ? m.chat.id : m.from, title: chatTitle(m.chat.kind === 'dm' ? m.chat.id : m.from, m) })
       store.set(`wa_code:${code}`, 'done')
       // This Waffles contact is this WhatsApp person (relationships/, and the contacts tool).
       relationships.link(r.user.id, `${phone}@s.whatsapp.net`)
@@ -1193,6 +1233,7 @@ export async function startNode(opts: NodeOpts) {
       const page = rest.slice(0, limit)
       const ready = store.assists().filter((a) => a.state === 'ready')
       const clip = (t: unknown, n = INBOX_TEXT) => { const s = String(t ?? ''); return [...s].length > n ? `${[...s].slice(0, n).join('')}…` : s }
+      const waLinks = page.some(({ chat: c }) => c.transport === 'whatsapp') ? contactByWhatsapp() : new Map<string, Json>()
       const chats = page.map(({ chat: c, lastTs }) => {
         const sees = !!c.sees?.[myId]
         const yap = c.transport === 'yap'
@@ -1211,6 +1252,8 @@ export async function startNode(opts: NodeOpts) {
           // Email: whose thread it is, and on which of the owner's addresses (they may have several).
           ...(c.transport === 'email' ? { with: c.members.filter((id: string) => id !== myId).slice(0, 3).map((id: string) => store.user(id)?.name || id), ...(c.members.length > 4 ? { others: c.members.length - 4 } : {}), ...(c.account ? { account: c.account } : {}) } : {}),
           ...(yap ? { tier: policy.chatTier(c) } : {}),
+          // A WhatsApp chat with someone who is also a Waffles contact: who, and their tier.
+          ...(c.transport === 'whatsapp' && waLinks.get(c.id) ? { wafflesContact: waLinks.get(c.id), tier: waLinks.get(c.id)!.tier } : {}),
           unread: unreadOf(c),
           ...(c.archived ? { archived: true } : {}),
           sees,
@@ -1563,21 +1606,31 @@ export async function startNode(opts: NodeOpts) {
       const q = String(p?.who ?? p?.query ?? '').trim().toLowerCase()
       if (!q) throw new RpcError('bad_request', 'Who? Pass part of a name, an email address, or a contact id.')
       const all = store.users().filter((u) => u.id !== myId)
-      const text = (u: Json) => `${u.name || ''} ${u.email || ''} ${u.handle || ''} ${u.id} ${identitiesOf(u.id).map((i) => `${i.display || ''} ${i.handle || ''} ${i.detail?.username || ''}`).join(' ')}`.toLowerCase()
-      const exact = all.filter((u) => [u.id, u.email, u.name, u.handle].some((v) => String(v ?? '').toLowerCase() === q))
+      const waLinks = contactByWhatsapp()
+      // A WhatsApp name or number also finds the Waffles contact it belongs to.
+      const waText = (u: Json) => { const ch = store.get(`wa_chat:${u.id}`); return ch ? `${store.chat(ch)?.title || ''} ${ch}` : '' }
+      const text = (u: Json) => `${waText(u)} ${u.name || ''} ${u.email || ''} ${u.handle || ''} ${u.id} ${identitiesOf(u.id).map((i) => `${i.display || ''} ${i.handle || ''} ${i.detail?.username || ''}`).join(' ')}`.toLowerCase()
+      const exact = all.filter((u) => [u.id, u.email, u.name, u.handle, !u.bridge && store.get(`wa_chat:${u.id}`) ? store.chat(store.get(`wa_chat:${u.id}`)!)?.title : null].some((v) => String(v ?? '').toLowerCase() === q))
       const hits = (exact.length ? exact : all.filter((u) => text(u).includes(q))).sort((a, b) => Number(!!a.bridge) - Number(!!b.bridge))
       if (!hits.length) return { found: 0, note: `No contact matches "${p.who}". To add someone, make an invite link with waffles_invite.` }
       if (hits.length > 5) return { found: hits.length, people: hits.slice(0, 10).map((u) => ({ id: u.id, name: u.name, network: u.bridge || 'waffles' })), note: 'Several people match: ask again with more of the name, or their email.' }
       return {
         found: hits.length,
         people: hits.map((u) => {
-          if (u.bridge) return { id: u.id, name: u.name, network: u.bridge, ...(u.handle ? { handle: u.handle } : {}), ...(store.chat(u.id) ? { chat: u.id } : {}), reach: [`${NETWORK_NAME(u.bridge)}: waffles_read with chat "${u.id}"${store.chat(u.id) ? '' : ' (no chat yet)'}.`] }
+          if (u.bridge) {
+            // A WhatsApp person who verified as a Waffles contact: say who, with their tier.
+            const linked = u.bridge === 'whatsapp' ? waLinks.get(u.id) : undefined
+            return { id: u.id, name: u.name, network: u.bridge, ...(u.handle ? { handle: u.handle } : {}), ...(store.chat(u.id) ? { chat: u.id } : {}),
+              ...(linked ? { wafflesContact: linked, tier: linked.tier } : {}),
+              reach: [`${NETWORK_NAME(u.bridge)}: waffles_read with chat "${u.id}"${store.chat(u.id) ? '' : ' (no chat yet)'}.`, ...(linked ? [`Waffles: this is ${linked.name} (tier ${linked.tier}); their agent: waffles_agent_send with chat "${linked.chat}". waffles_person "${linked.name}" for every verified address.`] : [])] }
+          }
           const ids: Json[] = identitiesOf(u.id).length ? identitiesOf(u.id) : u.email ? [{ channel: 'email', handle: u.email, display: u.email, assurance: 'signin', how: 'the email they sign in with (verified by Waffles sign-in)' }] : []
           const wa = ids.find((i) => i.channel === 'whatsapp')
           const digits = String(wa?.handle || '').replace(/\D/g, '')
-          const waChat = digits && store.chat(`wa:${digits}@s.whatsapp.net`) ? `wa:${digits}@s.whatsapp.net` : undefined
+          const linkedChat = store.get(`wa_chat:${u.id}`)
+          const waChat = linkedChat && store.chat(linkedChat) ? linkedChat : digits && store.chat(`wa:${digits}@s.whatsapp.net`) ? `wa:${digits}@s.whatsapp.net` : undefined
           return {
-            id: u.id, name: u.name, network: 'waffles', tier: policy.tierOf(u.id), status: u.status, chat: dmId(myId, u.id),
+            id: u.id, name: u.name, network: 'waffles', tier: policy.tierOf(u.id), status: u.status, chat: dmId(myId, u.id), ...whatsappLink(u.id),
             identities: ids.map((i) => ({ ...compactIdentity(i as any), ...(i.how ? { how: i.how } : {}) })),
             reach: reachSteps({ name: u.name, chat: dmId(myId, u.id), identities: ids as any, whatsappChat: waChat }),
           }

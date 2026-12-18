@@ -48,7 +48,7 @@ const object = (properties: Record<string, any>, required: string[] = []) => ({
 const CHAT_ARG = { type: "string", description: 'Chat id or person/group name, e.g. "Finn", "dm-finn", "cohort", "Theo".' }
 
 function header(state: State, chat: Chat) {
-  const via = chat.transport === "yap" ? "yapping" : bridgeName(chat.transport)
+  const via = chat.transport === "yap" ? "Waffles" : bridgeName(chat.transport)
   return `${chatTitle(state, chat)} [${chat.id}] · ${chat.transport === "yap" ? `Waffles · ${presence(state, chat)}` : `via ${via}`}`
 }
 

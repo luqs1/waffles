@@ -8,6 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Assist, Chat, Msg, Payload, Snap, User, View } from '../types'
 import { chibi } from './chibi'
+import { toolIds } from './tool-ids'
 
 const PANE = 'yapping'
 const snapA = atom({ plugin: 'yapping', key: 'snap' } as const, null, { shape: 'snap-2' })
@@ -191,7 +192,7 @@ async function toggle($: $, id: string) {
 async function openPane($: $, chatId?: string) {
   if (chatId) await select($, chatId)
   await update($, closedA, () => false)
-  await $.ui.open({ id: PANE, title: 'yapping', focus: true, closeOnEscape: true, columns: 52 })
+  await $.ui.open({ id: PANE, title: 'Waffles', focus: true, closeOnEscape: true, columns: 52 })
 }
 
 async function closePane($: $) {
@@ -261,7 +262,7 @@ export const register: Register = (on, options) => {
     // Open on its own only when something is waiting, and never once the
     // person has closed it this session (a reload runs this again).
     if (snap && (unreadOf(snap) || readyOf(snap).length) && !(await read($, closedA))) {
-      void $.ui.open({ id: PANE, title: 'yapping', closeOnEscape: true, columns: 52 })
+      void $.ui.open({ id: PANE, title: 'Waffles', closeOnEscape: true, columns: 52 })
     }
     return next(e)
   })
@@ -278,8 +279,10 @@ export const register: Register = (on, options) => {
   })
 
   // ── tools for Claude: all answered by the node, which enforces "sees" ──
-  // The MCP server is "waffles" now; installs from before the rename still have it as "yapping".
-  const named = (n: string) => [`mcp__waffles__waffles_${n}`, `mcp__yapping__yap_${n}`] // codemod:keep
+  // This plugin is still id "yapping", so the tools registered above are
+  // mcp__yapping__waffles_*. Also answer the MCP server's names ("waffles")
+  // and the ones installs from before the rename used (yap_*).
+  const named = (n: string) => toolIds(n)
   for (const tool of named('inbox')) on('tool.call', { tool }, async $ => answer($, 'inbox', {}))
   for (const tool of named('read')) on('tool.call', { tool }, async ($, e) => {
     const input = e as unknown as { chat: string; limit?: number }
@@ -305,7 +308,7 @@ export const register: Register = (on, options) => {
   // behind them either. A best-effort wall, not a sandbox.
   // Only where a call reaches (a path, a shell command), never what it
   // writes: source code that mentions the node's address is fine.
-  const DENY = { deny: "Waffles: your chats on this Mac are private. Use the yap_* tools, which only open chats the person has let Claude see." }
+  const DENY = { deny: "Waffles: your chats on this Mac are private. Use the waffles_* tools, which only open chats the person has let Claude see." }
   on('tool.call', { tool: 'Bash' }, async ($, e, next) =>
     PRIVATE_PATH.test(e.command) || NODE_URL.test(e.command) ? DENY : next(e))
   for (const tool of ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit'] as const) {
@@ -486,7 +489,7 @@ function conversation($: $, ctx: Ctx, snap: Snap, chat: Chat) {
   const msgs = (snap.messages[chat.id] ?? []).slice(-16)
   const bridge = chat.transport !== 'yap' ? snap.bridges[chat.transport] : undefined
   const net = chat.transport !== 'yap' ? bridgeName(snap, chat.transport) : ''
-  const presence = net ? `on ${net}${who?.handle ? ` · ${who.handle}` : ''}` : who ? (who.status === 'online' ? `in ${who.harness ?? 'yapping'}` : 'away') : `${chat.members.length} people`
+  const presence = net ? `on ${net}${who?.handle ? ` · ${who.handle}` : ''}` : who ? (who.status === 'online' ? `in ${who.harness ?? 'Waffles'}` : 'away') : `${chat.members.length} people`
 
   return (
     <Box flexDirection="column" gap={ctx.isTerminal ? 0 : 'sm'}>

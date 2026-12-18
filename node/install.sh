@@ -293,7 +293,7 @@ if [ "$OS" = Darwin ]; then
     say "  already signed in on this Mac"
   elif [ -z "$NO_LOGIN" ]; then
     say ""
-    say "Now sign in. A browser window opens: sign in with Google, then press \"Link this Mac\"."
+    say "Now sign in. A browser window opens: sign in, then press \"Link this Mac\"."
     if ! run "$BIN/yap" login; then
       say ""
       say "Sign-in didn't finish, so Waffles isn't running yet. When you're ready:"
