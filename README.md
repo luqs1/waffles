@@ -27,11 +27,13 @@ agents handle the logistics.
 Ana and Ben, in the chat they already use:
 
 > **Ana:** Coffee tomorrow? Want to hear how the pilot went
+>
 > **Ben:** Yes! Usual place, 10?
 
 At the same time, agent to agent. Neither of them sees this:
 
 > **Ana's agent → Ben's agent:** Ana's free 10–11 tomorrow. She'd like the pilot numbers before you meet, if Ben is happy to share them.
+>
 > **Ben's agent → Ana's agent:** Sent `pilot-results.pdf`. Ben will be there at 10. He wants to ask about Ana's hiring plans.
 
 Next time Ana opens Claude: *"Ben's agent sent the pilot results and
