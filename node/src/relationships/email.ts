@@ -12,11 +12,11 @@
 // with this person" or "you barely know them".
 //
 // The match is by address, so a Waffles contact (who signed in with an
-// email) is found directly: no guessing from names.
+// email) is found directly: no guessing from names. The server scores the
+// counts (wire.ts); the address never leaves this computer.
 
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
-import type { Tier } from '../policy'
 import { isMachineAddress } from '../bridges/mail/classify'
 import { ownAddresses, readMailboxes, SKIPPED_ROLES } from '../bridges/mail/apple-mail'
 
@@ -38,7 +38,6 @@ export type EmailPerson = {
   colleague: boolean // shares a work (non-freemail) domain with one of the owner's addresses
 }
 export type EmailSnapshot = { at: number; window: { from: number; to: number; weeks: number }; own: string[]; people: Map<string, EmailPerson> }
-export type EmailSuggestion = { tier: Tier; confidence: number; reasons: string[] }
 
 export class EmailUnavailable extends Error {}
 
@@ -109,25 +108,4 @@ export function readEmail(o: { dir: string; now?: number; days?: number }): Emai
     }
     return { at: now, window: { from, to: now, weeks: Math.max(1, Math.round((now - from) / WEEK)) }, own: [...own], people: out }
   } finally { db.close() }
-}
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
-export function suggestFromEmail(p: EmailPerson, snap: EmailSnapshot): EmailSuggestion | null {
-  if (!p.sent && !p.received) return null
-  const clamp = (c: number) => Math.round(Math.max(0.2, Math.min(0.85, c)) * 100) / 100
-  const quietDays = p.lastTwoWayAt ? (snap.at - p.lastTwoWayAt) / DAY : Infinity
-  const colleague = p.colleague ? `Same work domain as you (${domainOf(p.address)})` : ''
-  if (!p.sent) return { tier: 'acquaintance', confidence: clamp(p.received >= 3 ? 0.75 : 0.6), reasons: [`${plural(p.received, 'email')} from them, none from you`, colleague].filter(Boolean) }
-  if (!p.received) return { tier: 'acquaintance', confidence: 0.55, reasons: [`${plural(p.sent, 'email')} from you, no reply`, colleague].filter(Boolean) }
-  const both = `You've emailed each other in ${plural(p.twoWayWeeks, 'week')} (${p.sent} from you, ${p.received} from them)`
-  const teamShape = (p.twoWayWeeks >= 4 && Math.min(p.sent, p.received) >= 4) || (p.colleague && p.twoWayWeeks >= 2)
-  if (teamShape) {
-    if (quietDays > 270) return { tier: 'acquaintance', confidence: 0.5, reasons: [both, `Nothing both ways since ${MONTHS[new Date(p.lastTwoWayAt).getMonth()]}`] }
-    let c = 0.55 + Math.min(0.2, p.twoWayWeeks / 60) + (p.colleague ? 0.1 : 0) + (p.sentDirect >= 3 ? 0.05 : 0)
-    if (quietDays > 90) c -= 0.15
-    return { tier: 'team', confidence: clamp(c), reasons: [both, colleague || (p.sentDirect >= 3 ? `${plural(p.sentDirect, 'email')} just to them` : '')].filter(Boolean) }
-  }
-  return { tier: 'acquaintance', confidence: 0.5, reasons: [`A few emails both ways (${p.sent} from you, ${p.received} from them)`, colleague].filter(Boolean) }
 }

@@ -5,7 +5,7 @@
 //   GET  /events  SSE stream of UI events (each `data:` is one event, with seq)
 //   GET  /        the sidebar (ui/dist/sidebar.html) with the token and the
 //                 panel key injected, for a caller that proves it may have
-//                 them: the x-yap-token header (the Mac app's window), or a
+//                 them: the x-waffles-token header (the Mac app's window), or a
 //                 one-time ?code= from POST /open (`waffles open`). Anyone
 //                 else gets a page saying where to open Waffles.
 //   GET  /panel   {panel}: the panel key, for in-terminal panels (token needed)
@@ -13,26 +13,28 @@
 //   GET  /health  {ok, version}; no token needed
 //
 // Everything except /health and / needs the secret from ~/.waffles/local-token,
-// in the `x-yap-token` header (or `?token=` for EventSource, which can't set
+// in the `x-waffles-token` header (or `?token=` for EventSource, which can't set
 // headers). Requests must name 127.0.0.1 or localhost as Host, which stops a
 // web page from reaching us by DNS rebinding.
 //
 // The token is what local programs (`waffles mcp`, the CLI, hooks) use. What
 // only the person may do (panel.ts personOnly: approve, tiers, widening what
-// is shared) also needs the panel key in `x-yap-panel`. It is never written
+// is shared) also needs the panel key in `x-waffles-panel`. It is never written
 // down; it is derived from the token (so a restart doesn't strand an open
 // window) and handed only to panels: the window's page, GET /panel for the
 // in-terminal panes. `waffles mcp`'s model-visible tools never send it. Any
 // program that can read the token can still get it: on this computer the
-// boundary is the person's own account (see reports/secfix.md).
+// boundary is the person's own account.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { timingSafeEqual } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
-import { RpcError, VERSION, type YapNode } from './node'
+import { RpcError, VERSION, type WafflesNode } from './node'
 import { freshSecret, localPanelSecret, sameSecret } from './panel'
 import { apiInfo, homeId, localPort, saveApiPort } from './paths'
 import { embeddedSidebar } from './sidebar.macro' with { type: 'macro' }
+
+const hdr = (req: Request, name: 'token' | 'turn' | 'panel') => req.headers.get(`x-waffles-${name}`)
 
 // The sidebar as it was when this `waffles` was built (null if the UI wasn't built then).
 const EMBEDDED: string | null = embeddedSidebar()
@@ -40,7 +42,7 @@ const compiled = () => !/(^|[\\/])bun(\.exe)?$/.test(process.execPath)
 
 // `node` may be a getter, so the port can be claimed before the node starts
 // (the port is the lock that keeps two nodes off one WAFFLES_HOME).
-export type ApiOpts = { node: YapNode | (() => YapNode | null); token: string; port: number; home: string; log?: (...a: unknown[]) => void }
+export type ApiOpts = { node: WafflesNode | (() => WafflesNode | null); token: string; port: number; home: string; log?: (...a: unknown[]) => void }
 
 // Where the built sidebar might be: $WAFFLES_UI, WAFFLES_HOME/ui, beside the binary
 // (…/server/waffles → …/ui/sidebar.html, as in the .mcpb), or in the repo.
@@ -78,7 +80,7 @@ const CLOSED = `<!doctype html><meta charset="utf-8"><title>Waffles</title>
 
 export function startApi(o: ApiOpts) {
   const { token } = o
-  const getNode = typeof o.node === 'function' ? o.node : () => o.node as YapNode
+  const getNode = typeof o.node === 'function' ? o.node : () => o.node as WafflesNode
   const log = o.log || (() => {})
   const enc = new TextEncoder()
   const tokenBytes = enc.encode(token)
@@ -122,10 +124,10 @@ export function startApi(o: ApiOpts) {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/sidebar')) {
         const code = url.searchParams.get('code')
         const byCode = !!code && takeCode(code)
-        if (!byCode && !okToken(req.headers.get('x-yap-token'))) return new Response(CLOSED, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
+        if (!byCode && !okToken(hdr(req, 'token'))) return new Response(CLOSED, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
         let html = sidebarHtml(o.home) ?? PLACEHOLDER
         // The page talks back to us with this token (same origin, so base is ''), and the panel key for the person's own actions.
-        const boot = `<script>window.__YAP__=${JSON.stringify({ token, panel: panelKey, agent: node.config.agent || process.env.WAFFLES_AGENT || 'claude', base: '' }).replace(/</g, '\\u003c')}</script>`
+        const boot = `<script>window.__WAFFLES__=${JSON.stringify({ token, panel: panelKey, agent: node.config.agent || process.env.WAFFLES_AGENT || 'claude', base: '' }).replace(/</g, '\\u003c')}</script>`
         html = html.includes('</head>') ? html.replace('</head>', `${boot}</head>`) : boot + html
         return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } })
       }
@@ -133,12 +135,12 @@ export function startApi(o: ApiOpts) {
       // An always-on agent's turn (`waffles agent-mcp`) holds a turn token, not
       // the owner's: it reaches one method, agent_tool, and the runtime checks
       // the token and every call against the turn (agent/runtime.ts).
-      const turn = req.headers.get('x-yap-turn')
-      if (turn && !req.headers.get('x-yap-token')) {
+      const turn = hdr(req, 'turn')
+      if (turn && !hdr(req, 'token')) {
         if (req.method !== 'POST' || url.pathname !== '/rpc') return json({ error: { code: 'unauthorized', message: 'A turn token only calls agent_tool.' } }, 401)
         let body: any
         try { body = await req.json() } catch { return json({ error: { code: 'bad_request', message: 'Body must be JSON {method, params}.' } }, 400) }
-        if (String(body?.method || '').replace(/^yap_/, '') !== 'agent_tool') return json({ error: { code: 'unauthorized', message: 'A turn token only calls agent_tool.' } }, 401)
+        if (String(body?.method || '') !== 'agent_tool') return json({ error: { code: 'unauthorized', message: 'A turn token only calls agent_tool.' } }, 401)
         try {
           return json({ result: await node.call('agent_tool', { tool: body?.params?.tool, args: body?.params?.args, turn }) })
         } catch (e) {
@@ -147,14 +149,14 @@ export function startApi(o: ApiOpts) {
         }
       }
 
-      const given = req.headers.get('x-yap-token') || url.searchParams.get('token')
-      if (!okToken(given)) return json({ error: { code: 'unauthorized', message: 'Missing or wrong x-yap-token.' } }, 401)
+      const given = hdr(req, 'token') || url.searchParams.get('token')
+      if (!okToken(given)) return json({ error: { code: 'unauthorized', message: 'Missing or wrong x-waffles-token.' } }, 401)
 
       if (req.method === 'POST' && url.pathname === '/rpc') {
         let body: any
         try { body = await req.json() } catch { return json({ error: { code: 'bad_request', message: 'Body must be JSON {method, params}.' } }, 400) }
         // The person, only with the panel key; the token alone is any program on this computer.
-        const person = sameSecret(req.headers.get('x-yap-panel'), panelKey)
+        const person = sameSecret(hdr(req, 'panel'), panelKey)
         try {
           return json({ result: await node.call(body?.method, body?.params || {}, { person, panel: person }) })
         } catch (e) {
@@ -174,7 +176,7 @@ export function startApi(o: ApiOpts) {
   })
 
   // Server-sent events: optional replay from ?since=, then live events.
-  function sse(node: YapNode, url: URL, signal: AbortSignal) {
+  function sse(node: WafflesNode, url: URL, signal: AbortSignal) {
     const since = Number(url.searchParams.get('since') || 0)
     let unsub = () => {}
     let ping: ReturnType<typeof setInterval>

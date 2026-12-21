@@ -1,6 +1,6 @@
 // Builds the sidebar into single self-contained HTML files (MCP App resources
 // must be one document): inlines the bundled JS and the CSS.
-//   dist/sidebar.html  picks its adapter: MCP host → mcp-app, window.__YAP__ → local, else demo
+//   dist/sidebar.html  picks its adapter: MCP host → mcp-app, window.__WAFFLES__ → local, else demo
 //   dist/dev.html      always the demo adapter (shared/sim.js in the page)
 import { mkdir } from 'node:fs/promises'
 
@@ -29,12 +29,12 @@ const css = fonts + (await Bun.file(`${dir}/src/style.css`).text())
 const tpl = await Bun.file(`${dir}/src/index.html`).text()
 const page = (head = '') =>
   tpl
-    .replace('<!--YAP_HEAD-->', head)
-    .replace('/*YAP_CSS*/', () => css)
-    .replace('/*YAP_JS*/', () => js)
+    .replace('<!--WAFFLES_HEAD-->', head)
+    .replace('/*WAFFLES_CSS*/', () => css)
+    .replace('/*WAFFLES_JS*/', () => js)
 
 await mkdir(`${dir}/dist`, { recursive: true })
 await Bun.write(`${dir}/dist/sidebar.html`, page())
-await Bun.write(`${dir}/dist/dev.html`, page('<script>window.__YAP_ADAPTER__="demo"</script>'))
+await Bun.write(`${dir}/dist/dev.html`, page('<script>window.__WAFFLES_ADAPTER__="demo"</script>'))
 const kb = (s: string) => `${(new TextEncoder().encode(s).length / 1024).toFixed(0)} KB`
 console.log(`dist/sidebar.html ${kb(page())}  dist/dev.html ${kb(page('x'))}`)

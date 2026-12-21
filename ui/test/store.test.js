@@ -125,3 +125,4 @@ test('every waiting suggestion on a message shows, each on its own; Not now on o
   expect(assistsUnder([sorted, { ...p('d', 9), state: 'done', proposal: undefined }]).shown).toEqual([])
   expect(assistsUnder([{ ...p('d', 9), state: 'done', proposal: undefined }, { ...p('e', 4), state: 'working', proposal: undefined }]).shown.map((x) => x.id)).toEqual(['d'])
 })
+

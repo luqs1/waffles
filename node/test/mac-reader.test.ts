@@ -17,7 +17,7 @@ import { APP_DOWN, openBackend } from '../src/mcp'
 import { findMacApp, macosMajor, otherAppsBlock, type MacApp } from '../src/mac'
 import { createRelationships } from '../src/relationships'
 import { localToken, saveApiPort } from '../src/paths'
-import { APP_EXECUTABLE } from '../src/rename-migrate'
+import { APP_EXECUTABLE } from '../src/identity'
 import { fakeWhatsApp } from './fake-wa-local'
 
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
@@ -25,7 +25,7 @@ const FAKE_APP = `"${process.execPath}" "${join(import.meta.dir, 'fake-app-node.
 const cleanups: (() => unknown)[] = []
 afterAll(async () => { for (const c of cleanups.reverse()) await c() })
 
-const home = (label = 'mac') => mkdtempSync(join(tmpdir(), `yap-${label}-`))
+const home = (label = 'mac') => mkdtempSync(join(tmpdir(), `waffles-${label}-`))
 const freePort = () => { const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() }); const p = s.port!; s.stop(true); return p }
 // A folder that looks like Waffles.app to findMacApp (it is never started).
 function fakeBundle() {
@@ -101,8 +101,8 @@ describe('who may read other apps\' data', () => {
     })
   })
 
-  test('relationships off says why', () => {
-    const r = createRelationships({ whatsappDir: false, unavailable: 'needs the app' }).forContact({ id: 'u1', name: 'Ana' })
+  test('relationships off says why', async () => {
+    const r = await createRelationships({ whatsappDir: false, unavailable: 'needs the app' }).forContact({ id: 'u1', name: 'Ana' })
     expect(r).toMatchObject({ suggestion: null, why: 'unavailable', detail: 'needs the app' })
   })
 })
@@ -118,7 +118,7 @@ describe('finding Waffles.app', () => {
 })
 
 // These start processes the Mac way (/bin/sleep, a fake Waffles.app): not on Windows, which has no Waffles.app.
-describe.skipIf(process.platform === 'win32')('yap mcp with Waffles.app: proxy only', () => {
+describe.skipIf(process.platform === 'win32')('waffles mcp with Waffles.app: proxy only', () => {
   const log = () => {}
   const app: MacApp = { bundle: '/nowhere/Waffles.app', executable: `/nowhere/Waffles.app/Contents/MacOS/${APP_EXECUTABLE}`, agent: null }
   let saved: string | undefined

@@ -14,8 +14,8 @@ cd node && bun install && bun test
 ```
 
 A node needs a Waffles network service to talk to. Point it at one with
-`YAP_SERVER=<url>` and use a throwaway `YAP_HOME` so your real one is never
-touched. Two `YAP_HOME` folders give you two nodes on one machine.
+`WAFFLES_SERVER=<url>` and use a throwaway `WAFFLES_HOME` so your real one is never
+touched. Two `WAFFLES_HOME` folders give you two nodes on one machine.
 The node tests use a stand-in server (`node/test/fake-server.ts`).
 
 ## Rules of the house

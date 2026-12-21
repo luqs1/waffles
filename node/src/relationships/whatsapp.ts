@@ -3,7 +3,7 @@
 // Read-only, local, metadata only: who wrote when, in which chat, replying to
 // whom; calls; saved contacts; shared groups. Message text is never selected.
 // One row per person, with their phone and @lid identities merged. score.ts
-// turns these into a suggested tier (docs/launch/whatsapp-relationships.md).
+// turns these into a suggested tier.
 //
 // The files (Core Data SQLite, WAL) live in
 //   ~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/

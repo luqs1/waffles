@@ -43,7 +43,7 @@ describe('reading the cache format', () => {
   })
 
   test('the reader finds the workspace, people, conversations, messages and thread replies', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'yap-sd-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-sd-'))
     mkdirSync(join(dir, BLOB_DIR, '1', '00'), { recursive: true })
     writeFileSync(join(dir, BLOB_DIR, '1', '00', '2'), readFileSync(FIXTURE))
     writeFileSync(join(dir, BLOB_DIR, '1', '00', '3'), new Uint8Array([1, 2, 3])) // some other blob
@@ -100,7 +100,7 @@ function seed(d: FakeDesktop) {
 
 type Rig = { d: FakeDesktop; dir: string; home: string; b: SlackBridge; batches: BridgeBatch[]; messages: () => BridgedMessage[]; updates: () => BridgedMessage[]; write: () => void; api?: FakeSlack }
 const rigs: Rig[] = []
-function rig(opts: Partial<SlackOptions> = {}, home = mkdtempSync(join(tmpdir(), 'yap-sdb-')), d = fakeDesktopState(), dir = mkdtempSync(join(tmpdir(), 'yap-sdd-'))): Rig {
+function rig(opts: Partial<SlackOptions> = {}, home = mkdtempSync(join(tmpdir(), 'waffles-sdb-')), d = fakeDesktopState(), dir = mkdtempSync(join(tmpdir(), 'waffles-sdd-'))): Rig {
   if (!Object.keys(d.state.members).length) seed(d)
   const write = () => writeSlackDesktop(dir, d.state)
   write()
@@ -224,7 +224,7 @@ describe('the local route', () => {
   })
 
   test('without the Slack app here, Connect Slack offers the app route', async () => {
-    const b = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'yap-sdn-')), desktopDir: null })
+    const b = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-sdn-')), desktopDir: null })
     expect(b.current().available).toBe(false)
     expect((await b.link()).status).toBe('needs_token')
   })
@@ -239,9 +239,9 @@ describe('the local route through the node', () => {
     const fake = fakeServer()
     const d = fakeDesktopState()
     seed(d)
-    const dir = mkdtempSync(join(tmpdir(), 'yap-sdnode-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-sdnode-'))
     writeSlackDesktop(dir, d.state)
-    const home = mkdtempSync(join(tmpdir(), 'yap-sdnode-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-sdnode-home-'))
     saveConfig(home, { server: fake.url, deviceName: 'mac' })
     fake.expectLogin({ id: 'u_me', name: 'Me' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -267,7 +267,7 @@ describe('the local route through the node', () => {
 
 describe('the App Store build', () => {
   test('its protected folder is read only where the Mac allows it (Waffles.app); elsewhere the app route is offered', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'yap-sdc-'))
+    const root = mkdtempSync(join(tmpdir(), 'waffles-sdc-'))
     const dir = join(root, 'Library', 'Containers', 'com.tinyspeck.slackmacgap', 'Data', 'Library', 'Application Support', 'Slack')
     const d = fakeDesktopState()
     seed(d)
@@ -275,10 +275,10 @@ describe('the App Store build', () => {
     const was = process.env.WAFFLES_SLACK_DESKTOP_DIR
     process.env.WAFFLES_SLACK_DESKTOP_DIR = dir
     try {
-      const blocked = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'yap-sdc-h-')), blocked: { code: 'wa_needs_app', message: 'x' } })
+      const blocked = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-sdc-h-')), blocked: { code: 'wa_needs_app', message: 'x' } })
       expect(blocked.current().available).toBe(false)
       expect((await blocked.link()).status).toBe('needs_token')
-      const app = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'yap-sdc-h-')), blocked: null, desktopMinGapMs: 0, appRunning: () => true })
+      const app = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-sdc-h-')), blocked: null, desktopMinGapMs: 0, appRunning: () => true })
       expect(app.current().available).toBe(true)
       expect((await app.link()).status).toBe('linked')
       await app.stop()

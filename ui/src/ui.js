@@ -28,8 +28,8 @@ export function readVariants(p = params, base = {}) {
   return v
 }
 
-export function mount(root, yap) {
-  let S = yap.state
+export function mount(root, conn) {
+  let S = conn.state
   const ui = {
     cur: params.get('chat') || null, // open chat
     view: params.get('chat') || params.get('view') === 'chat' ? 'chat' : 'list', // panel navigation
@@ -54,7 +54,7 @@ export function mount(root, yap) {
 
   // ───────────── who's who ─────────────
   const ME = () => S.me
-  const HOST = () => yap.host.agent || 'claude'
+  const HOST = () => conn.host.agent || 'claude'
   const HOST_NAME = () => NAMES[HOST()] || 'Claude'
   const markOf = (h) => (h === 'chatgpt' ? 'codex' : h || markOf(HOST()))
   const agentLabel = (h) => (!h || markOf(h) === markOf(HOST()) ? HOST_NAME() : NAMES[h] || S.harnesses?.[h]?.name || h)
@@ -63,7 +63,7 @@ export function mount(root, yap) {
   const title = (c) => helpers.chatTitle(S, c)
   const other = (c) => helpers.otherPerson(S, c)
   const sees = (c) => !!c?.sees?.[ME()]
-  const net = (c) => (c && c.transport && c.transport !== 'yap' ? c.transport : null)
+  const net = (c) => (c && c.transport && c.transport !== 'waffles' ? c.transport : null)
   const netName = (n) => NETWORKS[n]?.name || S.bridges?.[n]?.name || n
   const chatOpen = (id) => ui.cur === id && (layout() === 'full' || ui.view === 'chat' || ui.expanded)
   const unread = (c) => (chatOpen(c.id) ? 0 : c.unread?.[ME()] || 0)
@@ -82,7 +82,7 @@ export function mount(root, yap) {
   const THIS = `this ${MAC}`
   const count = (n) => Number(n || 0).toLocaleString()
   // Which groups come in (groups.js): a step of its own, or a list in the + menu.
-  const gp = chatsPicker({ yap, getS: () => S, esc, when: (ts) => timeLabel(ts), flash: (m) => flash(m), note: (n) => bridgeNote(n), rerender: () => keepPlace(() => renderAll()) })
+  const gp = chatsPicker({ conn, getS: () => S, esc, when: (ts) => timeLabel(ts), flash: (m) => flash(m), note: (n) => bridgeNote(n), rerender: () => keepPlace(() => renderAll()) })
   // Typing in the picker's search, or a scrolled list, survives a redraw.
   function keepPlace(fn) {
     const a = document.activeElement
@@ -119,7 +119,7 @@ export function mount(root, yap) {
   // People you can message on Waffles: not you, not someone who only exists
   // on a bridge (WhatsApp, Slack…), and (for the menu) no DM with them yet.
   const isBridged = (u) => !!(u?.bridge || u?.status === 'bridged')
-  const dmWith = (id) => S.chats.find((c) => c.kind === 'dm' && (c.transport || 'yap') === 'yap' && !c.draft && c.members.includes(id))
+  const dmWith = (id) => S.chats.find((c) => c.kind === 'dm' && (c.transport || 'waffles') === 'waffles' && !c.draft && c.members.includes(id))
   const people = ({ all = false } = {}) => Object.values(S.users || {})
     .filter((u) => u?.id && u.id !== ME() && !isBridged(u) && (all || !dmWith(u.id)))
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
@@ -142,7 +142,7 @@ export function mount(root, yap) {
   function layout() {
     const forced = params.get('layout')
     if (forced) return forced === 'inline' ? (ui.expanded ? 'panel' : 'compact') : forced
-    const mode = yap.host.displayMode
+    const mode = conn.host.displayMode
     const w = window.innerWidth
     const h = window.innerHeight
     if (mode === 'inline') return ui.expanded ? 'panel' : 'compact'
@@ -158,9 +158,9 @@ export function mount(root, yap) {
   const PHONE_CHROME = { top: 120, bottom: 145 }
   function applyInsets() {
     const de = document.documentElement
-    const sa = yap.host.safeAreaInsets || {}
-    const phone = yap.host.platform === 'mobile' || matchMedia('(pointer: coarse)').matches
-    const overlaid = yap.kind === 'mcp-app' && yap.host.displayMode === 'fullscreen' && phone
+    const sa = conn.host.safeAreaInsets || {}
+    const phone = conn.host.platform === 'mobile' || matchMedia('(pointer: coarse)').matches
+    const overlaid = conn.kind === 'mcp-app' && conn.host.displayMode === 'fullscreen' && phone
     const told = (sa.top || 0) + (sa.bottom || 0) > 0
     const top = told ? sa.top || 0 : overlaid ? PHONE_CHROME.top : 0
     const bottom = told ? sa.bottom || 0 : overlaid ? PHONE_CHROME.bottom : 0
@@ -177,8 +177,8 @@ export function mount(root, yap) {
     de.dataset.theme = 'light'
     de.style.colorScheme = 'light'
     de.dataset.flavor = 'waffles'
-    de.dataset.host = yap.kind
-    if (yap.host.hostVars) de.dataset.hostvars = '1'
+    de.dataset.host = conn.kind
+    if (conn.host.hostVars) de.dataset.hostvars = '1'
   }
 
   // ───────────── bits ─────────────
@@ -247,7 +247,7 @@ export function mount(root, yap) {
   function loadDigest(force = false) {
     if (!force && Date.now() - digestAt < 3000) return
     digestAt = Date.now()
-    yap.call('digest').then((r) => { ui.digest.items = Array.isArray(r?.items) ? r.items : []; renderList() }).catch(() => {})
+    conn.call('digest').then((r) => { ui.digest.items = Array.isArray(r?.items) ? r.items : []; renderList() }).catch(() => {})
   }
   function digestHTML() {
     const items = ui.digest.items
@@ -270,7 +270,7 @@ export function mount(root, yap) {
   function renderList() {
     const q = ui.query.toLowerCase().trim()
     const chats = ordered()
-    const transport = (c) => net(c) || 'yap'
+    const transport = (c) => net(c) || 'waffles'
     const providers = [...new Set(chats.map(transport))].sort((a, b) => netName(a).localeCompare(netName(b)))
     if (!providers.includes(ui.provider) || providers.length < 2) ui.provider = ''
     const picker = $('.provider')
@@ -299,7 +299,7 @@ export function mount(root, yap) {
     if (archived.length) html += `<button class="cp-more" data-archived="1">${ui.showArchived ? 'Hide archived' : `${count(archived.length)} archived`}</button>`
     if (q) {
       // Search covers people too: anyone you could message who has no chat yet.
-      const ppl = ui.provider && ui.provider !== 'yap' ? [] : people().filter((u) => `${u.name || ''} ${u.email || ''} ${u.handle || ''}`.toLowerCase().includes(q))
+      const ppl = ui.provider && ui.provider !== 'waffles' ? [] : people().filter((u) => `${u.name || ''} ${u.email || ''} ${u.handle || ''}`.toLowerCase().includes(q))
       if (ppl.length) html += `<div class="rows-k">Start a chat</div>${ppl.map((u) => personRow(u, `Start a chat with ${String(u.name || 'them').split(/\s+/)[0]}`)).join('')}`
       if (!html) html = `<p class="empty">No chats or people match “${esc(ui.query.trim())}”.</p>`
     } else if (!rows.length && !archived.length) {
@@ -339,12 +339,12 @@ export function mount(root, yap) {
     if (!c) return
     const L = layout()
     const back = L === 'panel' ? `<button class="ib back" data-back="1" title="All chats">${I.back}</button>` : ''
-    const full = L === 'panel' && ui.expanded && yap.supports('fullscreen') ? `<button class="ib" data-fullscreen="1" title="Open full screen">${I.expand}</button>` : ''
+    const full = L === 'panel' && ui.expanded && conn.supports('fullscreen') ? `<button class="ib" data-fullscreen="1" title="Open full screen">${I.expand}</button>` : ''
     $('.ch').innerHTML = `${back}
       ${(() => {
         const inner = `${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c))}</span><small>${presence(c)}</small></span>`
         const o = c.kind === 'dm' && !net(c) && !c.draft ? other(c) : null
-        return o?.id && yap.supports('tiers') ? `<button class="ch-who ch-who-b" data-person="${esc(o.id)}" title="About ${esc(o.name || 'them')}">${inner}</button>` : `<div class="ch-who">${inner}</div>`
+        return o?.id && conn.supports('tiers') ? `<button class="ch-who ch-who-b" data-person="${esc(o.id)}" title="About ${esc(o.name || 'them')}">${inner}</button>` : `<div class="ch-who">${inner}</div>`
       })()}
       ${full}`
   }
@@ -481,7 +481,7 @@ export function mount(root, yap) {
       const a = under.length ? under : sortedA ? [sortedA] : []
       const next = list[i + 1]
       if (!next || next.from !== m.from || next.ts - m.ts > 5 * 60000 || m.assistedBy || a.length) {
-        const via = m.via && m.via !== 'yap' && !mine && c.transport === 'yap' ? ` · ${esc(netName(m.via))}` : ''
+        const via = m.via && m.via !== 'waffles' && !mine && c.transport === 'waffles' ? ` · ${esc(netName(m.via))}` : ''
         html += `<div class="metarow ${mine ? 'mine' : ''} ${group && !mine ? 'ind' : ''}">${m.assistedBy ? `<button class="with" data-observe-msg="${esc(m.id)}" title="${esc(`Sent with ${agentLabel(m.assistedBy)}’s help. Tap to see what it did`)}">${mark(m.assistedBy, { state: 'idle', size: 11 })}${m.approved ? 'drafted with' : 'via'} ${esc(agentLabel(m.assistedBy))}</button> · ` : ''}<time>${helpers.time(m.ts)}</time>${m.edited && !m.deleted ? ' · edited' : ''}${via}</div>`
       }
       if (sortedA && !a.includes(sortedA)) html += `<div class="under ${mine ? 'mine' : ''} ${group && !mine ? 'ind' : ''}">${assistHTML(sortedA)}</div>`
@@ -579,7 +579,7 @@ export function mount(root, yap) {
     if (!ui.canBridge) return
     for (const n of ['whatsapp', 'slack', ...MORE_SOURCES]) {
       if (S.bridges?.[n]?.status === 'linked') continue
-      yap.call('bridge', { op: 'status', network: n }).then((r) => {
+      conn.call('bridge', { op: 'status', network: n }).then((r) => {
         if (!r || r.network !== n || !S.bridges) return
         if (n === 'whatsapp') ui.noWhatsApp = r.code === 'not_set_up'
         S.bridges[n] = { ...(S.bridges[n] || {}), ...r }
@@ -637,7 +637,7 @@ export function mount(root, yap) {
     }
     else if (L.phase === 'slack-elsewhere') body = `<div class="lk-done"><p><b>Connect Slack on your ${MAC}</b></p><p class="dim">Open the Waffles window on your ${MAC}, or run <code>waffles slack link</code> in a terminal there. You paste a key from Slack to connect it, and that key stays on your ${MAC}, so it doesn't go through this chat.</p><button class="btn-text" data-close-link="1">Close</button></div>`
     else if (L.phase === 'linked') {
-      body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p>${n === 'slack' ? (L.local ? `<p class="dim">Waffles reads what the Slack app on ${THIS} has saved: your recent conversations, as they come in while Slack is open. Reply in Slack itself.</p>${yap.kind === 'local' ? `<button class="btn-text lk-alt" data-slack-more="1">Want older history, and messages the instant they arrive? Add a small Slack app</button>` : ''}` : `<p class="dim">Waffles only reads Slack: reply in Slack itself. Your direct messages come in first, then the channels you take part in.${L.realtime ? '' : ' New messages come in every so often; add an app-level token for real time.'}</p>`) : ''}${n === 'whatsapp' ? `<p class="dim">Waffles reads your chats from WhatsApp on ${THIS}. Reply in WhatsApp itself.</p>` : ''}<button class="btn-dark" data-close-link="1">Done</button></div>`
+      body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p>${n === 'slack' ? (L.local ? `<p class="dim">Waffles reads what the Slack app on ${THIS} has saved: your recent conversations, as they come in while Slack is open. Reply in Slack itself.</p>${conn.kind === 'local' ? `<button class="btn-text lk-alt" data-slack-more="1">Want older history, and messages the instant they arrive? Add a small Slack app</button>` : ''}` : `<p class="dim">Waffles only reads Slack: reply in Slack itself. Your direct messages come in first, then the channels you take part in.${L.realtime ? '' : ' New messages come in every so often; add an app-level token for real time.'}</p>`) : ''}${n === 'whatsapp' ? `<p class="dim">Waffles reads your chats from WhatsApp on ${THIS}. Reply in WhatsApp itself.</p>` : ''}<button class="btn-dark" data-close-link="1">Done</button></div>`
     } else if (L.phase === 'error') {
       // A local bridge's errors (wa_…) say what to switch on: show them as they are.
       const local = isLocal(n) || /^wa_/.test(String(L.code || ''))
@@ -650,7 +650,7 @@ export function mount(root, yap) {
     </div>`
   }
   // A person's card: who they are, and what your AI shares with theirs (a
-  // private tier, docs/launch/relationships-and-groups.md).
+  // private tier, docs/permissions.md).
   const TIER_COPY = [
     ['close', 'Close', 'Shares freely: what you’re working on, when you’re free, files.'],
     ['team', 'Team', 'Shares work context and files. Nothing personal without asking you.'],
@@ -680,7 +680,7 @@ export function mount(root, yap) {
     const who = s.matched?.by === 'name' ? `Going by your WhatsApp chats with ${esc(s.matched.name)}${s.matched.number ? ` (${esc(s.matched.number)})` : ''}.` : `From ${s.weeks} weeks of your WhatsApp history with ${first}.`
     return `<div class="pc-sug"><p><b>WhatsApp suggests ${esc(name)}</b>${s.level === 'low' ? ' <small>(a guess)</small>' : ''}</p>
       <ul>${(s.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-      <p class="pc-sug-who">${who} Read on ${THIS}; nothing left it.</p>
+      <p class="pc-sug-who">${who} Read on ${THIS}. Only counts and dates went to Waffles to score it, never names, numbers or messages.</p>
       <button class="btn-text" data-tier="${esc(s.tier)}" ${L.saving ? 'disabled' : ''}>Use ${esc(name)}</button></div>`
   }
   // The always-on agent with this person (node: agent_audit / agent_share): the dial,
@@ -707,12 +707,12 @@ export function mount(root, yap) {
     </div>`
   }
   function loadAudit(userId) {
-    yap.call('agent_audit', { user: userId }).then((a) => { if (ui.link?.person === userId && a?.user) { ui.link = { ...ui.link, audit: a }; renderLink() } }).catch(() => {})
+    conn.call('agent_audit', { user: userId }).then((a) => { if (ui.link?.person === userId && a?.user) { ui.link = { ...ui.link, audit: a }; renderLink() } }).catch(() => {})
   }
   async function setShare(level) {
     const L = ui.link
     if (!L?.person) return
-    try { const a = await yap.call('agent_share', { user: L.person, level }); if (ui.link?.person === L.person) ui.link = { ...ui.link, audit: a } }
+    try { const a = await conn.call('agent_share', { user: L.person, level }); if (ui.link?.person === L.person) ui.link = { ...ui.link, audit: a } }
     catch (e) { if (ui.link?.person === L.person) ui.link = { ...ui.link, error: e.message || 'Couldn’t save that.' } }
     renderLink()
   }
@@ -722,11 +722,11 @@ export function mount(root, yap) {
     renderLink()
     loadAudit(userId)
     // Best effort: a node without WhatsApp history (or an older one) just shows the picker.
-    yap.call('tier_suggestion', { user: userId }).then((r) => {
+    conn.call('tier_suggestion', { user: userId }).then((r) => {
       if (ui.link?.person === userId && r?.suggestion) { ui.link = { ...ui.link, suggestion: r.suggestion }; renderLink() }
     }).catch(() => {})
     try {
-      const list = asList(await yap.call('contacts'))
+      const list = asList(await conn.call('contacts'))
       const me = list.find((x) => x.id === userId)
       if (ui.link?.person === userId) { ui.link = { ...ui.link, tier: me?.tier || 'team' }; renderLink() }
     } catch (e) { if (ui.link?.person === userId) { ui.link = { ...ui.link, error: e.message }; renderLink() } }
@@ -737,7 +737,7 @@ export function mount(root, yap) {
     const was = L.tier
     ui.link = { ...L, tier, saving: true, error: null }
     renderLink()
-    try { await yap.call('set_tier', { user: L.person, tier }); if (ui.link?.person === L.person) ui.link = { ...ui.link, saving: false }; loadAudit(L.person) }
+    try { await conn.call('set_tier', { user: L.person, tier }); if (ui.link?.person === L.person) ui.link = { ...ui.link, saving: false }; loadAudit(L.person) }
     catch (e) { if (ui.link?.person === L.person) ui.link = { ...ui.link, tier: was, saving: false, error: e.message || 'Couldn’t save that.' } }
     renderLink()
   }
@@ -776,11 +776,11 @@ export function mount(root, yap) {
     ui.link = { network: 'slack', phase: 'loading' }
     renderMenu(); renderLink()
     try {
-      const r = await yap.call('bridge', { op: 'link', network: 'slack' })
+      const r = await conn.call('bridge', { op: 'link', network: 'slack' })
       if (!ui.link) return
       const url = r?.manifestUrl || 'https://api.slack.com/apps?new_app=1'
       if (r?.status === 'linked' && !wasLinked && !form) ui.link = { network: 'slack', phase: 'linked', account: r.account, local: r.mode === 'local', manifestUrl: url }
-      else if (yap.kind !== 'local') ui.link = { network: 'slack', phase: 'slack-elsewhere' }
+      else if (conn.kind !== 'local') ui.link = { network: 'slack', phase: 'slack-elsewhere' }
       // Already reading: the card lists the workspaces and adds another.
       else ui.link = { network: 'slack', phase: 'slack', manifestUrl: url }
     } catch (e) {
@@ -797,7 +797,7 @@ export function mount(root, yap) {
     ui.link = { ...ui.link, busy: true, error: '' }
     renderLink()
     try {
-      const r = await yap.call('bridge', { op: 'link', network: 'slack', token, ...(appToken ? { appToken } : {}) })
+      const r = await conn.call('bridge', { op: 'link', network: 'slack', token, ...(appToken ? { appToken } : {}) })
       if (ui.link?.network === 'slack') ui.link = { network: 'slack', phase: 'linked', account: r?.account, realtime: !!r?.realtime }
     } catch (e) {
       if (ui.link?.network === 'slack') ui.link = { ...ui.link, busy: false, error: e.message || 'Slack didn’t accept that.' }
@@ -805,7 +805,7 @@ export function mount(root, yap) {
     renderLink()
   }
   async function unlinkSlack(team) {
-    try { await yap.call('bridge', { op: 'unlink', network: 'slack', team }) } catch (e) { if (ui.link) ui.link = { ...ui.link, error: e.message } }
+    try { await conn.call('bridge', { op: 'unlink', network: 'slack', team }) } catch (e) { if (ui.link) ui.link = { ...ui.link, error: e.message } }
     if (ui.link?.network === 'slack') renderLink()
     renderMenu()
   }
@@ -822,7 +822,7 @@ export function mount(root, yap) {
     renderMenu(); renderLink()
     clearInterval(linkPoll)
     try {
-      const r = await yap.call('bridge', { op: 'link', network })
+      const r = await conn.call('bridge', { op: 'link', network })
       if (!ui.link) return
       if (r?.status === 'linked') afterLinked(network, r.account)
       else throw Object.assign(new Error(r?.message || 'not set up'), { code: r?.code || 'not_set_up' })
@@ -851,7 +851,7 @@ export function mount(root, yap) {
     const recent = !unreadChats.length ? ordered().slice(0, 3) : []
     const a = ui.observe && S.assists[ui.observe]
     if (a) { el.innerHTML = sheetHTML(a); return }
-    el.innerHTML = `<header class="cp-h"><span class="cp-t"><b>Chats</b><small>${esc(bits.join(' · '))}</small></span><button class="ib" data-open-all="1" title="${yap.supports('fullscreen') ? 'Open full screen' : 'Open'}">${I.expand}</button></header>
+    el.innerHTML = `<header class="cp-h"><span class="cp-t"><b>Chats</b><small>${esc(bits.join(' · '))}</small></span><button class="ib" data-open-all="1" title="${conn.supports('fullscreen') ? 'Open full screen' : 'Open'}">${I.expand}</button></header>
       ${desktopHTML()}
       ${props.map(({ a, c }) => `<div class="cp-prop">
         <button class="cb" data-observe="${esc(a.id)}" title="What ${esc(agentLabel(a.agents?.[0]?.harness))} did">${mark(a.agents?.[0]?.harness, { state: 'ready', size: 24 })}</button>
@@ -870,8 +870,8 @@ export function mount(root, yap) {
     root.dataset.view = L === 'full' ? 'both' : L === 'compact' ? 'compact' : ui.view
     // A chat opened in place inside an inline card: give it a fixed height
     // (within the host's limit) so the card grows instead of the page.
-    const inplace = ui.expanded && yap.host.displayMode === 'inline'
-    const cap = yap.host.containerDimensions?.maxHeight || yap.host.containerDimensions?.height
+    const inplace = ui.expanded && conn.host.displayMode === 'inline'
+    const cap = conn.host.containerDimensions?.maxHeight || conn.host.containerDimensions?.height
     root.classList.toggle('inplace', inplace)
     root.style.height = inplace ? `${Math.min(560, cap || 560)}px` : ''
     if (L === 'compact') { renderCompact(); return }
@@ -884,7 +884,7 @@ export function mount(root, yap) {
     const has = !!chat()
     // The open chat's messages may not be here yet (an account with hundreds
     // of chats sends the recent ones; the rest load when opened).
-    if (has && S.partial?.[ui.cur]) loadChat(yap.store, yap.call, ui.cur)
+    if (has && S.partial?.[ui.cur]) loadChat(conn.store, conn.call, ui.cur)
     root.classList.toggle('nochat', !has)
     if (has) { renderHead(); renderMsgs(force); renderFoot() } else {
       $('.ch').innerHTML = ''
@@ -901,12 +901,12 @@ export function mount(root, yap) {
     ui.view = 'chat'
     if (changed) { ui.replyTo = null; ui.observe = null }
     if (layout() === 'compact' && expand) {
-      const got = await yap.requestDisplayMode('fullscreen')
+      const got = await conn.requestDisplayMode('fullscreen')
       if (got !== 'fullscreen') ui.expanded = true
     }
     const c = chat(id)
     // A WhatsApp chat's count clears when it is read in WhatsApp (readThereOnly), not by opening it here.
-    if (!c.draft && !c.readThereOnly && c.unread?.[ME()]) { c.unread = { ...c.unread, [ME()]: 0 }; yap.call('mark_read', { chat: id }).catch(() => {}) }
+    if (!c.draft && !c.readThereOnly && c.unread?.[ME()]) { c.unread = { ...c.unread, [ME()]: 0 }; conn.call('mark_read', { chat: id }).catch(() => {}) }
     renderAll(true)
     if (layout() !== 'compact' && matchMedia('(hover: hover)').matches) $('.composer textarea')?.focus({ preventScroll: true })
   }
@@ -917,7 +917,7 @@ export function mount(root, yap) {
   // chat still on its way from the server): open it when it shows up.
   let wanted = params.get('chat') && !chat(params.get('chat')) ? params.get('chat') : null
   if (wanted) setTimeout(() => { wanted = null }, 20_000)
-  yap.subscribe((state, ev) => {
+  conn.subscribe((state, ev) => {
     S = state
     if (!ev) return
     if (wanted && chat(wanted)) { const id = wanted; wanted = null; open(id, { expand: false }); return }
@@ -925,13 +925,13 @@ export function mount(root, yap) {
     if (ev.type === 'loaded') { if (ev.chatId === ui.cur) renderMsgs(!ui.keepPlace); return renderList() }
     if (ev.type === 'message' && ev.message.chatId === ui.cur && ev.message.from !== ME() && chatOpen(ui.cur)) {
       clearTimeout(readTimer)
-      readTimer = setTimeout(() => yap.call('mark_read', { chat: ui.cur }).catch(() => {}), 400)
+      readTimer = setTimeout(() => conn.call('mark_read', { chat: ui.cur }).catch(() => {}), 400)
     }
     if (ev.type === 'assist') {
       const a = ev.assist
       if ((a.state === 'done' || a.state === 'dismissed') && !settledAt[a.id]) settledAt[a.id] = Date.now()
       if (ui.observeFollow && a.chatId === ui.cur) ui.observe = a.id
-      if (a.state === 'ready' && params.get('approve') === '1') setTimeout(() => yap.call('approve', { id: a.id }), 1200)
+      if (a.state === 'ready' && params.get('approve') === '1') setTimeout(() => conn.call('approve', { id: a.id }), 1200)
     }
     if (ev.type === 'digest' || ev.type === 'agent') loadDigest(ev.type === 'digest')
     // Agents talking (their messages, a suggestion or a sorted line) is when the digest changes; a panel fed by sync sees no digest event.
@@ -940,7 +940,7 @@ export function mount(root, yap) {
     if (ev.type === 'offline' || ev.type === 'online') { ui.notice = ev.type === 'offline' ? ev.message : null; renderNotice() }
     renderAll(ev.type === 'message' && ev.message.from === ME())
   })
-  yap.onHost(() => renderAll())
+  conn.onHost(() => renderAll())
   addEventListener('resize', () => renderAll())
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => renderAll())
 
@@ -954,7 +954,7 @@ export function mount(root, yap) {
   const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   async function openFile(msgId) {
     flash('Opening…')
-    const r = await yap.call('fetch_file', { msgId })
+    const r = await conn.call('fetch_file', { msgId })
     if (!r?.data) throw new Error('That file is too big to open here.')
     const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))
     const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'application/octet-stream' }))
@@ -1000,7 +1000,7 @@ export function mount(root, yap) {
       if (f.size > MAX_UPLOAD) { flash(`${f.name} is over 25 MB`); continue }
       flash(`Sending ${f.name}…`)
       const [data, thumb] = await Promise.all([f.arrayBuffer().then(b64), thumbOf(f)])
-      await act(yap.call('send_file', { chat: c.draft ? c.draftWith : ui.cur, data, name: f.name || 'file', mime: f.type || undefined, ...(thumb ? { thumb } : {}) }))
+      await act(conn.call('send_file', { chat: c.draft ? c.draftWith : ui.cur, data, name: f.name || 'file', mime: f.type || undefined, ...(thumb ? { thumb } : {}) }))
     }
   }
 
@@ -1018,7 +1018,7 @@ export function mount(root, yap) {
   function refreshContacts() {
     if (Date.now() - contactsAt < 15000) return
     contactsAt = Date.now()
-    yap.call('contacts').then((list) => {
+    conn.call('contacts').then((list) => {
       const arr = asList(list)
       let changed = false
       for (const u of arr) {
@@ -1037,7 +1037,7 @@ export function mount(root, yap) {
     const have = dmWith(id)
     if (have) return open(have.id)
     try {
-      const r = await yap.call('create_chat', { members: [id] })
+      const r = await conn.call('create_chat', { members: [id] })
       const c = r?.chat || r
       if (!c?.id) throw new Error('No chat came back')
       if (!chat(c.id)) reduce(S, { type: 'chat_update', chatId: c.id, chat: c })
@@ -1045,9 +1045,9 @@ export function mount(root, yap) {
     } catch (e) {
       // Chat hosts without waffles_create_chat: open a draft; the first message
       // (send to the person's id) makes the real DM.
-      if (yap.kind !== 'mcp-app') return flash(e.message)
+      if (conn.kind !== 'mcp-app') return flash(e.message)
       const u = S.users[id]
-      const draft = { id: `draft:${id}`, kind: 'dm', title: u?.name || 'Chat', transport: 'yap', members: [ME(), id], draft: true, draftWith: id, sees: {}, unread: {} }
+      const draft = { id: `draft:${id}`, kind: 'dm', title: u?.name || 'Chat', transport: 'waffles', members: [ME(), id], draft: true, draftWith: id, sees: {}, unread: {} }
       if (!chat(draft.id)) reduce(S, { type: 'chat_update', chatId: draft.id, chat: draft })
       return open(draft.id)
     }
@@ -1057,7 +1057,7 @@ export function mount(root, yap) {
     const again = () => { renderList(); renderMenu(); if (layout() === 'compact') renderCompact() }
     again()
     try {
-      const r = await yap.call('invite')
+      const r = await conn.call('invite')
       if (!r?.url) throw new Error('No link came back')
       ui.invite = { phase: 'ready', url: r.url }
     } catch (e) {
@@ -1079,7 +1079,7 @@ export function mount(root, yap) {
   if (params.get('person')) openPerson(params.get('person')) // debug: ?person=<user id> opens their card
   setInterval(() => loadDigest(), 60_000)
   // Show the connect buttons only where the host has the bridge tool.
-  probeBridge((m, p) => yap.call(m, p)).then((ok) => {
+  probeBridge((m, p) => conn.call(m, p)).then((ok) => {
     ui.canBridge = ok
     renderAll()
     if (ok && params.get('link')) startLink(params.get('link'), { phone: params.get('phone') || undefined, qr: params.get('qr') === '1' })
@@ -1106,15 +1106,15 @@ export function mount(root, yap) {
     if (c?.draft) {
       // Sending to the person starts the DM; the chat_update swaps the draft out.
       ui.draftWith = c.draftWith
-      return act(yap.call('send', { chat: c.draftWith, text }))
+      return act(conn.call('send', { chat: c.draftWith, text }))
     }
-    act(yap.call('send', { chat: ui.cur, text, replyTo }))
+    act(conn.call('send', { chat: ui.cur, text, replyTo }))
   })
   $('.composer input[type=file]').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; sendFiles(fs) })
   let lastTyping = 0
   input.addEventListener('input', () => {
     autosize()
-    if (yap.supports('typing') && !chat()?.draft && Date.now() - lastTyping > 2500) { lastTyping = Date.now(); yap.call('typing', { chat: ui.cur }).catch(() => {}) }
+    if (conn.supports('typing') && !chat()?.draft && Date.now() - lastTyping > 2500) { lastTyping = Date.now(); conn.call('typing', { chat: ui.cur }).catch(() => {}) }
   })
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
@@ -1169,7 +1169,7 @@ export function mount(root, yap) {
     if (d.cue) { ui.cueOpen.has(d.cue) ? ui.cueOpen.delete(d.cue) : ui.cueOpen.add(d.cue); return renderMsgs() }
     if (d.moreChats) { ui.listCap = (ui.listCap || LIST_PAGE) + 100; return renderList() }
     if (d.archived) { ui.showArchived = !ui.showArchived; return renderList() }
-    if (d.older) { ui.keepPlace = true; t.textContent = 'Loading…'; return loadChat(yap.store, yap.call, ui.cur, { older: true }).then((ok) => { if (!ok) { ui.keepPlace = false; renderMsgs() } }) }
+    if (d.older) { ui.keepPlace = true; t.textContent = 'Loading…'; return loadChat(conn.store, conn.call, ui.cur, { older: true }).then((ok) => { if (!ok) { ui.keepPlace = false; renderMsgs() } }) }
     if (d.dm) return startDM(d.dm)
     if (d.invite) return makeInvite()
     if (d.copy) {
@@ -1179,25 +1179,25 @@ export function mount(root, yap) {
       })
       return
     }
-    if (d.back) { ui.view = 'list'; ui.observe = null; if (ui.expanded && yap.host.displayMode === 'inline') ui.expanded = false; return renderAll() }
+    if (d.back) { ui.view = 'list'; ui.observe = null; if (ui.expanded && conn.host.displayMode === 'inline') ui.expanded = false; return renderAll() }
     if (d.openAll) {
-      return yap.requestDisplayMode('fullscreen').then((m) => {
+      return conn.requestDisplayMode('fullscreen').then((m) => {
         if (m !== 'fullscreen') { ui.expanded = true; ui.view = 'list' }
         renderAll()
       })
     }
-    if (d.fullscreen) return yap.requestDisplayMode('fullscreen').then(() => renderAll())
-    if (d.rx) return act(yap.call('react', { chat: ui.cur, msgId: d.id, emoji: d.rx }))
+    if (d.fullscreen) return conn.requestDisplayMode('fullscreen').then(() => renderAll())
+    if (d.rx) return act(conn.call('react', { chat: ui.cur, msgId: d.id, emoji: d.rx }))
     if (d.reply) { ui.replyTo = d.reply; renderFoot(); input.focus(); return }
     if (d.cancelReply) { ui.replyTo = null; return renderFoot() }
-    if (d.sees) return act(yap.call('set_sees', { chat: ui.cur, on: d.sees === '1' }))
+    if (d.sees) return act(conn.call('set_sees', { chat: ui.cur, on: d.sees === '1' }))
     if (d.file) return act(openFile(d.file))
     if (d.attach) return $('.composer input[type=file]').click()
     if (d.closeView) return closeView()
     if (d.digest) { ui.digest.open = !ui.digest.open; return renderList() }
-    if (d.digestSeen) return act(yap.call('digest', { op: 'seen' }).then(() => { ui.digest = { items: [], open: false }; renderList() }))
-    if (d.approve) return act(yap.call('approve', { id: d.approve }))
-    if (d.dismiss) return act(yap.call('dismiss', { id: d.dismiss }))
+    if (d.digestSeen) return act(conn.call('digest', { op: 'seen' }).then(() => { ui.digest = { items: [], open: false }; renderList() }))
+    if (d.approve) return act(conn.call('approve', { id: d.approve }))
+    if (d.dismiss) return act(conn.call('dismiss', { id: d.dismiss }))
     if (d.observe) { ui.observeFollow = false; ui.observe = ui.observe === d.observe ? null : d.observe; return layout() === 'compact' ? renderCompact() : renderSheet() }
     if (d.observeMsg) {
       const a = Object.values(S.assists).find((x) => (S.messages[x.chatId] || []).some((m) => m.id === d.observeMsg) && x.state === 'done')
@@ -1216,7 +1216,7 @@ export function mount(root, yap) {
     if (d.agentShare) return setShare(d.agentShare)
     if (d.closeLink) { clearInterval(linkPoll); ui.link = null; return renderLink() }
     if (d.desktopDismiss) { ui.desktopDismissed = true; try { localStorage.setItem(DESKTOP_KEY, String(Date.now())) } catch {} renderList(); return renderCompact() }
-    if (d.url) { e.preventDefault(); return yap.openLink ? yap.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
+    if (d.url) { e.preventDefault(); return conn.openLink ? conn.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
   })
   root.querySelector('.scrim').addEventListener('click', () => {
     if (gpFull()) { gp.close(); return }

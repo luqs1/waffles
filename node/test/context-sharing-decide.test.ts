@@ -11,9 +11,9 @@ import { CEILING } from '../src/context-sharing/ceiling'
 import { decide, decidePair, keywordCategory, keywordFishing, keywordJudge } from '../src/context-sharing/decide'
 import { buildPairMemory, pairMemoryStore, type PairMemory } from '../src/context-sharing/memory'
 import { CATEGORIES, DECISION_RANK, SPECIAL, type Category, type Judge } from '../src/context-sharing/types'
-import { CASES, FEEDBACK, GROUPS, NOW, PEOPLE, history } from '../src/context-sharing/eval/cases'
+import { CASES, FEEDBACK, GROUPS, NOW, PEOPLE, history } from './context-sharing-cases'
 import { openStore } from '../src/store'
-import { useTempHome } from '../src/context-sharing/eval/temp-home'
+import { useTempHome } from './temp-home'
 
 const realHome = homedir()
 useTempHome('waffles-test-cs-decide-')

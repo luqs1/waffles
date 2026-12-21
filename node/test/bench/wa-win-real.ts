@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { BridgeBatch } from '../../src/bridges'
 import { WhatsAppWindowsBridge } from '../../src/bridges/whatsapp-windows'
 
-const home = mkdtempSync(join(tmpdir(), 'yap-wawreal-'))
+const home = mkdtempSync(join(tmpdir(), 'waffles-wawreal-'))
 const batches: BridgeBatch[] = []
 const t0 = Date.now()
 const b = new WhatsAppWindowsBridge({ home, dataDir: process.argv[2], pollMs: 3_600_000, historyDays: 0, log: (...a) => console.log('log:', String(a[0]).replace(/\d{6,}/g, 'N')) })
@@ -35,7 +35,7 @@ console.log('status', JSON.stringify({ ...b.current(), account: 'hidden' }))
 if (process.argv[3]) {
   // A copy, with one record appended as WhatsApp would: how long does noticing it take?
   const { idbPut } = await import('../fixtures/idb-writer')
-  const copy = new WhatsAppWindowsBridge({ home: mkdtempSync(join(tmpdir(), 'yap-wawcopy-')), dataDir: process.argv[3], pollMs: 3_600_000, historyDays: 1 })
+  const copy = new WhatsAppWindowsBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-wawcopy-')), dataDir: process.argv[3], pollMs: 3_600_000, historyDays: 1 })
   const got: BridgeBatch[] = []
   copy.onBatch((x) => { got.push(x); return true })
   await copy.link()

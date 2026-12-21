@@ -15,19 +15,19 @@ import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { chooseHarness, detectHarnesses, type Detection } from '../src/agent/detect'
 import { CODEX_DISABLE, claudeArgs, codexArgs, parseCodexEvents, scriptedHarness, type TurnRun } from '../src/agent/harness'
 import { DEFAULT_SETTINGS } from '../src/agent/rules'
-import { migrateSettings } from '../src/agent/state'
+import { migrateSettings, renameSources } from '../src/agent/state'
 import { fakeServer, type FakeServer } from './fake-server'
 
 delete process.env.WAFFLES_SERVER
 delete process.env.WAFFLES_AGENT
 
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
-const tmp = (label: string) => mkdtempSync(join(tmpdir(), `yap-settings-${label}-`))
+const tmp = (label: string) => mkdtempSync(join(tmpdir(), `waffles-settings-${label}-`))
 
 // ── Mock CLIs ────────────────────────────────────────────────────────────
 // A fake `claude` / `codex` on PATH. Each call appends its argv to calls.log.
@@ -166,11 +166,11 @@ describe('the harnesses\' arguments', () => {
     expect(cfg).toContain('web_search="disabled"')
     expect(cfg).toContain('project_doc_max_bytes=0')
     expect(cfg).toContain(`developer_instructions=${JSON.stringify('You are Pat\'s agent.\nBe brief "always".')}`)
-    expect(cfg).toContain('mcp_servers.yap.command="/bin/waffles"')
-    expect(cfg).toContain('mcp_servers.yap.args=["agent-mcp"]')
-    expect(cfg).toContain('mcp_servers.yap.enabled_tools=["answer", "propose"]')
-    expect(cfg).toContain('mcp_servers.yap.env_vars=["WAFFLES_HOME", "WAFFLES_TURN", "WAFFLES_API_BASE"]')
-    expect(cfg).toContain('mcp_servers.yap.default_tools_approval_mode="approve"') // its own tools only; anything else that asks is refused
+    expect(cfg).toContain('mcp_servers.waffles.command="/bin/waffles"')
+    expect(cfg).toContain('mcp_servers.waffles.args=["agent-mcp"]')
+    expect(cfg).toContain('mcp_servers.waffles.enabled_tools=["answer", "propose"]')
+    expect(cfg).toContain('mcp_servers.waffles.env_vars=["WAFFLES_HOME", "WAFFLES_TURN", "WAFFLES_API_BASE"]')
+    expect(cfg).toContain('mcp_servers.waffles.default_tools_approval_mode="approve"') // its own tools only; anything else that asks is refused
     expect(disabledAll(['code_mode_host'])).not.toContain('code_mode_host') // Codex calls MCP tools through it
     expect(a.join(' ')).not.toContain('tok_SECRET_123') // the token goes by environment
     expect(a).not.toContain('-m') // '' = Codex's own default model
@@ -181,7 +181,7 @@ describe('the harnesses\' arguments', () => {
   test('codex exec --json: the last message, tokens and tool calls; failures say why', () => {
     const out = [
       { type: 'thread.started', thread_id: 't' },
-      { type: 'item.completed', item: { id: '1', type: 'mcp_tool_call', server: 'yap', tool: 'answer', status: 'completed' } },
+      { type: 'item.completed', item: { id: '1', type: 'mcp_tool_call', server: 'waffles', tool: 'answer', status: 'completed' } },
       { type: 'item.completed', item: { id: '2', type: 'agent_message', text: 'Answered once.' } },
       { type: 'turn.completed', usage: { input_tokens: 4100, cached_input_tokens: 3000, output_tokens: 120 } },
     ].map((e) => JSON.stringify(e)).join('\n')
@@ -206,8 +206,8 @@ describe('defaults and old settings', () => {
     expect(Object.keys(DEFAULT_SETTINGS).filter((k) => /usd/i.test(k)).every((k) => k.startsWith('apiUsd'))).toBe(true)
   })
   test('settings saved before v2 (every field, old defaults included) read as "never picked"', () => {
-    expect(migrateSettings({ on: true, harness: 'claude', model: 'sonnet', turnsPerDay: 30, usdPerTurn: 0.15, usdPerDay: 1.5, quiet: { start: 22, end: 8 }, sources: { yap: true, whatsapp: false }, derivedShare: 'close' }))
-      .toEqual({ v: 2, on: true, sources: { yap: true, whatsapp: false }, derivedShare: 'close' })
+    expect(migrateSettings({ on: true, harness: 'claude', model: 'sonnet', turnsPerDay: 30, usdPerTurn: 0.15, usdPerDay: 1.5, quiet: { start: 22, end: 8 }, sources: { waffles: true, whatsapp: false }, derivedShare: 'close' }))
+      .toEqual({ v: 2, on: true, sources: { waffles: true, whatsapp: false }, derivedShare: 'close' })
     expect(migrateSettings({ quiet: { start: 23, end: 7 }, model: 'haiku', usdPerDay: 3 })).toEqual({ v: 2, quiet: { start: 23, end: 7 }, models: { claude: 'haiku' }, apiUsdPerDay: 3 })
   })
 })
@@ -215,7 +215,7 @@ describe('defaults and old settings', () => {
 // ── The tool, on a real node ─────────────────────────────────────────────
 const PAT = { id: 'u_pat', name: 'Pat Example' }
 let fake: FakeServer
-let node: YapNode
+let node: WafflesNode
 let api: ReturnType<typeof startApi>
 let home = ''
 let det: Detection

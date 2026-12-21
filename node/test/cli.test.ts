@@ -34,7 +34,7 @@ describe('waffles, the command line', () => {
   let port: number
   let daemon: ReturnType<typeof Bun.spawn> | null = null
   const env = () => ({ ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_SERVER: fake.url, WAFFLES_WA_DIR: wa.dir, WAFFLES_NO_BROWSER: '1', WAFFLES_WA_MODE: 'local', NO_COLOR: '1' })
-  const yap = async (...args: string[]) => {
+  const waffles = async (...args: string[]) => {
     const p = Bun.spawn(['bun', CLI, ...args], { env: env(), stdout: 'pipe', stderr: 'pipe' })
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     return out + err
@@ -43,7 +43,7 @@ describe('waffles, the command line', () => {
 
   beforeAll(() => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-cli-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-cli-'))
     port = freePort()
     wa = fakeWhatsApp(join(home, 'wa'))
     wa.chat('447700900111@s.whatsapp.net', 'Mum')
@@ -63,7 +63,7 @@ describe('waffles, the command line', () => {
   })
 
   test('nothing running: says so, and how to start it', async () => {
-    const out = await yap('status')
+    const out = await waffles('status')
     expect(out).toContain('Not signed in')
     expect(out).toContain('Node: not running')
   })
@@ -72,20 +72,20 @@ describe('waffles, the command line', () => {
     const out = Bun.file(join(home, 'daemon.log')).writer()
     daemon = Bun.spawn(['bun', CLI, 'daemon'], { env: env(), stdout: 'pipe', stderr: 'pipe' })
     ;(async () => { for await (const chunk of daemon!.stdout as ReadableStream<Uint8Array>) { out.write(chunk); out.flush() } })()
-    await until(async () => /Node: running/.test(await yap('status')), 'the daemon')
+    await until(async () => /Node: running/.test(await waffles('status')), 'the daemon')
     await Bun.sleep(400)
-    const before = await yap('status')
+    const before = await waffles('status')
     expect(before).toContain('Not signed in')
     expect(before).toContain(`WhatsApp: found on ${process.platform === 'darwin' ? 'this Mac' : 'this computer'}; it starts coming in once you sign in`)
     expect(log()).not.toContain('dropped')
     expect(log()).not.toContain('first import')
 
     fake.expectLogin({ id: 'u_cli', name: 'Cli Person' })
-    const signedIn = await yap('login')
+    const signedIn = await waffles('login')
     expect(signedIn).toContain("You're in, Cli Person")
     // No restart: the running daemon notices and imports.
     // The first import reads everything: the chat from two years ago too.
-    const status = await until(async () => { const s = await yap('status'); return /Here: 3 chats, 61 messages/.test(s) && /\), connected/.test(s) && s }, 'the import after sign-in')
+    const status = await until(async () => { const s = await waffles('status'); return /Here: 3 chats, 61 messages/.test(s) && /\), connected/.test(s) && s }, 'the import after sign-in')
     expect(status).toContain('Signed in as Cli Person')
     expect(status).toMatch(/Node: running \(v[\d.]+, pid \d+\), connected/)
     expect(status).toContain('WhatsApp: connected, reading the WhatsApp app')
@@ -95,38 +95,38 @@ describe('waffles, the command line', () => {
   }, 30_000)
 
   test('waffles whatsapp status, and reimport with other bounds', async () => {
-    const s = await yap('whatsapp', 'status')
+    const s = await waffles('whatsapp', 'status')
     expect(s).toContain('reading the WhatsApp app')
     expect(s).toContain('Here: 3 chats, 61 messages')
     expect(s).toContain('Last import: 61 messages from 3 chats')
     expect(s).toMatch(/WhatsApp last changed \d+ (seconds|minutes) ago/)
 
     // Less, on purpose: only the last week read again; what is here stays, none twice.
-    const week = await yap('whatsapp', 'reimport', '--days', '7')
+    const week = await waffles('whatsapp', 'reimport', '--days', '7')
     expect(week).toContain('Reading WhatsApp again: 60 messages (the last 7 days)')
     expect(week).toContain('Done. Here now: 3 chats, 61 messages.')
     // Everything was read once already and stays: status doesn't call it partial.
-    expect(await yap('whatsapp', 'status')).not.toContain('History: only part')
+    expect(await waffles('whatsapp', 'status')).not.toContain('History: only part')
     // Everything again, on purpose.
-    const all = await yap('whatsapp', 'reimport', '--all')
+    const all = await waffles('whatsapp', 'reimport', '--all')
     expect(all).toContain('Reading WhatsApp again: 61 messages (all history)')
     expect(all).toContain('Done. Here now: 3 chats, 61 messages.')
-    expect(await yap('whatsapp', 'status')).not.toContain('History: only part')
+    expect(await waffles('whatsapp', 'status')).not.toContain('History: only part')
     // "All" is remembered: a later reimport with no bounds reads everything again.
     wa.message('447700900999@s.whatsapp.net', 'a new one', {})
-    await until(async () => /62 messages/.test(await yap('whatsapp', 'status')), 'the new row')
-    const again = await yap('whatsapp', 'reimport')
+    await until(async () => /62 messages/.test(await waffles('whatsapp', 'status')), 'the new row')
+    const again = await waffles('whatsapp', 'reimport')
     expect(again).toContain('Reading WhatsApp again: 62 messages')
     expect(again).toContain('Done. Here now: 3 chats, 62 messages.')
     const unused = `
 `
     void unused
-    expect(await yap('whatsapp', 'reimport', '--days', 'lots')).toContain('--days takes a number')
-    expect(await yap('whatsapp', 'nonsense')).toContain('Usage: waffles whatsapp')
+    expect(await waffles('whatsapp', 'reimport', '--days', 'lots')).toContain('--days takes a number')
+    expect(await waffles('whatsapp', 'nonsense')).toContain('Usage: waffles whatsapp')
   }, 30_000)
 
   test('help: Slack and Teams, and no email unless WAFFLES_EMAIL=1 (not in releases)', async () => {
-    const help = await yap('help')
+    const help = await waffles('help')
     expect(help).toContain('waffles slack link')
     expect(help).toContain('waffles teams link')
     expect(help).not.toContain('waffles email')
@@ -135,21 +135,21 @@ describe('waffles, the command line', () => {
   })
 
   test('waffles contacts counts WhatsApp people instead of saying there is nobody', async () => {
-    const out = await yap('contacts')
+    const out = await waffles('contacts')
     expect(out).toContain('0 Waffles contacts, 3 WhatsApp')
     expect(out).not.toContain('No contacts yet')
-    const found = await yap('contacts', 'whatsapp', 'mum')
+    const found = await waffles('contacts', 'whatsapp', 'mum')
     expect(found).toContain('Mum')
     expect(found).toContain('+447700900111')
     expect(found).toContain('1 of 1 WhatsApp people')
-    expect(await yap('contacts', 'whatsapp', 'zzz')).toContain('Nobody in your WhatsApp chats matches "zzz"')
+    expect(await waffles('contacts', 'whatsapp', 'zzz')).toContain('Nobody in your WhatsApp chats matches "zzz"')
   })
 
   test('new messages show within a couple of seconds at the normal pace; a frozen node (the Mac asleep) catches up on waking', async () => {
     // The daemon polls once a second (nothing here speeds it up).
     const t = Date.now()
     wa.message('447700900111@s.whatsapp.net', 'quick one', { unread: true })
-    await until(async () => /63 messages/.test(await yap('whatsapp', 'status')), 'the new message')
+    await until(async () => /63 messages/.test(await waffles('whatsapp', 'status')), 'the new message')
     expect(Date.now() - t).toBeLessThan(2500)
     // Windows has no SIGSTOP to freeze a process with; the catch-up after a restart is the next test.
     if (process.platform === 'win32') return
@@ -158,10 +158,10 @@ describe('waffles, the command line', () => {
     for (let i = 0; i < 5; i++) wa.message('447700900111@s.whatsapp.net', `while asleep ${i}`, { unread: true })
     await Bun.sleep(1500)
     process.kill(daemon!.pid, 'SIGCONT')
-    const s = await until(async () => { const x = await yap('whatsapp', 'status'); return /68 messages/.test(x) && x }, 'the catch-up after waking')
+    const s = await until(async () => { const x = await waffles('whatsapp', 'status'); return /68 messages/.test(x) && x }, 'the catch-up after waking')
     expect(s).toContain('Here: 3 chats, 68 messages')
     await Bun.sleep(1200)
-    expect(await yap('whatsapp', 'status')).toContain('68 messages') // and none of them twice
+    expect(await waffles('whatsapp', 'status')).toContain('68 messages') // and none of them twice
   }, 30_000)
 
   test('the daemon stops cleanly when asked, and a new one carries on without importing again', async () => {
@@ -174,7 +174,7 @@ describe('waffles, the command line', () => {
     wa.message('447700900111@s.whatsapp.net', 'while it was off', {})
     const lines = log().split('\n').length
     daemon = Bun.spawn(['bun', CLI, 'daemon'], { env: env(), stdout: Bun.file(join(home, 'daemon2.log')), stderr: 'pipe' })
-    await until(async () => new RegExp(`Here: 3 chats, ${before + 1} messages`).test(await yap('status')), 'the catch-up')
+    await until(async () => new RegExp(`Here: 3 chats, ${before + 1} messages`).test(await waffles('status')), 'the catch-up')
     const second = readFileSync(join(home, 'daemon2.log'), 'utf8')
     expect(second).not.toContain('first import')
     expect(lines).toBeGreaterThan(3)
@@ -187,7 +187,7 @@ describe('a node too busy to answer', () => {
   afterAll(() => stuck?.close())
 
   test('waffles status says busy, with what it was last doing, and never "not running" or "reinstall"', async () => {
-    home = mkdtempSync(join(tmpdir(), 'yap-busy-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-busy-'))
     // Something that holds the port and a live pid but never answers: a node deep in a long job.
     stuck = createServer(() => {})
     await new Promise<void>((r) => stuck.listen(0, '127.0.0.1', r))

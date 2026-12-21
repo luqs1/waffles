@@ -68,7 +68,7 @@ export async function runAgentMcp() {
   const home = wafflesHome()
   const base = process.env.WAFFLES_API_BASE || `http://127.0.0.1:${apiInfo(home)?.port ?? 7790}`
   const call = async (tool: string, args: Record<string, unknown> = {}) => {
-    const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-turn': token }, body: JSON.stringify({ method: 'agent_tool', params: { tool, args } }) })
+    const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-waffles-turn': token }, body: JSON.stringify({ method: 'agent_tool', params: { tool, args } }) })
     const body: any = await res.json().catch(() => ({}))
     if (body.error) throw new Error(body.error.message || body.error.code)
     return body.result

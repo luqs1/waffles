@@ -1,12 +1,12 @@
-// Email as evidence for tiers (node/src/relationships/email.ts), from a
-// pretend Mail index (test/fake-mail.ts). Never 'close' from email alone.
+// Email as evidence for tiers (src/relationships/email.ts): what is read from a
+// pretend Mail index (test/fake-mail.ts). The scoring is the server's
+// (server/test/relationships-email.test.ts).
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createRelationships } from '../src/relationships'
-import { readEmail, suggestFromEmail } from '../src/relationships/email'
+import { readEmail } from '../src/relationships/email'
 import { fakeMail, type FakeMail } from './fake-mail'
 
 const NOW = Date.parse('2026-12-15T12:00:00Z')
@@ -20,7 +20,7 @@ let home: string
 let mail: FakeMail
 
 beforeAll(() => {
-  home = mkdtempSync(join(tmpdir(), 'yap-rel-mail-'))
+  home = mkdtempSync(join(tmpdir(), 'waffles-rel-mail-'))
   mail = fakeMail(join(home, 'V10'))
   mail.account(GMAIL, 'gmail')
   mail.account(WORK, 'ews')
@@ -52,28 +52,5 @@ describe('email signals', () => {
     expect(snap.people.get('ana@friends.example')).toMatchObject({ sent: 5, received: 5, colleague: false })
     expect(snap.people.get('jo@agency.example')).toMatchObject({ sent: 0, received: 3 })
     expect(snap.people.has('writer@substack.com')).toBe(false)
-  })
-
-  test('suggestions: team for real two-way mail, acquaintance otherwise, never close', () => {
-    const snap = readEmail({ dir: mail.dir, now: NOW })
-    const s = (a: string) => suggestFromEmail(snap.people.get(a)!, snap)!
-    expect(s('sam@work.example')).toMatchObject({ tier: 'team' })
-    expect(s('sam@work.example').reasons.join(' ')).toContain('Same work domain')
-    expect(s('ana@friends.example').tier).toBe('team')
-    expect(s('jo@agency.example')).toMatchObject({ tier: 'acquaintance', reasons: ['3 emails from them, none from you'] })
-    expect(s('old@client.example').tier).toBe('acquaintance') // faded
-    for (const p of snap.people.values()) expect(suggestFromEmail(p, snap)?.tier).not.toBe('close')
-  })
-
-  test('a Waffles contact is found by their email; email stands when WhatsApp has nothing', () => {
-    const rel = createRelationships({ whatsappDir: false, mailDir: mail.dir, now: () => NOW })
-    const r = rel.forContact({ id: 'u_sam', name: 'Sam', email: 'Sam@Work.example' })
-    expect(r.suggestion).toMatchObject({ tier: 'team', source: 'email', matched: { key: 'sam@work.example', by: 'email' } })
-    expect(r.email?.address).toBe('sam@work.example')
-    // A person who came in over the email bridge.
-    expect(rel.forContact({ id: 'em:jo@agency.example', name: 'Jo', bridge: 'email' }).suggestion?.tier).toBe('acquaintance')
-    // Email off: as before.
-    const off = createRelationships({ whatsappDir: false, mailDir: () => false })
-    expect(off.forContact({ id: 'u_sam', email: 'sam@work.example' })).toMatchObject({ suggestion: null, why: 'unavailable' })
   })
 })

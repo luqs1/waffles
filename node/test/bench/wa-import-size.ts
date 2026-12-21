@@ -7,19 +7,19 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { login } from '../../src/login'
-import { startNode, type YapNode } from '../../src/node'
+import { startNode, type WafflesNode } from '../../src/node'
 import { saveConfig } from '../../src/paths'
 import { bigWhatsApp } from '../big-wa'
 import { fakeServer } from '../fake-server'
 
-process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'yap-bench-no-whatsapp')
+process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'waffles-bench-no-whatsapp')
 process.env.WAFFLES_MAC_APP = 'none'
 process.env.WAFFLES_NO_BROWSER = '1'
 delete process.env.WAFFLES_SERVER
 const N = Number(process.argv[2]) || 190_000
 const ME = '440000000000@s.whatsapp.net'
 const fake = fakeServer()
-const home = mkdtempSync(join(tmpdir(), 'yap-bench-import-'))
+const home = mkdtempSync(join(tmpdir(), 'waffles-bench-import-'))
 const t0 = performance.now()
 const wa = bigWhatsApp(join(home, 'wa'), { messages: N, chats: 900, people: 3500 })
 console.log(`fixture: ${N} messages in ${((performance.now() - t0) / 1000).toFixed(1)}s`)
@@ -31,7 +31,7 @@ const until = async (f: () => unknown, ms = 600_000) => { const end = Date.now()
 
 let maxLag = 0, last = performance.now(), slowest = 0
 const lag = setInterval(() => { const n = performance.now(); maxLag = Math.max(maxLag, n - last - 10); last = n }, 10)
-let node: YapNode = await startNode(opts)
+let node: WafflesNode = await startNode(opts)
 const probe = setInterval(async () => { const t = performance.now(); await node.call('status').catch(() => null); slowest = Math.max(slowest, performance.now() - t) }, 50)
 const wab = () => node.bridges.get('whatsapp')!.current!()
 const start = performance.now()

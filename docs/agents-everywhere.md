@@ -55,7 +55,7 @@ Anthropic's [channels docs](https://code.claude.com/docs/en/channels) (read
   2026-07-28 can't carry channel events, and suggests
   `MCP_PROTOCOL_NEGOTIATION=legacy`. Unverified by us.
 
-Waffles's channel push is tested end to end in `e2e/channel-push.ts`. It
+Waffles's channel push is tested end to end. It
 hasn't been checked in a long real session yet.
 
 ### Codex CLI
@@ -117,7 +117,7 @@ These show the Waffles sidebar inside the chat.
 ## Tools
 
 What the model sees (both local and remote, from `node/src/mcp.ts` and
-`server/src/mcp.ts`):
+the remote MCP):
 
 | Tool | Params | What it does |
 |---|---|---|

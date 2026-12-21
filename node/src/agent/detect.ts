@@ -145,7 +145,7 @@ export async function detectCodex(bin: string | null, env: Record<string, string
 // minus Waffles's settings and anything from a Claude Code session that
 // started the node. The person's sign-in stays.
 const KEEP = new Set(['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CONFIG_DIR'])
-export const dropEnv = (k: string) => !KEEP.has(k) && (k.startsWith('YAP_') || k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT')
+export const dropEnv = (k: string) => !KEEP.has(k) && (k.startsWith('WAFFLES_') || k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT')
 export function turnEnv(src: Record<string, string | undefined> = process.env): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(src)) if (v !== undefined && !dropEnv(k)) env[k] = v

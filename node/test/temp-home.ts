@@ -1,16 +1,16 @@
 // Every eval and test of context sharing runs in a throwaway home, and checks
-// that it is one: an earlier run once migrated a real ~/.yapping by accident.
+// that it is one: an earlier run once touched a real home by accident.
 
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { wafflesHome } from '../../paths'
+import { wafflesHome } from '../src/paths'
 
 const inside = (p: string, dir: string) => { const a = resolve(p), b = resolve(dir); return a === b || a.startsWith(b + '/') }
 
 // The real home is read once, before anything changes HOME.
 const REAL_HOME = process.env.WAFFLES_REAL_HOME || homedir()
-const REAL_DATA = ['.yapping', '.waffles'].map((d) => join(REAL_HOME, d))
+const REAL_DATA = ['.waffles'].map((d) => join(REAL_HOME, d))
 
 export function assertNotRealHome(path: string) {
   const p = (() => { try { return realpathSync(path) } catch { return resolve(path) } })()

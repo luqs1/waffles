@@ -32,12 +32,8 @@ if let i = AppConfig.args.firstIndex(of: "--check-update"), AppConfig.args.count
   exit(0)
 }
 
-// In the wrong place, or under the old name? Move, then hand over (Install.swift).
+// In the wrong place? Move, then hand over (Install.swift).
 if !ShellWindow.offscreen && !ShellWindow.guideOnly && !AppConfig.args.contains("--self-check") {
-  // Off the old name first (Rename.swift): the old app stops, then the home
-  // moves (AppConfig.home asks the node) and the settings come across.
-  Rename.stopOldApp()
-  Rename.carrySettings(bundleId: AppConfig.bundleId, home: AppConfig.home)
   Install.settle()
 }
 

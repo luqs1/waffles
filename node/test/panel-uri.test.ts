@@ -10,5 +10,4 @@ test('the panel URI follows the bundle: same bytes same URI, changed bytes a new
   expect(panelUri('<html>one</html>')).toBe(a)
   for (const u of [a, b, PANEL_URI_BASE]) expect(isPanelUri(u)).toBe(true)
   expect(isPanelUri('ui://waffles/other')).toBe(false)
-  expect(isPanelUri('ui://yapping/sidebar')).toBe(false)
 })

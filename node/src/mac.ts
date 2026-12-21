@@ -28,10 +28,10 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DEFAULT_SERVER, homeId } from './paths'
-import { appIdentity, HOME_DIR, LAUNCH_LABEL as LABEL, isDefaultHome } from './rename-migrate'
+import { appIdentity, HOME_DIR, LAUNCH_LABEL as LABEL, isDefaultHome } from './identity'
 
 // The app. Its executable and bundle id are whatever its Info.plist says
-// (they change with the signing identity: docs/ops/mac-identity.md); the node
+// (they change with the signing identity); the node
 // beside it is Contents/MacOS/waffles.
 export const APP_NAME = 'Waffles.app'
 const APP_EXE = /^(.*\.app)\/Contents\/MacOS\/([^/]+)$/

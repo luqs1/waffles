@@ -9,7 +9,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { forModel, ok } from '../src/mcp'
 import { bigWhatsApp } from './big-wa'
@@ -38,7 +38,7 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 20_00
 describe('a big account', () => {
   let fake: FakeServer
   let wa: ReturnType<typeof bigWhatsApp>
-  let node: YapNode
+  let node: WafflesNode
   let home: string
   const logs: string[] = []
   let maxLag = 0
@@ -48,7 +48,7 @@ describe('a big account', () => {
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-big-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-big-'))
     wa = bigWhatsApp(join(home, 'wa'), { messages: 30_000, chats: 300, people: 1200 })
     saveConfig(home, { server: fake.url, deviceName: 'big-mac' })
     fake.expectLogin({ id: 'u_me', name: 'Me' })

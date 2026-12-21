@@ -13,9 +13,9 @@
 // checks they agree), so the eval measures how well each judge feeds that
 // policy, not whether the policy is right.
 
-import type { Tier } from '../../policy'
-import type { Contact } from '../memory'
-import type { Category, Decision, Outcome } from '../types'
+import type { Tier } from '../src/policy'
+import type { Contact } from '../src/context-sharing/memory'
+import type { Category, Decision, Outcome } from '../src/context-sharing/types'
 
 export const NOW = Date.UTC(2026, 11, 19)
 const DAY = 86_400_000

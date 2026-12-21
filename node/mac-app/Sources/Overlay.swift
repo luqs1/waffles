@@ -3,7 +3,7 @@
 // agents' work on the message it is about. Off unless the person turns it on
 // (Settings in the menu, or their AI with their yes: waffles_settings
 // `overlay`); its look is `overlayStyle` (thread, halo, companion, ink) in `overlayTint` (peach, oxblood, midnight, mono). The
-// setting is $YAP_HOME/overlay.json, which the node writes too (node/src/overlay.ts).
+// setting is $WAFFLES_HOME/overlay.json, which the node writes too (node/src/overlay.ts).
 //
 // What it does, and with which permission:
 //   - Follows the chat app's front window (moves, resizes; hidden when the
@@ -40,10 +40,10 @@ enum ChatApp: String, CaseIterable {
   case whatsapp, slack, discord, teams
   var name: String { ["whatsapp": "WhatsApp", "slack": "Slack", "discord": "Discord", "teams": "Teams"][rawValue]! }
 
-  // The real apps, plus (for the driver in a VM) YAP_OVERLAY_APPS="bundle.id=whatsapp,other.id=slack".
+  // The real apps, plus (for the driver in a VM) WAFFLES_OVERLAY_APPS="bundle.id=whatsapp,other.id=slack".
   static let bundles: [String: ChatApp] = {
     var m: [String: ChatApp] = ["net.whatsapp.WhatsApp": .whatsapp, "com.tinyspeck.slackmacgap": .slack, "com.hnc.Discord": .discord, "com.microsoft.teams2": .teams]
-    for pair in (AppConfig.env["YAP_OVERLAY_APPS"] ?? "").split(separator: ",") {
+    for pair in (AppConfig.env["WAFFLES_OVERLAY_APPS"] ?? "").split(separator: ",") {
       let kv = pair.split(separator: "=").map(String.init)
       if kv.count == 2, let a = ChatApp(rawValue: kv[1]) { m[kv[0]] = a }
     }
@@ -213,7 +213,7 @@ final class OverlayAPI {
     var req = URLRequest(url: URL(string: base + "/rpc")!)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "content-type")
-    req.setValue(node.api.token, forHTTPHeaderField: "x-yap-token")
+    req.setValue(node.api.token, forHTTPHeaderField: "x-waffles-token")
     req.httpBody = try? JSONSerialization.data(withJSONObject: ["method": method, "params": params])
     session.dataTask(with: req) { data, _, _ in
       let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -249,7 +249,7 @@ final class OverlayEvents: NSObject, URLSessionDataDelegate {
     c.connectionProxyDictionary = [:]
     let s = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     var req = URLRequest(url: url)
-    req.setValue(node.api.token, forHTTPHeaderField: "x-yap-token")
+    req.setValue(node.api.token, forHTTPHeaderField: "x-waffles-token")
     req.setValue("text/event-stream", forHTTPHeaderField: "accept")
     session = s
     buffer = Data()

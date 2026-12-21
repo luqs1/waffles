@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { BridgedChatState } from '../src/bridges'
 import { unreadState, WhatsAppLocalBridge } from '../src/bridges/whatsapp-local'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { applyChatState, badge, clearsHere, unreadTotals } from '../src/unread'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -104,7 +104,7 @@ describe('the rule, by itself', () => {
     // Muting alone is a change.
     expect(applyChatState(next, { ...s, muted: true }, 'me')).toMatchObject({ muted: true })
     expect(clearsHere(next)).toBe(false)
-    expect(clearsHere({ id: 'yap', unread: { me: 2 } })).toBe(true)
+    expect(clearsHere({ id: 'waffles', unread: { me: 2 } })).toBe(true)
   })
 
   test('totals leave out muted and archived chats, and count them apart', () => {
@@ -122,7 +122,7 @@ describe('the rule, by itself', () => {
 
 describe('the bridge hands over what WhatsApp shows', () => {
   test('every chat in the list, with muted, archived and marked; statuses, channels, broadcasts and communities left out', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-wau-b-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wau-b-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     const b = new WhatsAppLocalBridge({ home, dataDir: wa.dir, account: { jid: ME }, pollMs: 20, yieldMs: 1 })
@@ -152,13 +152,13 @@ describe('through the node', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
   const chatOf = async (jid: string) => (await rpc('state')).chats.find((c: any) => c.id === `wa:${jid}`)
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-wau-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-wau-node-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })

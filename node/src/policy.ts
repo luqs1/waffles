@@ -1,4 +1,4 @@
-// Relationships and the rules that come with them (docs/launch/relationships-and-groups.md).
+// Relationships and the rules that come with them.
 //
 // Every contact has a tier: your private view of them, set from how you met
 // and editable (PUT /api/relationships/:userId {tier}). The tier decides what

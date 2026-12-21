@@ -21,7 +21,7 @@ export const HARNESSES = {
 // Honest one-liners: what a bridge costs you. WhatsApp and iMessage are
 // end-to-end encrypted; the real loss there is that agents can't join.
 export const BRIDGES = {
-  yap: { name: 'Waffles' },
+  waffles: { name: 'Waffles' },
   whatsapp: { name: 'WhatsApp', note: "Their agent can't join you on WhatsApp." },
   imessage: { name: 'iMessage', note: "Their agent can't join you on iMessage." },
   slack: { name: 'Slack', note: "Workspace admins can read Slack DMs, and Theo's agent can't join." },
@@ -42,10 +42,10 @@ const PEOPLE = [
 
 // `sees`: whose agent may read this chat. Off for family by default.
 const CHATS = [
-  { id: 'dm-finn', kind: 'dm', title: 'Finn', transport: 'yap', members: ['luqmaan', 'finn'], pinned: true, sees: { luqmaan: true, finn: true } },
-  { id: 'grp-cohort', kind: 'group', title: 'fall26 cohort', transport: 'yap', members: ['luqmaan', 'finn', 'tom', 'maya'], sees: { luqmaan: true, finn: true, tom: true, maya: false } },
+  { id: 'dm-finn', kind: 'dm', title: 'Finn', transport: 'waffles', members: ['luqmaan', 'finn'], pinned: true, sees: { luqmaan: true, finn: true } },
+  { id: 'grp-cohort', kind: 'group', title: 'fall26 cohort', transport: 'waffles', members: ['luqmaan', 'finn', 'tom', 'maya'], sees: { luqmaan: true, finn: true, tom: true, maya: false } },
   { id: 'br-theo', kind: 'dm', title: 'Theo', transport: 'slack', members: ['luqmaan', 'theo'], sees: { luqmaan: true } },
-  { id: 'dm-tom', kind: 'dm', title: 'Tom', transport: 'yap', members: ['luqmaan', 'tom'], sees: { luqmaan: true, tom: true } },
+  { id: 'dm-tom', kind: 'dm', title: 'Tom', transport: 'waffles', members: ['luqmaan', 'tom'], sees: { luqmaan: true, tom: true } },
   { id: 'br-mum', kind: 'dm', title: 'Mum', transport: 'whatsapp', members: ['luqmaan', 'mum'], sees: { luqmaan: false } },
   { id: 'br-aisha', kind: 'dm', title: 'Aisha', transport: 'imessage', members: ['luqmaan', 'aisha'], sees: { luqmaan: false } },
 ]
@@ -84,8 +84,8 @@ const BUSY_PEOPLE = [
   { id: 'ayesha', name: 'Ayesha', handle: '+44 7700 900456', bridge: 'whatsapp', color: '#C2255C' },
 ]
 const BUSY_CHATS = [
-  { id: 'dm-sam', kind: 'dm', title: 'Sam', transport: 'yap', members: ['luqmaan', 'sam'], sees: { luqmaan: true, sam: true } },
-  { id: 'dm-maya', kind: 'dm', title: 'Maya', transport: 'yap', members: ['luqmaan', 'maya'], sees: { luqmaan: true, maya: true } },
+  { id: 'dm-sam', kind: 'dm', title: 'Sam', transport: 'waffles', members: ['luqmaan', 'sam'], sees: { luqmaan: true, sam: true } },
+  { id: 'dm-maya', kind: 'dm', title: 'Maya', transport: 'waffles', members: ['luqmaan', 'maya'], sees: { luqmaan: true, maya: true } },
   { id: 'br-matt', kind: 'dm', title: 'Matt', transport: 'telegram', members: ['luqmaan', 'matt'], sees: { luqmaan: false } },
   { id: 'tg-lisbon', kind: 'group', title: 'Lisbon trip', transport: 'telegram', members: ['luqmaan', 'matt', 'sam', 'jane'], sees: { luqmaan: false } },
   { id: 'tg-books', kind: 'group', title: 'Book club', transport: 'telegram', members: ['luqmaan', 'matt', 'aisha'], sees: { luqmaan: false } },
@@ -446,11 +446,11 @@ export function createSim(opts = {}) {
         return { ok: true }
       }
       case 'invite_p2p': {
-        if (chat.transport === 'yap') return { ok: true }
+        if (chat.transport === 'waffles') return { ok: true }
         const other = users[chat.members.find((id) => users[id].bridge)]
         system(chat.id, `Invite sent to ${other.name} through ${BRIDGES[chat.transport].name}`)
         later(() => {
-          chat.transport = 'yap'
+          chat.transport = 'waffles'
           other.bridge = null
           emit({ type: 'chat_update', chatId: chat.id, chat: { ...chat } })
           system(chat.id, `${other.name} is on Waffles now. Same chat, no middleman`)
@@ -539,7 +539,7 @@ export function applyEvent(state, ev) {
     case 'chat_update': {
       const i = state.chats.findIndex((c) => c.id === ev.chatId)
       if (i >= 0) state.chats[i] = ev.chat
-      if (ev.chat.transport === 'yap') for (const id of ev.chat.members) if (state.users[id]?.bridge) state.users[id].bridge = null
+      if (ev.chat.transport === 'waffles') for (const id of ev.chat.members) if (state.users[id]?.bridge) state.users[id].bridge = null
       break
     }
     case 'insight':

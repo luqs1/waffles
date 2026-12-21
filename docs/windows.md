@@ -95,9 +95,8 @@ The owner asked for this so he can decide knowingly. Nothing here is built.
   - Waffles would carry code that decrypts a person's entire WhatsApp history. That is exactly what infostealer malware does, so expect antivirus heuristics and reputational trouble.
   - Meta could respond by binding the key to DPAPI or the TPM, which would end it.
   - The account risk is low: nothing is sent to WhatsApp and no device is linked.
-  - Under the project's own rule 3, this is key extraction and needs the owner's explicit decision.
 - **Authorisation, the second route.** There is no official API for personal WhatsApp. The WhatsApp Business Platform doesn't cover personal chats. The routes that read text are therefore:
-  - a linked device (`yap-wa` on whatsmeow; unofficial, with the account-restriction risk the Mac moved away from);
+  - a linked device (whatsmeow; unofficial, with the account-restriction risk the Mac moved away from);
   - the app's debugging port (admin registry change, which opens a localhost port that can run code inside WhatsApp, sending included);
   - screen reading (UI Automation; only what is rendered, flaky);
   - "Export chat" (manual, one chat at a time).
@@ -108,7 +107,7 @@ The owner asked for this so he can decide knowingly. Nothing here is built.
 - Under Wine 11 on Linux: Bun's Windows build runs.
 
   ```sh
-  export WINEPREFIX=/tmp/yapwin/prefix WINEDEBUG=-all WINEPATH='Z:\tmp\yapwin\bun-windows-x64'
+  export WINEPREFIX=/tmp/waffleswin/prefix WINEDEBUG=-all WINEPATH='Z:\tmp\waffleswin\bun-windows-x64'
   cd node && wine bun.exe test test/windows.test.ts        # WAFFLES_TEST_WINDOWS_SERVICE=1 adds the registry round trip
   ```
 

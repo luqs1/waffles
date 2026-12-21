@@ -41,40 +41,9 @@ function Install-Waffles {
 
   $Base = if ($env:WAFFLES_SERVER) { $env:WAFFLES_SERVER.TrimEnd('/') } else { 'https://waffles.to' }
   $Dir = if ($env:WAFFLES_HOME) { $env:WAFFLES_HOME.TrimEnd('\', '/') } else { Join-Path $env:USERPROFILE '.waffles' }
-  $OldDir = Join-Path $env:USERPROFILE '.yapping'
 
   function Say([string]$s = '') { Write-Host $s }
 
-  # Before the rename the home was %USERPROFILE%\.yapping: move it, once. Move,
-  # never copy; the old path is left as a junction to the new one. (Setup.exe
-  # does the same: node/win-app/Rename.cs.)
-  $oldReal = (Test-Path -LiteralPath $OldDir) -and -not ((Get-Item -LiteralPath $OldDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)
-  if (-not $env:WAFFLES_HOME -and $oldReal -and -not $Uninstall) {
-    if (Test-Path -LiteralPath $Dir) {
-      if (-not (Test-Path (Join-Path $Dir 'config.json')) -and (Test-Path (Join-Path $OldDir 'config.json'))) { $Dir = $OldDir }
-      Say "Both $OldDir and $(Join-Path $env:USERPROFILE '.waffles') exist; using $Dir and leaving both as they are."
-    } elseif ($Dry) {
-      Say "  would move $OldDir to $Dir, once (and leave a junction at the old path)"
-    } else {
-      # Stop the copy that runs from the old folder (it holds it), as the old program knows how.
-      $oldExe = Join-Path $OldDir 'bin\waffles.exe'
-      if (Test-Path $oldExe) { & $oldExe service stop *> $null }
-      try {
-        Move-Item -LiteralPath $OldDir -Destination $Dir -ErrorAction Stop
-        New-Item -ItemType Junction -Path $OldDir -Target $Dir -ErrorAction SilentlyContinue | Out-Null
-        Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'yapping' -ErrorAction SilentlyContinue
-        foreach ($f in @('waffles.exe', 'wafflesd.exe', 'waffles.cmd')) { Remove-Item -LiteralPath (Join-Path $Dir "bin\$f") -Force -ErrorAction SilentlyContinue }
-        $la = Join-Path $env:LOCALAPPDATA 'yapping'
-        if ((Test-Path $la) -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'waffles'))) { Move-Item -LiteralPath $la -Destination (Join-Path $env:LOCALAPPDATA 'waffles') -ErrorAction SilentlyContinue }
-        Say "Moved $OldDir to $Dir (your keys, sign-in and messages came with it)."
-      } catch {
-        Say "Couldn't move $OldDir to $Dir ($($_.Exception.Message)), so Waffles keeps using $OldDir."
-        $Dir = $OldDir
-      }
-    }
-  }
-  # Uninstalling a copy that was never moved: remove it where it is.
-  if ($Uninstall -and -not $env:WAFFLES_HOME -and $oldReal -and -not (Test-Path -LiteralPath $Dir)) { $Dir = $OldDir }
   $Bin = Join-Path $Dir 'bin'
   $Exe = Join-Path $Bin 'waffles.exe'
   $ClaudeLine = "claude mcp add -s user waffles `"$Exe`" mcp"
@@ -92,7 +61,7 @@ function Install-Waffles {
   # The user's PATH (not the machine's), with or without our folder.
   function Set-UserPath([bool]$add) {
     $now = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $parts = @(if ($now) { $now -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ne $Bin) -and ($_.TrimEnd('\') -ne (Join-Path $OldDir 'bin')) } })
+    $parts = @(if ($now) { $now -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ne $Bin) } })
     if ($add) { $parts += $Bin }
     $next = $parts -join ';'
     if ($next -ne $now) {
@@ -231,13 +200,9 @@ function Install-Waffles {
     if ($claude) {
       if ($Dry) { Say "  would run (unless Claude Code already has Waffles): $ClaudeLine" }
       else {
-        # An entry this installer added before the rename (under the old name, or by
-        # the old folder or program name): replaced by one for waffles.exe.
-        $old = (& $claude mcp get yapping 2>$null) -join "`n"
-        if ($old -and ($old.Contains($Exe) -or $old.Contains('yap.exe'))) { & $claude mcp remove -s user yapping *> $null }
         $entry = (& $claude mcp get waffles 2>$null) -join "`n"
         $had = $LASTEXITCODE -eq 0
-        if ($had -and ($entry.Contains('waffles.exe') -or $entry.Contains("$OldDir\"))) { & $claude mcp remove -s user waffles *> $null; $had = $false }
+        if ($had -and $entry.Contains('waffles.exe')) { & $claude mcp remove -s user waffles *> $null; $had = $false }
         if ($had) { $added = 'had' }
         else {
           & $claude mcp add -s user waffles $Exe mcp *> $null

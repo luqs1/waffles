@@ -23,7 +23,6 @@
   <ItemGroup>
     <EmbeddedResource Include="../Waffles.ico" LogicalName="Waffles.ico" />
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
-    <Compile Include="../Rename.cs" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.IO.Compression" />

@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { AGENT_LIMITS, HUMAN_LIMITS, RELATIONSHIP_INSTRUCTIONS, TIERS, checkAgentSend, checkHumanSend, lowestTier } from '../src/policy'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -30,14 +30,14 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 4000)
 }
 
 async function linkDevice(fake: FakeServer, user: { id: string; name: string }, label: string) {
-  const home = mkdtempSync(join(tmpdir(), `yap-${label}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
   fake.expectLogin(user)
   await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
   return home
 }
 
-type N = { node: YapNode; rpc: (m: string, p?: Record<string, unknown>) => Promise<any> }
+type N = { node: WafflesNode; rpc: (m: string, p?: Record<string, unknown>) => Promise<any> }
 async function boot(home: string): Promise<N> {
   const node = await startNode({ home, readingMs: 80 })
   await until(() => node.connected, 'node to connect')

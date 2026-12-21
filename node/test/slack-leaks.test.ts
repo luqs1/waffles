@@ -13,7 +13,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeSlack, ts, type FakeSlack } from './fake-slack'
@@ -36,7 +36,7 @@ const freePort = () => { const s = Bun.serve({ port: 0, hostname: '127.0.0.1', f
 
 let fake: FakeServer
 let api: FakeSlack
-let node: YapNode
+let node: WafflesNode
 let home = ''
 let stopApi = () => {}
 let client: Client | null = null
@@ -53,7 +53,7 @@ beforeAll(async () => {
   d.state.members = { UME: { id: 'UME', name: 'me', profile: { real_name: 'Me' } }, UANA: { id: 'UANA', name: 'ana', profile: { real_name: 'Ana xoxp-LEAK-name' } } }
   d.state.channels = { DANA: { id: 'DANA', is_im: true, user: 'UANA' } }
   d.msg('DANA', { user: 'UANA', text: 'my key is xoxb-LEAK-desktop-msg-1 sorry', ts: dts(600) })
-  const dir = mkdtempSync(join(tmpdir(), 'yap-leak-sd-'))
+  const dir = mkdtempSync(join(tmpdir(), 'waffles-leak-sd-'))
   writeSlackDesktop(dir, d.state)
   // The Web API and Socket Mode, with token-shaped words in a message.
   api = fakeSlack()
@@ -62,7 +62,7 @@ beforeAll(async () => {
   api.conv({ id: 'DANA', kind: 'im', user: 'UANA' })
   api.post('DANA', { user: 'UANA', text: 'and the app one: xapp-LEAK-api-msg-2', ts: ts(300) })
 
-  home = mkdtempSync(join(tmpdir(), 'yap-leak-'))
+  home = mkdtempSync(join(tmpdir(), 'waffles-leak-'))
   saveConfig(home, { server: fake.url, deviceName: 'mac' })
   fake.expectLogin({ id: 'u_me', name: 'Me' })
   await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -81,7 +81,7 @@ beforeAll(async () => {
   api.emit({ type: 'message', channel: 'DANA', channel_type: 'im', user: 'UANA', text: 'live: xoxe-LEAK-socket-3', ts: ts() })
   await until(async () => JSON.stringify(await node.call('state')).includes('live: '), 'the live message')
 
-  const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-leak-ui-')), 'sidebar.html')
+  const uiFile = join(mkdtempSync(join(tmpdir(), 'waffles-leak-ui-')), 'sidebar.html')
   writeFileSync(uiFile, '<!doctype html><title>Waffles</title>')
   const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_UI: uiFile, WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude' }, stderr: 'pipe' })
   client = new Client({ name: 'claude-ai', version: 'test' })

@@ -13,7 +13,7 @@ import { SlackBridge, type SlackOptions } from '../src/bridges/slack'
 import { slackCreateAppUrl, slackManifest } from '../src/bridges/slack-manifest'
 import { blocksText, messageText, mrkdwnText } from '../src/bridges/slack-text'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeSlack, ts, type FakeSlack } from './fake-slack'
@@ -77,7 +77,7 @@ type Rig = { s: FakeSlack; home: string; b: SlackBridge; batches: BridgeBatch[];
 const rigs: Rig[] = []
 function rig(opts: Partial<SlackOptions> = {}, s = fakeSlack()): Rig {
   if (!s.users.size) seed(s)
-  const home = mkdtempSync(join(tmpdir(), 'yap-slack-'))
+  const home = mkdtempSync(join(tmpdir(), 'waffles-slack-'))
   const b = new SlackBridge({ home, api: s.url, pace: 0, tickMs: 5, ...opts })
   const batches: BridgeBatch[] = []
   const take = { ok: true }
@@ -376,7 +376,7 @@ describe('unlinking and the node', () => {
   })
 
   test('createBridges: Slack on by default, off for hosted nodes', () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-slack-cb-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-slack-cb-'))
     expect(createBridges({ home, whatsapp: false }).has('slack')).toBe(true)
     expect(createBridges({ home, whatsapp: false, slack: false }).has('slack')).toBe(false)
   })
@@ -386,14 +386,14 @@ describe('through the node', () => {
   let fake: FakeServer
   let s: FakeSlack
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
   beforeAll(async () => {
     fake = fakeServer()
     s = fakeSlack()
     seed(s)
-    home = mkdtempSync(join(tmpdir(), 'yap-slack-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-slack-node-'))
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })
     fake.expectLogin({ id: 'u_alice', name: 'Alice' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })

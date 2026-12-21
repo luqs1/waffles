@@ -10,10 +10,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { scriptedHarness, type Script } from '../src/agent/harness'
-import { assertNotRealHome, useTempHome } from '../src/context-sharing/eval/temp-home'
+import { assertNotRealHome, useTempHome } from './temp-home'
 import { fakeServer, type FakeServer } from './fake-server'
 
 delete process.env.WAFFLES_SERVER
@@ -22,7 +22,7 @@ useTempHome('waffles-test-cs-agent-')
 
 const ALICE = { id: 'u_alice', name: 'Alice Ames' }
 const BOB = { id: 'u_bob', name: 'Bob Brook' }
-type Running = { node: YapNode; api: ReturnType<typeof startApi>; rpc: (m: string, p?: Record<string, unknown>) => Promise<any>; model: Script; home: string }
+type Running = { node: WafflesNode; api: ReturnType<typeof startApi>; rpc: (m: string, p?: Record<string, unknown>) => Promise<any>; model: Script; home: string }
 
 async function until<T>(fn: () => T | Promise<T>, what: string, ms = 5000): Promise<NonNullable<T>> {
   const end = Date.now() + ms
@@ -30,7 +30,7 @@ async function until<T>(fn: () => T | Promise<T>, what: string, ms = 5000): Prom
 }
 
 async function boot(fake: FakeServer, user: { id: string; name: string }): Promise<Running> {
-  const home = mkdtempSync(join(tmpdir(), `yap-cs-${user.id}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-cs-${user.id}-`))
   assertNotRealHome(home)
   saveConfig(home, { server: fake.url, deviceName: user.id })
   fake.expectLogin(user)

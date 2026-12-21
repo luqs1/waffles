@@ -3,14 +3,11 @@
   "private": true,
   "type": "module",
   "bin": {
-    "yap": "src/cli.ts"
+    "waffles": "src/cli.ts"
   },
   "scripts": {
     "daemon": "bun run src/cli.ts daemon",
     "test": "bun test",
-    "eval:context-sharing": "bun run src/context-sharing/eval/run.ts",
-    "eval:context-sharing:public": "bun run src/context-sharing/eval/public/run.ts",
-    "eval:trigger": "bun run src/context-sharing/eval/trigger/run.ts",
     "build": "sh build.sh",
     "mcpb": "sh mcpb/build.sh"
   },

@@ -12,7 +12,7 @@
 
 const RECENT_DAYS = 30
 
-export function chatsPicker({ yap, getS, esc, when, rerender, flash, note }) {
+export function chatsPicker({ conn, getS, esc, when, rerender, flash, note }) {
   let g = null // { network, phase, rows, orig: Set, sel: Set, q, error, connecting }
   const name = (n) => getS().bridges?.[n]?.name || { whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams', email: 'Email' }[n] || n
   const count = (n) => Number(n || 0).toLocaleString()
@@ -21,7 +21,7 @@ export function chatsPicker({ yap, getS, esc, when, rerender, flash, note }) {
   async function load() {
     const network = g.network
     try {
-      const r = await yap.call('settings', { action: 'chats', network, limit: 2000 })
+      const r = await conn.call('settings', { action: 'chats', network, limit: 2000 })
       if (g?.network !== network) return
       const rows = r?.chats || []
       const on = rows.filter((x) => x.connected).map((x) => x.id)
@@ -55,7 +55,7 @@ export function chatsPicker({ yap, getS, esc, when, rerender, flash, note }) {
     g.phase = 'saving'
     rerender()
     try {
-      await yap.call('settings', { action: 'change', changes: { chats: { network, ...(connect.length ? { connect } : {}), ...(disconnect.length ? { disconnect } : {}) } }, confirm: true })
+      await conn.call('settings', { action: 'change', changes: { chats: { network, ...(connect.length ? { connect } : {}), ...(disconnect.length ? { disconnect } : {}) } }, confirm: true })
       clearInterval(poll)
       g = null
       flash?.('Saved')

@@ -61,7 +61,7 @@ def token():
 
 def http(method, url, body=None, timeout=4):
     req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
-                                 headers={'content-type': 'application/json', 'x-yap-token': token()})
+                                 headers={'content-type': 'application/json', 'x-waffles-token': token()})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=timeout) as r:
         return json.loads(r.read().decode() or 'null')

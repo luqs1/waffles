@@ -64,7 +64,7 @@ const quoting = (jid: string) => {
 }
 
 export function fakeWhatsAppDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'yap-wa-db-'))
+  const dir = mkdtempSync(join(tmpdir(), 'waffles-wa-db-'))
   const chat = new Database(join(dir, 'ChatStorage.sqlite'), { create: true })
   chat.exec(CHAT_SCHEMA)
   let pk = 0

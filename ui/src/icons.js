@@ -2,7 +2,7 @@
 const svg = (size, body, extra = '') => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true" ${extra}>${body}</svg>`
 
 export const NETWORKS = {
-  yap: { name: 'Waffles', color: 'var(--accent)' },
+  waffles: { name: 'Waffles', color: 'var(--accent)' },
   whatsapp: { name: 'WhatsApp', color: '#25D366', ink: '#0B7A3B', inkDark: '#4BDB83', tint: 'rgba(37,211,102,.13)' },
   slack: { name: 'Slack', color: '#4A154B', ink: '#611f69', inkDark: '#E3A6E5', tint: 'rgba(97,31,105,.10)' },
   imessage: { name: 'iMessage', color: '#0A84FF', ink: '#0062CC', inkDark: '#5AB0FF', tint: 'rgba(10,132,255,.11)' },

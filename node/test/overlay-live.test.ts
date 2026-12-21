@@ -16,13 +16,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { scriptedHarness, type Script } from '../src/agent/harness'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
 
-delete process.env.YAP_SERVER
+delete process.env.WAFFLES_SERVER
 
 const MATT = { id: 'u_matt', name: 'Matt' }
 const SAM = { id: 'u_sam', name: 'Sam' }
@@ -39,7 +39,7 @@ const until = async <T>(f: () => T | Promise<T>, what: string, ms = 8000): Promi
 }
 
 type Side = {
-  user: typeof MATT; home: string; wa: FakeWhatsApp; node: YapNode; api: ReturnType<typeof startApi>
+  user: typeof MATT; home: string; wa: FakeWhatsApp; node: WafflesNode; api: ReturnType<typeof startApi>
   model: Script; states: string[]; views: any[]; header: string
   overlay: () => Promise<any>
 }
@@ -67,7 +67,7 @@ async function boot(user: typeof MATT, myWa: string, theirWa: string, theirName:
   base = `http://127.0.0.1:${s.api.port}`
   // As the Mac app asks: POST /rpc overlay, with the header WhatsApp shows for the open chat.
   s.overlay = async () => {
-    const r = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-token': localToken(home) }, body: JSON.stringify({ method: 'overlay', params: { app: 'whatsapp', header: s.header, title: 'WhatsApp', limit: 3 } }) })
+    const r = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-waffles-token': localToken(home) }, body: JSON.stringify({ method: 'overlay', params: { app: 'whatsapp', header: s.header, title: 'WhatsApp', limit: 3 } }) })
     return ((await r.json()) as any).result
   }
   return s

@@ -2,7 +2,7 @@
 // people type in the Slack app) and mrkdwn text with <@U…>, <#C…|name>,
 // <url|label> and &amp; escapes (bots, older messages, the `text` field).
 // Blocks win when there are any, since they keep lists and quotes apart.
-// Prior art: ~/labs/ambient/engine/recognizers.py (blocks_text, slack_text).
+// Prior art: an earlier recognizer of ours (blocks_text, slack_text).
 
 export type Names = {
   user: (id: string) => string // a member's display name, or '' when unknown

@@ -95,9 +95,9 @@ contact notes are stored on our server.
 
 ## For developers
 
-This repository is the Waffles client: the `waffles` command (alias `yap`)
-and its bridges in `node/`, the Mac and Windows apps (`node/mac-app`,
-`node/win-app`), and the panel that runs inside Claude and ChatGPT (`ui/`).
+This repository is the Waffles client: the `waffles` command
+and its bridges in `node/`, the Mac, Windows and Linux apps (`node/mac-app`,
+`node/win-app`, `node/linux-app`), and the panel that runs inside Claude and ChatGPT (`ui/`).
 
 ```sh
 curl -fsSL https://waffles.to/install.sh | sh    # CLI, Mac or Linux

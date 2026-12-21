@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 
@@ -27,7 +27,7 @@ const APP_ONLY = ['waffles_sync', 'waffles_messages', 'waffles_approve', 'waffle
 const MODEL = ['waffles_panel', 'waffles_inbox', 'waffles_read', 'waffles_send', 'waffles_propose', 'waffles_sign_in', 'waffles_contacts', 'waffles_invite', 'waffles_send_file', 'waffles_fetch_file', 'waffles_agent_send', 'waffles_feedback', 'waffles_settings', 'waffles_free_busy']
 
 let fake: FakeServer
-const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-ui-')), 'sidebar.html')
+const uiFile = join(mkdtempSync(join(tmpdir(), 'waffles-ui-')), 'sidebar.html')
 const cleanups: (() => Promise<unknown> | unknown)[] = []
 
 async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 8000): Promise<NonNullable<T>> {
@@ -49,7 +49,7 @@ function freePort() {
 }
 
 function freshHome(label: string) {
-  const home = mkdtempSync(join(tmpdir(), `yap-${label}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
   return home
 }
@@ -105,7 +105,7 @@ describe('waffles mcp', () => {
   test('the model cannot do what only the person may: app-only tools need the panel key, which only the UI resource carries', async () => {
     await linked(ALICE, 'alice-for-carol') // someone for Carol to talk to
     const home = await linked(CAROL, 'carol-mac')
-    const node: YapNode = await startNode({ home, bridges: { whatsapp: false } })
+    const node: WafflesNode = await startNode({ home, bridges: { whatsapp: false } })
     const port = freePort()
     const api = startApi({ node, token: localToken(home), port, home })
     cleanups.push(async () => { api.stop(); await node.stop() })
@@ -159,7 +159,7 @@ describe('waffles mcp', () => {
 
   test('proxies to a node that is already running', async () => {
     const home = await linked(ALICE, 'alice-mac')
-    const node: YapNode = await startNode({ home })
+    const node: WafflesNode = await startNode({ home })
     const port = freePort()
     const api = startApi({ node, token: localToken(home), port, home })
     cleanups.push(async () => { api.stop(); await node.stop() })
@@ -191,11 +191,11 @@ describe('waffles mcp', () => {
     expect(health).toMatchObject({ ok: true, signedIn: true })
     await until(async () => (await fetch(`http://127.0.0.1:${port}/health`).then((x) => x.json())).connected, 'connected to the server')
 
-    // One person is waffles_contacts with `who`; the old names (waffles_person, yap_*) are gone.
+    // One person is waffles_contacts with `who`; the old name waffles_person is gone.
     expect(tools.find((t) => t.name === 'waffles_person')).toBeUndefined()
     const viaNew = await m.call('waffles_contacts', { who: 'nobody-here' })
     expect(sc(viaNew).found).toBe(0)
-    for (const old of ['waffles_person', 'yap_inbox']) expect(await m.call(old, {}).then((r: any) => !!r.isError, (e: Error) => /not found/.test(e.message))).toBe(true)
+    for (const old of ['waffles_person']) expect(await m.call(old, {}).then((r: any) => !!r.isError, (e: Error) => /not found/.test(e.message))).toBe(true)
     // No model-visible description or the instructions name the panel tool except its own; no em dashes anywhere.
     for (const t of tools) if (t.name !== 'waffles_panel') expect(t.description).not.toContain('waffles_panel')
     expect(m.client.getInstructions()).not.toContain('waffles_panel')

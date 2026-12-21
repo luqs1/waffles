@@ -22,7 +22,7 @@ const days = Number(arg('--days') || 90)
 const client = gmailClient()
 if (!client) { console.log('Set WAFFLES_GMAIL_CLIENT_ID (and WAFFLES_GMAIL_CLIENT_SECRET) first: see docs/email-gmail-setup.md.'); process.exit(1) }
 
-const home = mkdtempSync(join(tmpdir(), 'yap-gmail-check-'))
+const home = mkdtempSync(join(tmpdir(), 'waffles-gmail-check-'))
 const quiet = () => {}
 const reader = new GmailReader({ home, client, days, log: quiet, syncMs: 3_600_000 })
 const bridge = new EmailBridge({ home, readers: [reader], historyDays: days, pollMs: 3_600_000, log: quiet })

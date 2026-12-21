@@ -1,8 +1,6 @@
 # The always-on agent
 
-Status: built on branch `always-on`; settings, Codex and subscription detection on `agentcfg`. Code: `node/src/agent/`.
-Tests: `node/test/agent.test.ts` (scripted model), `e2e/always-on-real.ts`
-(real `claude -p`, two fictional people, local server).
+Code: `node/src/agent/`. Tests: `node/test/agent.test.ts` (scripted model).
 
 Until now an agent only acted when its owner's Claude session gave it a turn.
 The always-on agent runs inside the person's node, wakes when something
@@ -40,7 +38,7 @@ Agents talk in Waffles DMs, and in Waffles groups only conservatively (see
     subscription:
     `claude -p <prompt> --output-format json --model sonnet --system-prompt <job>
     --tools "" --strict-mcp-config --mcp-config <turn file> --allowedTools
-    mcp__yap__<the turn's tools> --permission-prompts none --restricted
+    mcp__waffles__<the turn's tools> --permission-prompts none --restricted
     --no-session-persistence --disable-slash-commands`.
     No built-in tools (no Bash, files, web), no user or project settings,
     hooks, plugins or CLAUDE.md, no session carried over. Checked: a bare turn
@@ -50,11 +48,11 @@ Agents talk in Waffles DMs, and in Waffles groups only conservatively (see
     --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules -s
     read-only -C <empty folder> -c approval_policy="never" -c
     web_search="disabled" -c project_doc_max_bytes=0 -c
-    developer_instructions=<job> -c mcp_servers.yap.*=<waffles agent-mcp, the
+    developer_instructions=<job> -c mcp_servers.waffles.*=<waffles agent-mcp, the
     turn's tools only> --disable shell_tool --disable view_image --disable
     apps --disable plugins --disable hooks --disable memories … -`
     (prompt on stdin; the turn token reaches the MCP server by environment,
-    never argv; `mcp_servers.yap.default_tools_approval_mode="approve"` for
+    never argv; `mcp_servers.waffles.default_tools_approval_mode="approve"` for
     the turn's own tools, everything else that would ask is refused).
     Checked with real turns on Codex 0.160.1 and exactly this argv
     (the turn's MCP server swapped for a one-tool stub): the tool is called and the token
@@ -82,7 +80,7 @@ Agents talk in Waffles DMs, and in Waffles groups only conservatively (see
     cap applies (`--max-budget-usd` per turn on Claude Code, and a daily cap).
 - The turn's MCP server is `waffles agent-mcp`, started by `claude` with the turn
   token in its environment. It lists only the turn's tools and calls the
-  node's `agent_tool` with the token (`x-yap-turn` header). The local API lets
+  node's `agent_tool` with the token (`x-waffles-turn` header). The local API lets
   a turn token call `agent_tool` and nothing else.
 - `Harness` is an interface (`run(turn) → {ok, text, usage}`); the tests use a
   scripted one. Codex or the Agent SDK can be added the same way.
@@ -121,7 +119,7 @@ Agents talk in Waffles DMs, and in Waffles groups only conservatively (see
   `agent` RPC. It aborts the turn in flight, kills its token, and drops what
   waits.
 
-Measured with the real model (sonnet, `e2e/always-on-real.ts`, two runs of 8
+Measured with the real model (sonnet, two runs of 8
 turns): enrich ≈ $0.009 / 4.8k tokens, settle ≈ $0.016 / 6.5k, judge ≈
 $0.007 / 3.8k, reply ≈ $0.017 / 7.3k; about $0.10 for a full exchange on both
 sides. At the default 30 turns a day that is about $0.40 a day at API list
@@ -331,6 +329,5 @@ waffles digest [all|seen]
 - Push to the phone: the digest waits to be looked at.
 - Codex: unit-tested (arguments, events, detection with mock CLIs) and real
   turns run with the exact argv and a stub MCP server (above); not yet run
-  end to end between two real nodes as Claude Code has been
-  (`e2e/always-on-real.ts`).
+  end to end between two real nodes as Claude Code has been.
 - The Agent SDK with an API key, OpenCode, pi: not harnesses yet.

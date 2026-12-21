@@ -65,7 +65,7 @@ final class LocalAPI {
     var req = URLRequest(url: URL(string: base + "/rpc")!)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "content-type")
-    req.setValue(token, forHTTPHeaderField: "x-yap-token")
+    req.setValue(token, forHTTPHeaderField: "x-waffles-token")
     req.httpBody = try? JSONSerialization.data(withJSONObject: ["method": method, "params": params])
     session.dataTask(with: req) { data, _, _ in
       let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

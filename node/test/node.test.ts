@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { applyEvent, createSim } from '../../shared/sim.js'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { plist, systemdUnit, unitName } from '../src/service'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -20,7 +20,7 @@ const ALICE = { id: 'u_alice', name: 'Alice' }
 const BOB = { id: 'u_bob', name: 'Bob' }
 const SECRET = 'meet me by the barbican fountain at 7 🎻'
 
-type Running = { home: string; node: YapNode; api: ReturnType<typeof startApi>; base: string; token: string; rpc: (m: string, p?: Record<string, unknown>) => Promise<any> }
+type Running = { home: string; node: WafflesNode; api: ReturnType<typeof startApi>; base: string; token: string; rpc: (m: string, p?: Record<string, unknown>) => Promise<any> }
 
 async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 4000): Promise<NonNullable<T>> {
   const end = Date.now() + ms
@@ -35,7 +35,7 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 4000)
 
 // A fresh WAFFLES_HOME, signed in through the device-code flow.
 async function linkDevice(fake: FakeServer, user: { id: string; name: string }, label: string) {
-  const home = mkdtempSync(join(tmpdir(), `yap-${label}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
   fake.expectLogin(user)
   const opened: string[] = []
@@ -93,7 +93,7 @@ describe('messages, end to end', () => {
     const r = await alice.rpc('send', { chat: BOB.id, text: SECRET })
     expect(r.message.chatId).toBe(chatId)
     const got = await until(async () => lastMsg(await bob.rpc('state'), chatId), "Bob's copy")
-    expect(got).toMatchObject({ id: r.message.id, from: ALICE.id, text: SECRET, kind: 'text', via: 'yap' })
+    expect(got).toMatchObject({ id: r.message.id, from: ALICE.id, text: SECRET, kind: 'text', via: 'waffles' })
     // Alice's other Mac gets her own message too, and it isn't unread there.
     const mine = await until(async () => lastMsg(await alice2.rpc('state'), chatId), "Alice's laptop copy")
     expect(mine.text).toBe(SECRET)
@@ -277,17 +277,17 @@ describe('the local API', () => {
     expect(no.status).toBe(401)
     const wrongHost = await fetch(`${alice.base}/health`, { headers: { host: 'evil.example' } })
     expect(wrongHost.status).toBe(421)
-    const ok = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-yap-token': alice.token }, body: JSON.stringify({ method: 'status' }) })
+    const ok = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-waffles-token': alice.token }, body: JSON.stringify({ method: 'status' }) })
     expect((await ok.json()).result.connected).toBe(true)
-    const err = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-yap-token': alice.token }, body: JSON.stringify({ method: 'read', params: { chat: 'nobody' } }) })
+    const err = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-waffles-token': alice.token }, body: JSON.stringify({ method: 'read', params: { chat: 'nobody' } }) })
     expect((await err.json()).error.code).toBe('no_chat')
 
     // The page, with the token and the panel key, only for a caller that shows the token (the app's window) or a one-time code.
     const closed = await (await fetch(`${alice.base}/`)).text()
-    expect(closed).not.toContain('window.__YAP__')
+    expect(closed).not.toContain('window.__WAFFLES__')
     expect(closed).not.toContain(alice.token)
-    const page = await (await fetch(`${alice.base}/`, { headers: { 'x-yap-token': alice.token } })).text()
-    expect(page).toContain(`window.__YAP__=`)
+    const page = await (await fetch(`${alice.base}/`, { headers: { 'x-waffles-token': alice.token } })).text()
+    expect(page).toContain(`window.__WAFFLES__=`)
     expect(page).toContain(alice.token)
     expect(page).toMatch(/"panel":"[A-Za-z0-9_-]{20,}"/)
 
@@ -319,9 +319,9 @@ describe('service', () => {
 
   test('the systemd user unit runs `waffles daemon`, restarts it, and quotes what systemd would expand', () => {
     const home = '/home/x/50% off/.waffles'
-    const unit = systemdUnit({ args: ['/home/x/.waffles/bin/waffles', 'daemon'], home, env: { WAFFLES_SERVER: 'https://yap.example/$x' } })
+    const unit = systemdUnit({ args: ['/home/x/.waffles/bin/waffles', 'daemon'], home, env: { WAFFLES_SERVER: 'https://w.example/$x' } })
     expect(unit).toContain('ExecStart="/home/x/.waffles/bin/waffles" "daemon"')
-    expect(unit).toContain('Environment="WAFFLES_SERVER=https://yap.example/$$x"')
+    expect(unit).toContain('Environment="WAFFLES_SERVER=https://w.example/$$x"')
     expect(unit).toContain('Description=Waffles node (/home/x/50%% off/.waffles)')
     expect(unit).toContain('Restart=always')
     expect(unit).toContain('WantedBy=default.target')

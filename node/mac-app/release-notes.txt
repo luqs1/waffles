@@ -2,5 +2,6 @@
 # build.sh puts the first three in the update manifest (waffles-macos.json: "notes")
 # and in the app (Resources/notes.json). After an update the app shows them once, under
 # "Updated to Waffles <version>". Lines starting with # are ignored. Rewrite before each release.
-Discord server channels now show their server and channel name when the Discord app has loaded them, so the overlay can find the channel you have open.
-The + menu checks which chat apps are on this computer each time you open it.
+What Waffles draws over your chat apps now follows the window while you resize it, and works over Microsoft Teams too.
+You can ask your AI to change the colour Waffles draws in: peach, oxblood, midnight or mono.
+Suggested tiers for your contacts are now worked out by Waffles from counts and dates only, never names, numbers or messages.

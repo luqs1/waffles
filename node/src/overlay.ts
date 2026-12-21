@@ -19,7 +19,7 @@
 //                        that chat's activity counts too. No chat matched (no
 //                        Accessibility, or a name we can't place): the latest
 //                        activity across that app's chats.
-//   whether it is on     readOverlay()/writeOverlay(): $YAP_HOME/overlay.json,
+//   whether it is on     readOverlay()/writeOverlay(): $WAFFLES_HOME/overlay.json,
 //                        off unless the person turned it on (the Mac app's
 //                        Settings menu, or waffles_settings with their yes).
 //

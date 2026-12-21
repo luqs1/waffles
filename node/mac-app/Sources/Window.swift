@@ -11,9 +11,9 @@ import WebKit
 // rubber-banding of the whole page.
 private let shellCSS = """
 html, body { overscroll-behavior: none; }
-:root[data-shell="mac"] #yap[data-layout="full"] .l-head { padding-top: 46px; }
-:root[data-shell="mac"] #yap[data-layout="full"] .chat { padding-top: 22px; }
-:root[data-shell="mac"] #yap:not([data-layout="full"]) { padding-top: 30px; }
+:root[data-shell="mac"] #waffles[data-layout="full"] .l-head { padding-top: 46px; }
+:root[data-shell="mac"] #waffles[data-layout="full"] .chat { padding-top: 22px; }
+:root[data-shell="mac"] #waffles:not([data-layout="full"]) { padding-top: 30px; }
 :root[data-shell="mac"] .l-title, :root[data-shell="mac"] .ch { cursor: default; -webkit-user-select: none; }
 """
 
@@ -266,7 +266,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         req.cachePolicy = .reloadIgnoringLocalCacheData
         // The node serves its page, with the panel key for the person's own
         // actions, only to a caller holding the local token (node/src/api.ts).
-        req.setValue(node.api.token, forHTTPHeaderField: "x-yap-token")
+        req.setValue(node.api.token, forHTTPHeaderField: "x-waffles-token")
         web.load(req)
       }
       cover.isHidden = true

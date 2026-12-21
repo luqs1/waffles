@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
 import { ACTIVITY_NOTE, normJid, parseMsgKey, WhatsAppWindowsBridge } from '../src/bridges/whatsapp-windows'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { FAMILY, fakeWhatsAppWindows, ME, msg, MUM, SAM_LID, SAM_PHONE, SECRET } from './fake-wa-windows'
@@ -37,7 +37,7 @@ describe('reading WhatsApp for Windows', () => {
   test('on Windows the local bridge is this one; the Mac and Linux are as before', () => {
     expect(whatsappMode({}, {}, 'win32')).toBe('local')
     expect(whatsappMode({}, {}, 'linux')).toBeNull()
-    const home = mkdtempSync(join(tmpdir(), 'yap-waw-mode-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-mode-'))
     try {
       const b = createBridges({ home, platform: 'win32', whatsapp: { local: { dataDir: join(home, 'nowhere', 'IndexedDB') } } }).get('whatsapp')
       expect(b).toBeInstanceOf(WhatsAppWindowsBridge)
@@ -46,7 +46,7 @@ describe('reading WhatsApp for Windows', () => {
   })
 
   test('not installed, or installed and never signed in: says which', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-waw-none-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-none-'))
     try {
       const none = new WhatsAppWindowsBridge({ home, dataDir: join(home, 'nowhere') })
       await expect(none.link()).rejects.toMatchObject({ code: 'wa_not_installed' })
@@ -59,7 +59,7 @@ describe('reading WhatsApp for Windows', () => {
   })
 
   test('a message whose value Chromium moved to a blob file is read too', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-waw-blob-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-blob-'))
     try {
       const { writeIndexedDb } = await import('./fixtures/idb-writer')
       const dir = join(home, 'IndexedDB')
@@ -85,7 +85,7 @@ describe('reading WhatsApp for Windows', () => {
     let bridge: WhatsAppWindowsBridge
     const batches: BridgeBatch[] = []
     beforeAll(async () => {
-      root = mkdtempSync(join(tmpdir(), 'yap-waw-'))
+      root = mkdtempSync(join(tmpdir(), 'waffles-waw-'))
       wa = fakeWhatsAppWindows(join(root, 'wa'))
       bridge = new WhatsAppWindowsBridge({ home: join(root, 'home'), dataDir: wa.dir, pollMs: 30 })
       bridge.onBatch((b) => { batches.push(b); return true })
@@ -164,12 +164,12 @@ describe('reading WhatsApp for Windows', () => {
   describe('in a node', () => {
     let fake: FakeServer
     let home: string
-    let node: YapNode
+    let node: WafflesNode
     let wa: ReturnType<typeof fakeWhatsAppWindows>
     const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
     beforeAll(async () => {
       fake = fakeServer()
-      home = mkdtempSync(join(tmpdir(), 'yap-waw-node-'))
+      home = mkdtempSync(join(tmpdir(), 'waffles-waw-node-'))
       wa = fakeWhatsAppWindows(join(home, 'wa'))
       saveConfig(home, { server: fake.url, deviceName: 'friend-pc' })
       fake.expectLogin({ id: 'u_friend', name: 'Friend' })

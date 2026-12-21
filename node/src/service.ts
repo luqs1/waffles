@@ -27,7 +27,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { sidebarPath } from './api'
 import { homeId } from './paths'
 import { appIdentity, findMacApp } from './mac'
-import { APP_BUNDLE_ID, HOME_DIR, LAUNCH_LABEL, RUN_VALUE, isDefaultHome } from './rename-migrate'
+import { APP_BUNDLE_ID, HOME_DIR, LAUNCH_LABEL, RUN_VALUE, isDefaultHome } from './identity'
 
 export const LABEL = LAUNCH_LABEL
 // dev.luqmaan.waffles for ~/.waffles; another WAFFLES_HOME gets its own agent
@@ -314,8 +314,7 @@ export function winImageName(pid: number): string | null {
   return m && Number(m[2]) === pid ? m[1] : ''
 }
 // A pid from our own files is ours unless Windows names another program for it.
-// (yap/yapd: the program names before the rename, still running while an install replaces them.)
-const ours = (image: string | null) => image === null || /^(yap|yapd|bun|waffles|wafflesd|wafflesapp)(\.exe)?$/i.test(image)
+const ours = (image: string | null) => image === null || /^(bun|waffles|wafflesd|wafflesapp)(\.exe)?$/i.test(image)
 
 function readPid(path: string): number {
   try { return Number(JSON.parse(readFileSync(path, 'utf8')).pid) || 0 } catch { return 0 }

@@ -12,7 +12,7 @@ import { dmId, startNode } from '../../src/node'
 import { saveConfig } from '../../src/paths'
 import { fakeServer } from '../fake-server'
 
-process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'yap-interop-no-whatsapp')
+process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'waffles-interop-no-whatsapp')
 process.env.WAFFLES_MAC_APP = 'none'
 process.env.WAFFLES_NO_BROWSER = '1'
 delete process.env.WAFFLES_SERVER
@@ -21,7 +21,7 @@ const old = { node: await import(join(OLD, 'node/src/node.ts')), login: await im
 const fake = fakeServer()
 const NEW_U = { id: 'u_new', name: 'Nia New' }, OLD_U = { id: 'u_old', name: 'Olu Old' }
 const until = async (f: () => unknown, what: string, ms = 8000) => { const end = Date.now() + ms; for (;;) { if (await f()) return; if (Date.now() > end) throw new Error(`timed out: ${what}`); await Bun.sleep(20) } }
-const home = (n: string) => mkdtempSync(join(tmpdir(), `yap-interop-${n}-`))
+const home = (n: string) => mkdtempSync(join(tmpdir(), `waffles-interop-${n}-`))
 
 const hn = home('new'); saveConfig(hn, { server: fake.url, deviceName: 'new' }); fake.expectLogin(NEW_U); await login({ home: hn, openUrl: () => {}, say: () => {}, intervalMs: 5 })
 const ho = home('old'); old.paths.saveConfig(ho, { server: fake.url, deviceName: 'old' }); fake.expectLogin(OLD_U); await old.login.login({ home: ho, openUrl: () => {}, say: () => {}, intervalMs: 5 })

@@ -64,7 +64,7 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
   let panelKey: string | null = null
   async function panel(base: string, fresh = false): Promise<string> {
     if (panelKey && !fresh) return panelKey
-    const r: any = await fetch(`${base}/panel`, { headers: { 'x-yap-token': token() } }).then((x) => x.json()).catch(() => null)
+    const r: any = await fetch(`${base}/panel`, { headers: { 'x-waffles-token': token() } }).then((x) => x.json()).catch(() => null)
     return (panelKey = typeof r?.panel === 'string' ? r.panel : '')
   }
 
@@ -75,8 +75,8 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
     for (let attempt = 0; ; attempt++) {
       let res: Response
       try {
-        const headers: Record<string, string> = { 'content-type': 'application/json', 'x-yap-token': token() }
-        if (from.person) headers['x-yap-panel'] = await panel(base, attempt > 0)
+        const headers: Record<string, string> = { 'content-type': 'application/json', 'x-waffles-token': token() }
+        if (from.person) headers['x-waffles-panel'] = await panel(base, attempt > 0)
         res = await fetch(`${base}/rpc`, { method: 'POST', headers, body: JSON.stringify({ method, params }) })
       } catch {
         if (!fixed) found = null
@@ -93,7 +93,7 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
   async function openUrl(): Promise<string | null> {
     const base = found || (found = (await locate())?.base ?? null)
     if (!base) return null
-    const r: any = await fetch(`${base}/open`, { method: 'POST', headers: { 'x-yap-token': token() } }).then((x) => x.json()).catch(() => null)
+    const r: any = await fetch(`${base}/open`, { method: 'POST', headers: { 'x-waffles-token': token() } }).then((x) => x.json()).catch(() => null)
     return typeof r?.url === 'string' ? r.url : null
   }
 

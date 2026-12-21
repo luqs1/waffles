@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 
@@ -15,7 +15,7 @@ delete process.env.WAFFLES_SERVER
 delete process.env.WAFFLES_AGENT
 
 let fake: FakeServer
-let node: YapNode
+let node: WafflesNode
 const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
 beforeAll(async () => {
@@ -26,11 +26,11 @@ beforeAll(async () => {
     { channel: 'whatsapp', handle: '447700900123', display: '+44 7700 900123', assurance: 'inviter_attested', verifiedBy: 'u_me', verifiedAt: 1, how: 'they sent a code from this number on WhatsApp' },
   ])
   // Priya signs in once (so the server knows her), then the Mac under test.
-  const other = mkdtempSync(join(tmpdir(), 'yap-reach-p-'))
+  const other = mkdtempSync(join(tmpdir(), 'waffles-reach-p-'))
   saveConfig(other, { server: fake.url, deviceName: 'p' })
   fake.expectLogin({ id: 'u_priya', name: 'Priya Shah', email: 'priya@example.com' })
   await login({ home: other, openUrl: () => {}, say: () => {}, intervalMs: 5 })
-  const home = mkdtempSync(join(tmpdir(), 'yap-reach-'))
+  const home = mkdtempSync(join(tmpdir(), 'waffles-reach-'))
   saveConfig(home, { server: fake.url, deviceName: 'me' })
   fake.expectLogin({ id: 'u_me', name: 'Me' })
   await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })

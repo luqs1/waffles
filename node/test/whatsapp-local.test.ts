@@ -10,7 +10,7 @@ import { createBridges, whatsappMode } from '../src/bridges'
 import type { BridgeBatch, BridgedMessage } from '../src/bridges'
 import { accessHint, WhatsAppLocalBridge } from '../src/bridges/whatsapp-local'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
@@ -77,7 +77,7 @@ describe('which bridge runs', () => {
     expect(createBridges({ home: '/nonexistent', platform: 'linux', whatsapp: {} }).has('whatsapp')).toBe(false)
     expect(whatsappMode({ mode: 'local' }, {}, 'linux')).toBe('local')
     expect(whatsappMode({ local: {} }, {}, 'linux')).toBe('local')
-    const home = mkdtempSync(join(tmpdir(), 'yap-wal-pick-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wal-pick-'))
     const b = createBridges({ home, whatsapp: { mode: 'local', local: { dataDir: join(home, 'nope') } } }).get('whatsapp')
     expect(b).toBeInstanceOf(WhatsAppLocalBridge)
     expect(b!.current!()).toMatchObject({ status: 'unlinked', mode: 'local' })
@@ -93,7 +93,7 @@ describe('the bridge by itself', () => {
   const make = (extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home, dataDir: wa.dir, autoLink: false, account: { jid: ME, name: 'Alice' }, pollMs: 20, ...extra })
 
   beforeAll(() => {
-    home = mkdtempSync(join(tmpdir(), 'yap-wal-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-wal-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     bridge = make()
@@ -148,7 +148,7 @@ describe('the bridge by itself', () => {
   })
 
   test('the first import keeps to its limits', async () => {
-    const h2 = mkdtempSync(join(tmpdir(), 'yap-wal-lim-'))
+    const h2 = mkdtempSync(join(tmpdir(), 'waffles-wal-lim-'))
     const b2 = new WhatsAppLocalBridge({ home: h2, dataDir: wa.dir, autoLink: false, account: { jid: ME }, historyPerChat: 1, historyChats: 2, pollMs: 20 })
     const seen: BridgedMessage[] = []
     b2.onMessage((m) => seen.push(m))
@@ -158,7 +158,7 @@ describe('the bridge by itself', () => {
     expect(seen.map((m) => m.text)).toEqual(['dune', 'hey'])
     await b2.stop()
     // And to a number of days: the chat from 90 days ago is outside the last 30.
-    const b3 = new WhatsAppLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-wal-lim-')), dataDir: wa.dir, account: { jid: ME }, historyDays: 30, pollMs: 20 })
+    const b3 = new WhatsAppLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-wal-lim-')), dataDir: wa.dir, account: { jid: ME }, historyDays: 30, pollMs: 20 })
     const seen3: BridgedMessage[] = []
     b3.onMessage((m) => seen3.push(m))
     await b3.link()
@@ -225,13 +225,13 @@ describe('through the node', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
   const chatOf = (st: any, id: string) => st.chats.find((c: any) => c.id === id)
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-wal-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-wal-node-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })
@@ -345,7 +345,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     mkdirSync(join(h, 'bridges', 'whatsapp-local'), { recursive: true })
     writeFileSync(join(h, 'bridges', 'whatsapp-local', 'state.json'), typeof s === 'string' ? s : JSON.stringify(s))
   }
-  const fresh = () => mkdtempSync(join(tmpdir(), 'yap-wal-x-'))
+  const fresh = () => mkdtempSync(join(tmpdir(), 'waffles-wal-x-'))
   const make = (h: string, extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home: h, dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, ...extra })
 
   beforeAll(() => {
@@ -690,7 +690,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     expect(accessHint('/Users/x/.waffles/bin/waffles', {})).toContain('paste /Users/x/.waffles/bin/waffles')
     expect(b.current()).toMatchObject({ status: 'unlinked', problem: 'wa_db_unreadable', error: { code: 'wa_db_unreadable' } })
     // Started by the Mac app: its name, and no path to type.
-    expect(accessHint('/x/yap', { WAFFLES_APP: '/Applications/Waffles.app' })).toBe('Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.')
+    expect(accessHint('/x/waffles', { WAFFLES_APP: '/Applications/Waffles.app' })).toBe('Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.')
     // Running from inside an app bundle: the app is what System Settings lists.
     expect(accessHint('/Applications/Waffles.app/Contents/MacOS/waffles', {})).toContain('switch on Waffles') // the app's own name
     expect(accessHint('/Applications/Waffles.app/Contents/MacOS/waffles', {})).toContain('paste /Applications/Waffles.app)')
@@ -700,7 +700,7 @@ describe('nothing is lost, skipped or imported twice', () => {
 describe('signing in after the node has started', () => {
   test('WhatsApp waits for sign-in, then comes in by itself, with nothing dropped and no restart', async () => {
     const fake = fakeServer()
-    const home = mkdtempSync(join(tmpdir(), 'yap-wal-signin-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wal-signin-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'new-mac' })
@@ -732,7 +732,7 @@ describe('signing in after the node has started', () => {
 
 describe('names', () => {
   test('a new group member whose push name arrives with their first message is named, not shown as a number', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-wal-names-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wal-names-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     wa.pushName('447700900111@s.whatsapp.net', 'Mum') // the table exists from the start
@@ -764,7 +764,7 @@ describe('names', () => {
 describe('an install from the 16 Dec build, through a running node', () => {
   test('widens once after the update, keeps one copy of every message, and the node answers meanwhile', async () => {
     const fake = fakeServer()
-    const home = mkdtempSync(join(tmpdir(), 'yap-wal-early-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wal-early-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     for (let i = 0; i < 30; i++) wa.message(MUM, `older ${i}`, { ts: Date.now() - (40 + i) * DAY })
@@ -802,7 +802,7 @@ describe('an install from the 16 Dec build, through a running node', () => {
 describe('one message in many chats', () => {
   test('a broadcast (the same id in every recipient\'s chat) is kept in each of them, once', async () => {
     const fake = fakeServer()
-    const home = mkdtempSync(join(tmpdir(), 'yap-wal-bc-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-wal-bc-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     const people = ['447700900001@s.whatsapp.net', '447700900002@s.whatsapp.net', '447700900003@s.whatsapp.net']
     people.forEach((p, i) => wa.chat(p, `Friend ${i}`))

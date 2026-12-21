@@ -12,7 +12,7 @@
 //   - If this Mac isn't linked yet, it opens the sign-in page once, and
 //     every tool answers "Not signed in yet — open <link>" until it is.
 //
-// Tools and the UI resource match the remote MCP (server/src/mcp.ts), so
+// Tools and the UI resource match the remote MCP's, so
 // Claude chat and Cowork draw the same panel from either:
 //   model-visible  waffles_panel (the only tool that draws the panel), waffles_inbox, waffles_read, waffles_send,
 //                  waffles_agent_send, waffles_propose, waffles_contacts, waffles_invite, waffles_feedback,
@@ -29,7 +29,7 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from '@model
 import * as z from 'zod/v4'
 import { sidebarHtml as builtSidebar } from './api'
 import { localClient, LocalError } from './client'
-import { VERSION, type YapNode } from './node'
+import { VERSION, type WafflesNode } from './node'
 import { ensureHome, loadConfig, localToken, saveConfig, wafflesHome } from './paths'
 import { installService, label as serviceLabel, serviceInstalled, uninstallService, unitName } from './service'
 import { agentStartsApp, findMacApp, launchMacApp, type MacApp } from './mac'
@@ -313,7 +313,7 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   app('waffles_create_chat', 'create_chat', 'Start a chat', z.object({ members: z.array(z.string()).min(1), title: z.string().optional() }), { openWorld: true })
   // Only the person picks a tier (from the sidebar); the model never can.
   app('waffles_set_tier', 'set_tier', 'Choose what your AI shares with someone', z.object({ user: z.string(), tier: z.enum(['close', 'team', 'group', 'acquaintance']) }), { idempotent: true })
-  // What the person's own WhatsApp history suggests for a tier. Sidebar only:
+  // What the person's own WhatsApp history suggests for a tier (read here, scored by the server). Sidebar only:
   // the reasons are about their private life, and the model can't set tiers.
   app('waffles_tier_suggestion', 'tier_suggestion', 'What your WhatsApp and email history suggest for someone', z.object({ user: z.string(), whatsapp: z.string().nullable().optional() }), { readOnly: true })
   // Who the person can message, and invite links: safe for the model too
@@ -570,7 +570,7 @@ export async function openBackend(o: BackendOpts): Promise<Backend> {
 
   // 4. Be the node. Claiming the port first is the lock: if someone else
   //    holds it, they're starting a node (or are busy), so use theirs.
-  let node: YapNode | null = null
+  let node: WafflesNode | null = null
   let api: { stop: () => void } | null = null
   if (!process.env.WAFFLES_API) {
     const { claimApi } = await import('./api')

@@ -1,19 +1,19 @@
 import { machineWord } from './sources.js'
 // One adapter interface, three backends.
 //
-//   const yap = await connect()
-//   yap.kind                       'mcp-app' | 'local' | 'demo'
-//   yap.state                      normalised snapshot (see store.js)
-//   yap.subscribe((state, ev) => …) → unsubscribe
-//   yap.call(method, params)       node RPC: send, react, mark_read, set_sees,
+//   const conn = await connect()
+//   conn.kind                       'mcp-app' | 'local' | 'demo'
+//   conn.state                      normalised snapshot (see store.js)
+//   conn.subscribe((state, ev) => …) → unsubscribe
+//   conn.call(method, params)       node RPC: send, react, mark_read, set_sees,
 //                                  approve, dismiss, bridge, typing, …
-//   yap.host                       { agent, theme, displayMode, availableDisplayModes,
+//   conn.host                       { agent, theme, displayMode, availableDisplayModes,
 //                                    containerDimensions, styles, platform }
-//   yap.onHost(fn)                 host context changed
-//   yap.requestDisplayMode(mode)   → the mode the host actually set, or null
-//   yap.supports(feature)          'typing' | 'fullscreen' | 'tiers'
+//   conn.onHost(fn)                 host context changed
+//   conn.requestDisplayMode(mode)   → the mode the host actually set, or null
+//   conn.supports(feature)          'typing' | 'fullscreen' | 'tiers'
 //
-// Pick: inside an MCP host → mcp-app; window.__YAP__ → local; else demo.
+// Pick: inside an MCP host → mcp-app; window.__WAFFLES__ → local; else demo.
 //
 // connect({ onWaiting }) keeps retrying the first load while Waffles is
 // signed out or unreachable, calling onWaiting(err, { openLink }) each time,
@@ -136,11 +136,11 @@ export async function connectDemo({ onWaiting } = {}) {
   const extra = {}
   function dmWith(other) {
     const s = sim.snapshot(user)
-    let c = extra[other] || (fresh ? null : s.chats.find((x) => x.kind === 'dm' && x.transport === 'yap' && x.members.includes(other)))
+    let c = extra[other] || (fresh ? null : s.chats.find((x) => x.kind === 'dm' && x.transport === 'waffles' && x.members.includes(other)))
     if (!c) {
       const u = s.users[other]
       if (!u || u.bridge) unwrap({ error: { code: 'bad_request', message: 'No such person.' } })
-      c = extra[other] = { id: `new-dm-${other}`, kind: 'dm', title: u.name, transport: 'yap', members: [user, other], sees: { [user]: false }, unread: {} }
+      c = extra[other] = { id: `new-dm-${other}`, kind: 'dm', title: u.name, transport: 'waffles', members: [user, other], sees: { [user]: false }, unread: {} }
     }
     if (!shown.has(c.id)) {
       shown.add(c.id)
@@ -263,7 +263,7 @@ export async function connectLocal(cfg, { onWaiting } = {}) {
   const store = createStore()
   const root = cfg.base || ''
   // panel: the node's panel key (api.ts), for what only the person may do.
-  const headers = { 'content-type': 'application/json', 'x-yap-token': cfg.token || '', ...(cfg.panel ? { 'x-yap-panel': cfg.panel } : {}) }
+  const headers = { 'content-type': 'application/json', 'x-waffles-token': cfg.token || '', ...(cfg.panel ? { 'x-waffles-panel': cfg.panel } : {}) }
   async function call(method, p = {}) {
     let res
     try {
@@ -404,9 +404,9 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
 
 // ───────────────────────── pick ─────────────────────────
 export async function connect(opts = {}) {
-  const force = params.get('adapter') || window.__YAP_ADAPTER__
+  const force = params.get('adapter') || window.__WAFFLES_ADAPTER__
   if (force === 'demo') return connectDemo(opts)
-  if (force === 'local' || (!force && window.__YAP__)) return connectLocal(window.__YAP__ || {}, opts)
+  if (force === 'local' || (!force && window.__WAFFLES__)) return connectLocal(window.__WAFFLES__ || {}, opts)
   if (force === 'mcp-app' || (!force && window.parent !== window)) {
     try {
       return await connectMcp(opts)

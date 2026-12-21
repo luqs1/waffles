@@ -28,7 +28,8 @@ Three programs, one contract.
 ## Server HTTP API (JSON; `Authorization: Bearer <deviceToken>` for nodes, cookie for browsers)
 - `GET /api/me` → `{user, devices}`
 - `GET /api/contacts` → `[{user:{id,name,email,avatar}, relationship:{tier, relation, tags, notes}}]`
-- `PUT /api/relationships/:userId` `{tier?, relation?, tags?, notes?}`. This is the owner's private view of the relationship. `tier` is `close | team | group | acquaintance` (docs/launch/relationships-and-groups.md); setting it stops automatic changes.
+- `POST /api/relationships/suggest` (device) `{at, whatsapp?: {weeks, contacts, history}, people: [{whatsapp?, coMember?, email?}]}` → `{people: [{whatsapp?, email?}]}`, each `{tier, confidence, reasons}`. Tier suggestions: counts and times about the people asked about, in an order that means nothing to the server; never names, numbers, ids, addresses or message text (`node/src/relationships/wire.ts`). Nothing is kept.
+- `PUT /api/relationships/:userId` `{tier?, relation?, tags?, notes?}`. This is the owner's private view of the relationship. `tier` is `close | team | group | acquaintance` (see `docs/permissions.md`); setting it stops automatic changes.
 - `GET /api/users/:id/devices` → `[{deviceId, boxPub, signPub, name, lastSeen}]`. Only for contacts.
 - `POST /api/invites` → `{code, url}`. `POST /api/invites/:code/accept`.
 - `POST /api/groups` `{title}` → `{id, chat, title, url, owner, members}`. `GET /api/groups` → yours. `POST /api/groups/:code/join`. `POST /api/groups/:id/leave`. The link page is `/g/:code`.
@@ -53,7 +54,8 @@ A chat id is `dm:<sortedUserIds>` for DMs, `grp:<id>` for server groups (members
 - **UI resource:** `ui://waffles/panel-<first 12 hex of sha256(bundle)>`, `text/html;profile=mcp-app`, so a changed panel is a new URI and hosts fetch it fresh. `ui://waffles/panel` and any `ui://waffles/panel-<old>` still read and return the current panel. `_meta.ui.csp.connectDomains: ['https://waffles.to']`. Only `waffles_panel` declares it (hosts draw a card for every call of a tool that does), so lookups draw nothing and the model shows the panel once per request. ChatGPT also gets `openai/ui` entrypoints `[{type:'thread'},{type:'global'}]` on that tool. The UI live-updates by calling `waffles_sync` every 2s, which works on every host.
 
 ## Node RPC (the same methods everywhere)
-Locally the methods are `POST http://127.0.0.1:7790/rpc {method, params}` and `GET /events` (SSE), with header `x-yap-token` read from `~/.waffles/local-token`. Remotely they arrive through the gateway.
+Locally the methods are `POST http://127.0.0.1:7790/rpc {method, params}` and `GET /events` (SSE), with header `x-waffles-token` read from `~/.waffles/local-token`. Remotely they arrive through the gateway.
+
 
 | method | params → result |
 |---|---|

@@ -11,7 +11,7 @@ import type { BridgeBatch, BridgedMessage } from '../src/bridges'
 import { EmailBridge } from '../src/bridges/email'
 import { GMAIL_SCOPE, GmailReader } from '../src/bridges/mail/gmail'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeGmail, type FakeGmail } from './fake-gmail'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -75,7 +75,7 @@ describe('signing in', () => {
   let g: FakeGmail
   let home: string
   const logs: string[] = []
-  beforeAll(() => { g = fakeGmail(); seed(g); home = mkdtempSync(join(tmpdir(), 'yap-gmail-')) })
+  beforeAll(() => { g = fakeGmail(); seed(g); home = mkdtempSync(join(tmpdir(), 'waffles-gmail-')) })
   afterAll(() => { g.stop(); rmSync(home, { recursive: true, force: true }) })
 
   test('the consent page asks for read-only Gmail, offline, with PKCE, back to this machine only', async () => {
@@ -134,7 +134,7 @@ describe('the bridge with two Gmail accounts', () => {
 
   beforeAll(async () => {
     g = fakeGmail(); seed(g)
-    home = mkdtempSync(join(tmpdir(), 'yap-gmail-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-gmail-'))
     reader = new GmailReader({ home, client: g.client, endpoints: g.endpoints, syncMs: 50, log: (...a) => logs.push(a.join(' ')) })
     b = new EmailBridge({ home, pollMs: 20, readers: [reader], log: (...a) => logs.push(a.join(' ')) })
     got = collect(b)
@@ -245,13 +245,13 @@ describe('through the node', () => {
   let fake: FakeServer
   let g: FakeGmail
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
   beforeAll(async () => {
     fake = fakeServer()
     g = fakeGmail(); seed(g)
-    home = mkdtempSync(join(tmpdir(), 'yap-gmail-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-gmail-node-'))
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })
     fake.expectLogin({ id: 'u_alice', name: 'Alice' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })

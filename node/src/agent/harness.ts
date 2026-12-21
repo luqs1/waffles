@@ -54,7 +54,7 @@ export function agentMcpCommand(): string[] {
 }
 
 // The MCP tool name Claude Code gives our tools: mcp__<server>__<tool>.
-export const MCP_SERVER = 'yap'
+export const MCP_SERVER = 'waffles'
 export const claudeToolName = (t: string) => `mcp__${MCP_SERVER}__${t}`
 
 // The argv for one headless turn. Exported for the tests: this list is the harness's half of the safety argument.
@@ -122,7 +122,7 @@ export function claudeHarness(o: { bin?: string } = {}): Harness {
 // nothing else: no shell, no files, no pictures from disk, no web, no apps,
 // plugins, skills, memories or hooks. (Not `code_mode_host`: current Codex
 // routes MCP tool calls through it; with it off the Waffles tools can't be
-// called. Checked with a real turn: drivers/agentcfg/codex-smoke.ts.)
+// called. Checked with a real turn.)
 export const CODEX_DISABLE = [
   ...CODEX_MUST_DISABLE, 'unified_exec', 'shell_snapshot', 'apps', 'plugins', 'remote_plugin', 'plugin_sharing', 'hooks', 'memories',
   'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'image_generation', 'multi_agent', 'multi_agent_v2',

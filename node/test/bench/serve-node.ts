@@ -7,14 +7,14 @@
 // Prints one line `READY {...}` once the WhatsApp import has finished.
 
 import { claimApi } from '../../src/api'
-import { startNode, type YapNode } from '../../src/node'
+import { startNode, type WafflesNode } from '../../src/node'
 import { localToken } from '../../src/paths'
 
 const home = process.env.WAFFLES_HOME!
 const [waDir, jid] = process.argv.slice(2)
 if (!home || !waDir || !jid) { console.error('usage: WAFFLES_HOME=… serve-node.ts <waDir> <jid>'); process.exit(2) }
 
-let node: YapNode | null = null
+let node: WafflesNode | null = null
 const log = (...a: unknown[]) => { if (process.env.BENCH_VERBOSE) console.error('[node]', ...a) }
 const claim = await claimApi({ node: () => node, token: localToken(home), home, log })
 if ('running' in claim) { console.error('a node already runs for this home'); process.exit(1) }

@@ -1,6 +1,6 @@
 // The three tools that answer with lists (waffles_inbox, waffles_read, waffles_contacts):
 // what they say and take. `waffles mcp` (./mcp.ts) and the remote MCP
-// (server/src/mcp.ts) both build their tools from this, so the two say the
+// (the server's) both build their tools from this, so the two say the
 // same thing. Each passes its own zod. The defaults keep an answer to a few
 // thousand characters on an account with hundreds of chats and thousands of
 // WhatsApp people.
@@ -34,7 +34,7 @@ export function listShapes(z: any) {
   return { INBOX_SHAPE, READ_SHAPE, CONTACTS_SHAPE }
 }
 
-// waffles_invite: one person, or one link for a whole group chat (server/src/invite.ts).
+// waffles_invite: one person, or one link for a whole group chat.
 export const INVITE_DESCRIPTION = 'Make an invite link for the user to send: `for` "person" (one person, joins at `tier`, default team) or "group" (one link for a group chat; whoever opens it joins at the group tier). Returns the link: give it to the user, never send it anywhere yourself.'
 // groupChat (the remote MCP): for "group_chat" also makes a Waffles group chat that everyone who opens the link joins.
 export const INVITE_GROUP_CHAT = ' "group_chat" also makes a Waffles group chat (named by `name`) that everyone who opens the link joins.'

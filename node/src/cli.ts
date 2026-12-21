@@ -91,14 +91,6 @@ if (argv[0] === 'capabilities') {
   console.log('one-reader')
   process.exit(0)
 }
-// `waffles migrate-home`: move the home from its old name if it still has it
-// (rename-migrate.ts) and print the folder to use. Waffles.app runs this first.
-if (argv[0] === 'migrate-home') {
-  const { migrateHome } = await import('./rename-migrate')
-  const log = (l: string) => console.error(`[Waffles] ${l}`)
-  console.log(process.env.WAFFLES_HOME || migrateHome({ load: !argv.includes('--from-app'), log }).home)
-  process.exit(0)
-}
 const home = ensureHome(wafflesHome())
 const say = (s = '') => console.log(s)
 
@@ -111,7 +103,7 @@ async function daemon(args: string[] = []) {
     // An older login agent (a bare `waffles daemon`) still starting us: run, but
     // without WhatsApp, and say how to hand over (exiting would only make
     // launchd start us again every ten seconds).
-    if (app && (process.env.XPC_SERVICE_NAME || '').startsWith('dev.luqmaan.') /* this label, or the one before the rename */) {
+    if (app && (process.env.XPC_SERVICE_NAME || '').startsWith('dev.luqmaan.')) {
       console.log(`${basename(app.bundle)} is installed at ${app.bundle}: it should run the node. Run \`waffles service install\` once and login starts the app instead. Until then this node runs without WhatsApp.`)
     } else if (app) {
       console.error(`${basename(app.bundle)} runs the node on ${THIS}. Start it with:  open -a "${app.bundle}"\n(To run a node in this terminal anyway, without WhatsApp: waffles daemon --here)`)
@@ -623,7 +615,7 @@ function agentLine(a: any): string {
     a.runsOn ? `  runs on: ${a.runsOn}` : '',
     // Money only when the AI app bills per use (an API key): on a subscription there is no bill.
     `  today: ${t.turns} of ${t.turnsPerDay} turns, ${num(t.tokens)} tokens${t.usd !== undefined ? `, $${Number(t.usd).toFixed(2)} of the $${Number(t.apiUsdPerDay).toFixed(2)} API safety cap` : ''}${a.over ? ` (stopped for today: ${a.over})` : ''}`,
-    `  quiet hours: ${a.quiet.start === a.quiet.end ? 'none (works through the night)' : `${a.quiet.start}:00-${a.quiet.end}:00${a.quiet.now ? ' (now)' : ''}`}; learns from: ${Object.entries(a.sources).filter(([, v]) => v).map(([k]) => (k === 'yap' ? 'Waffles' : k)).join(', ') || 'nothing'}; calendar: ${a.calendar || 'none'}; documents: ${a.documents || 'none'}`,
+    `  quiet hours: ${a.quiet.start === a.quiet.end ? 'none (works through the night)' : `${a.quiet.start}:00-${a.quiet.end}:00${a.quiet.now ? ' (now)' : ''}`}; learns from: ${Object.entries(a.sources).filter(([, v]) => v).map(([k]) => (k === 'waffles' ? 'Waffles' : k)).join(', ') || 'nothing'}; calendar: ${a.calendar || 'none'}; documents: ${a.documents || 'none'}`,
     a.digest ? `  digest: ${a.digest} new (waffles digest)` : '',
     a.problem ? `  can't run: ${a.problem}` : '',
   ].filter(Boolean).join('\n')
@@ -657,7 +649,7 @@ async function agentCmd(sub = 'status', args: string[]) {
       if (q) p.quiet = q === 'off' ? 'off' : { start: Number(q.split('-')[0]), end: Number(q.split('-')[1]) }
       if (opt(args, 'calendar') !== undefined) p.calendar = opt(args, 'calendar') === 'none' ? '' : opt(args, 'calendar')
       if (opt(args, 'documents') !== undefined) p.documents = opt(args, 'documents') === 'none' ? '' : opt(args, 'documents')
-      if (opt(args, 'learn-from')) p.sources = Object.fromEntries(String(opt(args, 'learn-from')).split(',').map((x) => [x.trim().replace(/^waffles$/, 'yap'), true]))
+      if (opt(args, 'learn-from')) p.sources = Object.fromEntries(String(opt(args, 'learn-from')).split(',').map((x) => [x.trim(), true]))
       if (opt(args, 'stop-learning-from')) p.sources = Object.fromEntries(String(opt(args, 'stop-learning-from')).split(',').map((x) => [x.trim(), false]))
       if (opt(args, 'derived-share')) p.derivedShare = opt(args, 'derived-share')
       return say(agentLine(await nodeRpc('agent', { op: 'set', ...p })))

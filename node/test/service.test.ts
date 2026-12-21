@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LABEL, appExecutable, label, plist, plistPath } from '../src/service'
-import { APP_BUNDLE_ID, APP_EXECUTABLE } from '../src/rename-migrate'
+import { APP_BUNDLE_ID, APP_EXECUTABLE } from '../src/identity'
 
 // The plist is a Mac file with Mac paths in it; on Windows `join` writes them with backslashes.
 describe.skipIf(process.platform === 'win32')('launchd agent', () => {

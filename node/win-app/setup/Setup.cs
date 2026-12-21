@@ -1,7 +1,6 @@
 // Waffles-setup.exe: install Waffles for this Windows user, with a window.
 //
 //   1. Stop a running Waffles for this home: `waffles service stop`.
-//   1b. Move the home from its old name to %USERPROFILE%\.waffles, once (../Rename.cs).
 //   2. Put waffles.exe, WafflesApp.exe and WebView2's files in %USERPROFILE%\.waffles\bin
 //      (files in use are renamed *.old first, as install.ps1 does).
 //   3. Put that folder on the user's PATH (so `waffles` works in a new terminal).
@@ -30,8 +29,8 @@ using Microsoft.Win32;
 namespace WafflesSetup {
   static class P {
     static readonly string Given = Environment.GetEnvironmentVariable("WAFFLES_HOME") is string h && h.Length > 0 ? h.TrimEnd('\\', '/') : null;
-    // WAFFLES_HOME, or the default (moved from its old name by Install: ../Rename.cs).
-    public static string Home = Given ?? WafflesRename.Resolve();
+    // WAFFLES_HOME, or the default: %USERPROFILE%\.waffles.
+    public static string Home = Given ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".waffles");
     public static bool IsDefault => Given == null;
     public static string Bin => Path.Combine(Home, "bin");
     public static string Exe => Path.Combine(Bin, "waffles.exe");
@@ -57,7 +56,6 @@ namespace WafflesSetup {
     }
 
     public static void Install(Action<string> status) {
-      if (P.IsDefault) P.Home = WafflesRename.Migrate(P.Say);
       bool was = File.Exists(P.Exe);
       status(was ? "Stopping the running copy…" : "Getting ready…");
       Directory.CreateDirectory(P.Bin);
@@ -79,7 +77,6 @@ namespace WafflesSetup {
           e.ExtractToFile(dst);
         }
       }
-      foreach (var n in WafflesRename.OldPrograms) try { var p = Path.Combine(P.Bin, n); if (File.Exists(p)) File.Delete(p); } catch { }
       // Self, for uninstalling from Settings › Apps.
       try { File.Copy(Application.ExecutablePath, Path.Combine(P.Bin, "Waffles-setup.exe"), true); } catch { }
       // What is installed, for the app's updater: the SHA-256 of this setup, which the server's
@@ -93,7 +90,7 @@ namespace WafflesSetup {
 
       status("Adding Waffles to your PATH…");
       var path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
-      var parts = path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase) && !WafflesRename.IsOldBin(x)).ToList();
+      var parts = path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase)).ToList();
       parts.Add(P.Bin);
       var next = string.Join(";", parts);
       if (next != path) Environment.SetEnvironmentVariable("Path", next, EnvironmentVariableTarget.User);
@@ -125,15 +122,12 @@ namespace WafflesSetup {
       var claude = Where("claude.exe") ?? Where("claude.cmd");
       if (claude != null) {
         var have = Run(claude, "mcp get waffles", 20000, out var entry) == 0;
-        // An entry from before the rename names yap.exe, which is gone.
-        if (have && WafflesRename.NamesOld(entry)) { Run(claude, "mcp remove -s user waffles", 20000); have = false; }
         if (!have) Run(claude, $"mcp add -s user waffles \"{P.Exe}\" mcp", 30000);
       }
     }
 
     public static void Uninstall() {
       if (File.Exists(P.Exe)) Run(P.Exe, "service uninstall");
-      foreach (var n in WafflesRename.OldPrograms) try { var o = Path.Combine(P.Bin, n); if (File.Exists(o)) File.Delete(o); } catch { }
       foreach (var n in new[] { "waffles.exe", "wafflesd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
         var p = Path.Combine(P.Bin, n);
         try { if (File.Exists(p)) File.Delete(p); } catch { }

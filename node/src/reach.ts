@@ -12,7 +12,7 @@
 //   Teams       Claude: Microsoft 365 connector (work accounts).    ChatGPT: Teams app (work accounts).
 //   Discord     none in either.
 //
-// The identity shape is the server's (server/src/identities.ts); only the
+// The identity shape is the server's; only the
 // fields an agent needs are kept: channel, the address, and how sure.
 
 export type IdentityLike = { channel: string; handle?: string; display?: string; assurance?: string; how?: string; verifiedByName?: string; detail?: Record<string, any> }

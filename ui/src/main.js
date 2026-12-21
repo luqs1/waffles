@@ -5,7 +5,7 @@ const params = new URLSearchParams(location.search)
 // Headless screenshots can't advance entrance animations; show end states.
 if (/HeadlessChrome/.test(navigator.userAgent)) document.documentElement.classList.add('shot')
 
-const root = document.getElementById('yap')
+const root = document.getElementById('waffles')
 root.innerHTML = SKELETON
 
 // Waffles is light only, whatever the host or the system says.
@@ -34,17 +34,17 @@ root.addEventListener('click', (e) => {
   }
 })
 
-let yap
+let conn
 try {
-  yap = await connect({ onWaiting })
+  conn = await connect({ onWaiting })
 } catch (e) {
   root.dataset.layout = 'gate'
   root.innerHTML = gateHTML(e, { fatal: true })
   throw e
 }
 if (root.dataset.layout === 'gate') { root.dataset.layout = 'panel'; root.innerHTML = SKELETON }
-const view = mount(root, yap)
-window.__yap = { yap, view }
+const view = mount(root, conn)
+window.__waffles = { conn, view }
 
 // ?demo= drivers, as in the mockups: [chat, message to send]
 const DEMOS = {
@@ -53,9 +53,9 @@ const DEMOS = {
   theo: ['br-theo', null],
   mum: ['br-mum', null],
 }
-const demo = yap.kind === 'demo' && DEMOS[params.get('demo')]
+const demo = conn.kind === 'demo' && DEMOS[params.get('demo')]
 if (demo) {
   const [chatId, text] = demo
   if (!params.get('chat') && params.get('layout') !== 'inline') view.open(chatId, { expand: false })
-  if (text) setTimeout(() => yap.call('send', { chat: chatId, text }), Number(params.get('at')) || 600)
+  if (text) setTimeout(() => conn.call('send', { chat: chatId, text }), Number(params.get('at')) || 600)
 }

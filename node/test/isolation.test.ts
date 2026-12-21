@@ -20,7 +20,7 @@ import { wafflesHome } from '../src/paths'
 import { DEFAULT_SETTINGS } from '../src/agent/rules'
 
 const homes: string[] = []
-const tmpHome = () => { const h = mkdtempSync(join(tmpdir(), 'yap-iso-')); homes.push(h); return h }
+const tmpHome = () => { const h = mkdtempSync(join(tmpdir(), 'waffles-iso-')); homes.push(h); return h }
 afterAll(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }) })
 
 const closed = (u: string) => new URL(u).host === '127.0.0.1:9'
@@ -68,7 +68,7 @@ describe('nothing switches itself on but WhatsApp', () => {
 
   test('the always-on agent is off, and learns from no network but Waffles, until the owner says so', () => {
     expect(DEFAULT_SETTINGS.on).toBe(false)
-    expect(DEFAULT_SETTINGS.sources).toEqual({ yap: true, whatsapp: false, slack: false, teams: false, email: false })
+    expect(DEFAULT_SETTINGS.sources).toEqual({ waffles: true, whatsapp: false, slack: false, teams: false, email: false })
   })
 
   test('email is only there when asked for (WAFFLES_EMAIL=1; releases, the Mac app included, leave it off)', () => {

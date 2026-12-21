@@ -111,13 +111,13 @@ export const DEFAULT_SETTINGS: Settings = {
   apiUsdPerTurn: 0.15,
   apiUsdPerDay: 1.5,
   quiet: { start: 0, end: 0 },
-  sources: { yap: true, whatsapp: false, slack: false, teams: false, email: false },
+  sources: { waffles: true, whatsapp: false, slack: false, teams: false, email: false },
   derivedShare: 'close',
   workHours: { start: 9, end: 18 },
   contextSharing: 'off',
 }
 export const HARNESS_CHOICES = ['auto', 'claude', 'codex'] as const
-export const NETWORK_SOURCES = ['yap', 'whatsapp', 'slack', 'teams', 'email', 'discord'] as const
+export const NETWORK_SOURCES = ['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord'] as const
 
 // How long to wait for a conversation to settle before taking a turn on it.
 export const DEBOUNCE_MS: Record<TurnKind, number> = { reply: 4000, enrich: 20000, settle: 6000, judge: 30000, refresh: 0 }

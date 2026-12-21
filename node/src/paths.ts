@@ -4,7 +4,7 @@
 //
 //   keys.json    device keypairs (mode 600)
 //   config.json  server URL, device token, who we are (mode 600)
-//   local-token  the secret local clients send as x-yap-token (mode 600)
+//   local-token  the secret local clients send as x-waffles-token (mode 600)
 //   node.db      messages, chats, assists… (SQLite)
 //   bridges/     bridge sidecars' state (next phase)
 
@@ -12,13 +12,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { moveOffOldServer } from './migrate'
-import { defaultHome } from './rename-migrate'
+import { defaultHome } from './identity'
 
 export const DEFAULT_SERVER = 'https://waffles.to'
 export const DEFAULT_PORT = 7790
 
-// ~/.waffles, moved there from its old name the first time (rename-migrate.ts).
+// ~/.waffles, or WAFFLES_HOME.
 export function wafflesHome(env = process.env): string {
   return env.WAFFLES_HOME || defaultHome()
 }
@@ -58,7 +57,7 @@ export function loadConfig(home: string, env = process.env): Config {
   }
   // The environment wins, so tests and staging can point anywhere.
   if (env.WAFFLES_SERVER) cfg.server = env.WAFFLES_SERVER
-  cfg.server = moveOffOldServer(home, cfg.server.replace(/\/+$/, ''), DEFAULT_SERVER, writePrivate)
+  cfg.server = cfg.server.replace(/\/+$/, '')
   return cfg
 }
 

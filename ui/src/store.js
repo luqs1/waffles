@@ -8,8 +8,9 @@ export const forPeople = (m) => !!m && m.author !== 'agent'
 
 const toMap = (v, key = 'id') => (Array.isArray(v) ? Object.fromEntries(v.map((x) => [x[key], x])) : { ...(v || {}) })
 
+
 function normChat(c, me) {
-  const chat = { members: [], transport: 'yap', kind: 'dm', ...c }
+  const chat = { members: [], transport: 'waffles', kind: 'dm', ...c }
   if (typeof chat.unread === 'number') chat.unread = { [me]: chat.unread }
   chat.unread ||= {}
   if (typeof chat.sees === 'boolean') chat.sees = { [me]: chat.sees }
@@ -48,7 +49,7 @@ export function normalize(snap) {
     // account with hundreds of chats): loaded when opened (loadChat).
     partial: { ...(s.partial || {}) },
     older: {},
-    // The remote MCP says when this person has no desktop app: { download, account } (server/src/mcp.ts).
+    // The remote MCP says when this person has no desktop app: { download, account }.
     desktop: normDesktop(s.desktop),
   }
 }

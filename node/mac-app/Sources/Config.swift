@@ -6,7 +6,7 @@ import AppKit
 import CryptoKit
 
 enum AppConfig {
-  // From Info.plist: it changes with the signing identity (Rename.swift).
+  // From Info.plist (the signing identity).
   static let bundleId = Bundle.main.bundleIdentifier ?? "dev.luqmaan.waffles"
   static let defaultServer = "https://waffles.to"
   static let appName = "Waffles"
@@ -15,11 +15,12 @@ enum AppConfig {
   static let env = ProcessInfo.processInfo.environment
   static let args = CommandLine.arguments
 
-  // ~/.waffles (moved from its old name first: Rename.swift), or WAFFLES_HOME.
+  // ~/.waffles, or WAFFLES_HOME.
   // Kept exactly as given (not resolved): the node names its home by a hash
   // of this same string.
-  static let home: String = env["WAFFLES_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? Rename.defaultHome(node: nodeBinary)
-  static let isDefaultHome = Rename.isDefault(home)
+  static let home: String = env["WAFFLES_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? defaultHome
+  static let defaultHome = NSHomeDirectory() + "/.waffles"
+  static let isDefaultHome = (home as NSString).standardizingPath == (defaultHome as NSString).standardizingPath
 
   static let homeId: String = {
     // Node's path.resolve() drops a trailing slash; do the same.

@@ -68,7 +68,7 @@ describe('wafflesd.exe', () => {
   })
 
   test('replacing a file moves it into place (and on Windows, moves a running copy aside first)', () => {
-    const dir = tmp('yap-replace-')
+    const dir = tmp('waffles-replace-')
     try {
       writeFileSync(join(dir, 'a.tmp'), 'new')
       writeFileSync(join(dir, 'a'), 'old')
@@ -81,7 +81,7 @@ describe('wafflesd.exe', () => {
 
 describe('the supervisor', () => {
   test('runs the node, writes what it prints to daemon.log, starts it again when it stops, with the saved settings', async () => {
-    const home = tmp('yap-sup-')
+    const home = tmp('waffles-sup-')
     try {
       writeFileSync(join(home, 'service.json'), JSON.stringify({ env: { WAFFLES_SERVER: 'https://example.test' } }))
       expect(serviceEnv(home)).toEqual({ WAFFLES_SERVER: 'https://example.test' })
@@ -99,7 +99,7 @@ describe('the supervisor', () => {
   })
 
   test('a second supervisor for the same home leaves the first alone', async () => {
-    const home = tmp('yap-sup2-')
+    const home = tmp('waffles-sup2-')
     const other = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 20000)'], { stdout: 'ignore', stderr: 'ignore' })
     try {
       writeFileSync(join(home, 'supervisor.json'), JSON.stringify({ pid: other.pid }))
@@ -114,7 +114,7 @@ describe('the supervisor', () => {
   })
 
   test('daemon.log is kept to a size: the older part moves to daemon.log.1', () => {
-    const dir = tmp('yap-rot-')
+    const dir = tmp('waffles-rot-')
     try {
       const p = join(dir, 'daemon.log')
       writeFileSync(p, 'x'.repeat(2000))
@@ -132,12 +132,12 @@ describe('the supervisor', () => {
 // through the registry and a real node, in a home of its own.
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
 const onWindows = process.platform === 'win32' && process.env.WAFFLES_TEST_WINDOWS_SERVICE === '1'
-describe.skipIf(!onWindows)('yap service on Windows', () => {
+describe.skipIf(!onWindows)('waffles service on Windows', () => {
   test('install starts it now and at login; restart gives a new node; uninstall stops it and removes the entry', async () => {
-    const home = tmp('yap-winsvc-')
+    const home = tmp('waffles-winsvc-')
     const port = (() => { const s = Bun.serve({ port: 0, fetch: () => new Response('') }); const p = s.port!; s.stop(true); return p })()
     const env = { ...process.env, WAFFLES_HOME: home, WAFFLES_SERVER: 'http://127.0.0.1:9', WAFFLES_PORT: String(port), WAFFLES_NO_BROWSER: '1' }
-    const yap = (...a: string[]) => {
+    const waffles = (...a: string[]) => {
       const r = Bun.spawnSync([process.execPath, CLI, ...a], { env, stdout: 'pipe', stderr: 'pipe' })
       return (r.stdout?.toString() || '') + (r.stderr?.toString() || '')
     }
@@ -146,19 +146,19 @@ describe.skipIf(!onWindows)('yap service on Windows', () => {
     const name = runValueName(home)
     const inRegistry = () => Bun.spawnSync(['reg', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', name], { stdout: 'pipe', stderr: 'pipe' }).exitCode === 0
     try {
-      expect(yap('service', 'install')).toContain('Installed')
+      expect(waffles('service', 'install')).toContain('Installed')
       expect(inRegistry()).toBe(true)
-      expect(await waitFor(() => /Node: running/.test(yap('status')))).toBe(true)
+      expect(await waitFor(() => /Node: running/.test(waffles('status')))).toBe(true)
       expect(JSON.parse(readFileSync(join(home, 'service.json'), 'utf8')).env.WAFFLES_SERVER).toBe('http://127.0.0.1:9')
       const first = nodePid()
       expect(first).toBeGreaterThan(0)
-      expect(yap('service', 'restart')).toContain('Restarted')
+      expect(waffles('service', 'restart')).toContain('Restarted')
       expect(await waitFor(() => nodePid() > 0 && nodePid() !== first)).toBe(true)
-      expect(yap('service', 'uninstall')).toContain('Removed')
+      expect(waffles('service', 'uninstall')).toContain('Removed')
       expect(inRegistry()).toBe(false)
-      expect(await waitFor(() => /Node: not running/.test(yap('status')))).toBe(true)
+      expect(await waitFor(() => /Node: not running/.test(waffles('status')))).toBe(true)
     } finally {
-      yap('service', 'uninstall')
+      waffles('service', 'uninstall')
       rmSync(home, { recursive: true, force: true })
     }
   }, 120_000)

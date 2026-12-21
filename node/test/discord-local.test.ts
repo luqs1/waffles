@@ -13,7 +13,7 @@ import { discordDirs, findDiscordCaches, kindOf, readKey, urlOfKey, DiscordCache
 import { buildModel, discordText, DiscordLocalBridge, inspectDiscordCache } from '../src/bridges/discord-local'
 import { matchChat } from '../src/overlay'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { blockfileCache, cacheFile, sid, type CacheSpec } from './fixtures/discord-cache-writer'
@@ -79,7 +79,7 @@ function seed(dir: string) {
 
 describe('the cache files', () => {
   test('keys, kinds, and which responses are ever decoded', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     seed(dir)
     const f = join(dir, 'Cache', 'Cache_Data', 'a000000000000001_0')
     expect(urlOfKey(readKey(f)!)).toBe(`${API}/channels/${DM}/messages?limit=50`)
@@ -103,7 +103,7 @@ describe('the cache files', () => {
     expect(discordDirs({ APPDATA: 'C:\\Users\\p\\AppData\\Roaming' }, 'win32')[0]).toContain('discord')
     expect(discordDirs({}, 'linux').some((d) => d.includes('com.discordapp.Discord'))).toBe(true)
     expect(discordDirs({}, 'linux').some((d) => d.includes('/snap/discord/'))).toBe(true)
-    const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     seed(dir)
     expect(findDiscordCaches({ WAFFLES_DISCORD_DIR: `${dir},/nowhere` })).toEqual([dir])
   })
@@ -118,9 +118,9 @@ describe('Windows: the blockfile cache', () => {
   const summary = (m: ReturnType<typeof buildModel>) => ({ me: m.me, chats: m.chats.map((c) => [c.id, c.kind, c.title, c.messages.length]).sort() })
 
   test('reads the same chats as the simple cache, through every kind of address', () => {
-    const simple = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const simple = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     seed(simple)
-    const block = mkdtempSync(join(tmpdir(), 'yap-dcb-'))
+    const block = mkdtempSync(join(tmpdir(), 'waffles-dcb-'))
     // A long key (kept outside the entry) and a big body (in its own f_ file) too.
     const many = Array.from({ length: 300 }, (_, i) => msg(DM, U.sam, `older ${i} ${'x'.repeat(60)}`, iso(30, i)))
     const extra: CacheSpec[] = [{ url: `${API}/channels/${DM}/messages?limit=50&before=${sid(5)}&${'pad=1&'.repeat(30)}x=1`, body: many, gzip: false }]
@@ -138,7 +138,7 @@ describe('Windows: the blockfile cache', () => {
   })
 
   test('chained buckets, evicted entries, a second look sees no change, and tokens stay unread', () => {
-    const block = mkdtempSync(join(tmpdir(), 'yap-dcb-'))
+    const block = mkdtempSync(join(tmpdir(), 'waffles-dcb-'))
     const specs = seedSpecs()
     blockfileCache(block, specs, { collide: true, evicted: [1] })
     const c = new DiscordCache(block)
@@ -153,7 +153,7 @@ describe('Windows: the blockfile cache', () => {
   })
 
   test('a damaged folder reads as empty, never throws', () => {
-    const block = mkdtempSync(join(tmpdir(), 'yap-dcb-'))
+    const block = mkdtempSync(join(tmpdir(), 'waffles-dcb-'))
     const dir = blockfileCache(block, seedSpecs())
     writeFileSync(join(dir, 'data_1'), Buffer.alloc(100))
     expect(new DiscordCache(block).scan().entries).toHaveLength(0)
@@ -163,7 +163,7 @@ describe('Windows: the blockfile cache', () => {
 })
 
 describe('the model', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+  const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
   seed(dir)
   const c = new DiscordCache(dir)
   const items = c.scan().entries.map((e) => ({ e, j: c.json(e) })).filter((x) => x.j).map((x) => ({ kind: x.e.kind!, value: x.j!.value, date: x.j!.date, url: x.e.url }))
@@ -275,9 +275,9 @@ describe('server channels: names from what else the cache holds', () => {
 
 describe('the local bridge', () => {
   test('reads nothing until linked; then the history, then what the app fetches next; never sends', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     seed(dir)
-    const home = mkdtempSync(join(tmpdir(), 'yap-dc-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-dc-home-'))
     const b = new DiscordLocalBridge({ home, dirs: [dir], pollMs: 20, appRunning: () => true })
     const got: BridgeBatch[] = []
     b.onBatch((x) => { got.push(x); return true })
@@ -317,18 +317,18 @@ describe('the local bridge', () => {
   })
 
   test('says what is wrong: no Discord, Discord closed, the Mac rule', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-dc-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-dc-home-'))
     await expect(new DiscordLocalBridge({ home, dirs: [] }).link()).rejects.toMatchObject({ code: 'discord_not_found' })
-    const empty = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const empty = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     cacheFile(empty, 'b000000000000001', { url: `${API}/users/@me`, body: U.me })
     await expect(new DiscordLocalBridge({ home, dirs: [empty] }).link()).rejects.toMatchObject({ code: 'discord_no_messages' })
     const blocked = new DiscordLocalBridge({ home, dirs: [empty], blocked: { code: 'discord_needs_app', message: 'Open Waffles for Mac' } })
     await expect(blocked.link()).rejects.toMatchObject({ code: 'discord_needs_app' })
     expect(blocked.current()).toMatchObject({ available: false, problem: 'discord_needs_app' })
 
-    const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
+    const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
     seed(dir)
-    const closed = new DiscordLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-dc-home-')), dirs: [dir], pollMs: 20, appRunning: () => false })
+    const closed = new DiscordLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-dc-home-')), dirs: [dir], pollMs: 20, appRunning: () => false })
     closed.onBatch(() => true)
     await closed.link()
     await until(() => closed.current().stalled?.code === 'discord_app_closed', 'stalled')
@@ -337,7 +337,7 @@ describe('the local bridge', () => {
   })
 
   test('there on every node, off until linked; on a Mac only the app reads it', () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-dc-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-dc-home-'))
     expect(createBridges({ home, whatsapp: false, slack: false, teams: false }).get('discord')).toBeInstanceOf(DiscordLocalBridge)
     expect(createBridges({ home, whatsapp: false, discord: false }).get('discord')).toBeUndefined()
     expect(notSetUp('discord').message).toBe("Discord bridging isn't set up yet.")
@@ -346,9 +346,9 @@ describe('the local bridge', () => {
 
 describe('in a node', () => {
   let fake: FakeServer
-  let node: YapNode
-  const dir = mkdtempSync(join(tmpdir(), 'yap-dc-'))
-  const home = mkdtempSync(join(tmpdir(), 'yap-dc-home-'))
+  let node: WafflesNode
+  const dir = mkdtempSync(join(tmpdir(), 'waffles-dc-'))
+  const home = mkdtempSync(join(tmpdir(), 'waffles-dc-home-'))
   beforeAll(async () => {
     seed(dir)
     fake = fakeServer()

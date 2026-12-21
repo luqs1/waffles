@@ -20,8 +20,10 @@ export function fakeServer() {
   const logins: { user: User; manual: boolean }[] = [] // who the next `waffles login`s sign in as
   const tiers = new Map<string, string>() // `${owner}>${contact}` → tier (policy.ts); unset: the server's default
   const groups: { chat: string; title: string; members: string[] }[] = []
-  const identities = new Map<string, unknown[]>() // userId → verified identities (server/src/identities.ts shape)
+  const identities = new Map<string, unknown[]>() // userId → verified identities (the server's shape)
   const feedback: { userId: string; body: any }[] = []
+  // Tier suggestion requests, as sent. The real scoring is the server's; this answers with a fixed shape.
+  const suggests: any[] = []
   let n = 0
 
   const byToken = (req: Request) => {
@@ -75,6 +77,11 @@ export function fakeServer() {
       if (p === '/api/me') return json({ user: users.get(d.userId), devices: [...devices.values()].filter((x) => x.userId === d.userId).map(pub) })
       if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: { tier: tiers.get(`${d.userId}>${user.id}`) ?? "team" } /* the real server always sends one (users.ts tierOf) */, ...(identities.has(user.id) ? { identities: identities.get(user.id) } : {}) })))
       if (req.method === 'POST' && p === '/api/feedback') { const body = await req.json(); feedback.push({ userId: d.userId, body }); return json({ ok: true, id: `fb${feedback.length}`, to: 'Luqmaan (who makes Waffles)', note: 'Sent.' }) }
+      if (req.method === 'POST' && p === '/api/relationships/suggest') {
+        const b = await req.json(); suggests.push(b)
+        const scored = (tier: string) => ({ tier, confidence: 0.9, reasons: ['Fake reason one', 'Fake reason two'] })
+        return json({ people: b.people.map((x: any) => ({ ...(x.whatsapp || x.coMember ? { whatsapp: scored(x.coMember ? 'group' : 'close') } : {}), ...(x.email ? { email: scored('team') } : {}) })) })
+      }
       const rel = p.match(/^\/api\/relationships\/([^/]+)$/)
       if (req.method === 'PUT' && rel) {
         const { tier } = await req.json()
@@ -134,6 +141,7 @@ export function fakeServer() {
     frames,
     identities,
     feedback,
+    suggests,
     mailbox,
     devices,
     // The next `waffles login` signs in as this person.
@@ -178,7 +186,7 @@ export function fakeServer() {
       tiers.set(`${owner}>${u.id}`, tier)
       this.push(owner, { t: 'contact_added', user, ...(opts.frameTier === false ? {} : { tier }) })
     },
-    // A server group (server/src/groups.ts): create or update, and tell every member.
+    // A server group: create or update, and tell every member.
     setGroup(g: { chat: string; title: string; members: string[] }, also: string[] = []) {
       const i = groups.findIndex((x) => x.chat === g.chat)
       if (i >= 0) groups[i] = g; else groups.push(g)

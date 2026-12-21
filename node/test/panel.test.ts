@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { canonical, drawsNoPanel, inviteTierTooHigh, localPanelSecret, needsPerson, panelKeys, personOnly, sameProposal } from '../src/panel'
 import { localToken, saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -22,8 +22,8 @@ const ALICE = { id: 'u_alice', name: 'Alice' }
 const BOB = { id: 'u_bob', name: 'Bob' }
 
 let fake: FakeServer
-let node: YapNode
-let bob: YapNode
+let node: WafflesNode
+let bob: WafflesNode
 let api: ReturnType<typeof startApi>
 let base = ''
 let token = ''
@@ -41,7 +41,7 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 4000)
 }
 
 async function linked(user: typeof ALICE, label: string) {
-  const home = mkdtempSync(join(tmpdir(), `yap-panel-${label}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-panel-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
   fake.expectLogin(user)
   await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -50,10 +50,10 @@ async function linked(user: typeof ALICE, label: string) {
 
 // POST /rpc as a local program: the token always, the panel key only if given.
 async function local(method: string, params: Record<string, unknown> = {}, panel?: string) {
-  const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-token': token, ...(panel ? { 'x-yap-panel': panel } : {}) }, body: JSON.stringify({ method, params }) })
+  const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-waffles-token': token, ...(panel ? { 'x-waffles-panel': panel } : {}) }, body: JSON.stringify({ method, params }) })
   return (await res.json()) as { result?: any; error?: { code: string; message: string } }
 }
-const panelKey = async () => ((await (await fetch(`${base}/panel`, { headers: { 'x-yap-token': token } })).json()) as any).panel as string
+const panelKey = async () => ((await (await fetch(`${base}/panel`, { headers: { 'x-waffles-token': token } })).json()) as any).panel as string
 
 const PROPOSAL = { label: 'Send Bob the plan?', action: 'Send', payload: { kind: 'text', text: 'the plan, as shown' } }
 const propose = async () => (await node.call('propose', { chat, ...PROPOSAL, harness: 'claude' }, { person: false })) as { id: string }
@@ -193,15 +193,15 @@ describe('the local API (any program on this computer has the token)', () => {
 
   test('the sidebar page and its keys go only to the app window (token) or a one-time code', async () => {
     const plain = await (await fetch(`${base}/`)).text()
-    expect(plain).not.toContain('__YAP__')
+    expect(plain).not.toContain('__WAFFLES__')
     expect(plain).not.toContain(token)
     expect((await fetch(`${base}/panel`)).status).toBe(401)
-    const { url } = (await (await fetch(`${base}/open`, { method: 'POST', headers: { 'x-yap-token': token } })).json()) as any
+    const { url } = (await (await fetch(`${base}/open`, { method: 'POST', headers: { 'x-waffles-token': token } })).json()) as any
     expect(url).toContain('/?code=')
     const once = await (await fetch(url)).text()
     expect(once).toContain(`"panel":"${await panelKey()}"`)
-    expect(await (await fetch(url)).text()).not.toContain('__YAP__') // used up
-    expect(await (await fetch(`${base}/?code=guess`)).text()).not.toContain('__YAP__')
+    expect(await (await fetch(url)).text()).not.toContain('__WAFFLES__') // used up
+    expect(await (await fetch(`${base}/?code=guess`)).text()).not.toContain('__WAFFLES__')
   })
 })
 

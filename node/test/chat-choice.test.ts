@@ -14,7 +14,7 @@ import { startApi } from '../src/api'
 import { chatChoice, quickPick, resolveChats } from '../src/bridges/choice'
 import type { BridgeBatch, BridgedMessage } from '../src/bridges'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
@@ -110,7 +110,7 @@ describe('connecting WhatsApp, through the node', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
   const chat = async (jid: string) => (await rpc('state')).chats.find((c: any) => c.id === wa_(jid))
   const chats = (p: Record<string, unknown> = {}) => rpc('settings', { action: 'chats', network: 'whatsapp', ...p })
@@ -119,7 +119,7 @@ describe('connecting WhatsApp, through the node', () => {
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-chats-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-chats-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'sam-mac' })
@@ -222,7 +222,7 @@ describe('connecting WhatsApp, through the node', () => {
 describe('an install from before the rule', () => {
   test('keeps every chat it had', async () => {
     const fake = fakeServer()
-    const home = mkdtempSync(join(tmpdir(), 'yap-chats-old-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-chats-old-'))
     const wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'ali-mac' })
@@ -255,7 +255,7 @@ describe('the command line and the AI tool', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   let api: ReturnType<typeof startApi>
   const env = () => ({ ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(api.port), WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude', NO_COLOR: '1' })
   const waffles = async (...args: string[]) => {
@@ -266,7 +266,7 @@ describe('the command line and the AI tool', () => {
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-chats-cli-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-chats-cli-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     seed(wa)
     saveConfig(home, { server: fake.url, deviceName: 'jane-mac' })

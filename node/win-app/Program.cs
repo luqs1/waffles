@@ -33,9 +33,10 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Waffles {
   static class Config {
-    // WAFFLES_HOME, or the default: %USERPROFILE%\.waffles (the installer moves it from its old name: Rename.cs).
-    public static readonly string Home = Path.GetFullPath(Environment.GetEnvironmentVariable("WAFFLES_HOME") is string h && h.Length > 0 ? h : WafflesRename.Resolve()).TrimEnd('\\');
-    public static readonly bool IsDefaultHome = Environment.GetEnvironmentVariable("WAFFLES_HOME") is string g && g.Length > 0 ? string.Equals(Path.GetFullPath(g).TrimEnd('\\'), WafflesRename.NewHome, StringComparison.OrdinalIgnoreCase) : true;
+    // WAFFLES_HOME, or the default: %USERPROFILE%\.waffles.
+    public static readonly string DefaultHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".waffles");
+    public static readonly string Home = Path.GetFullPath(Environment.GetEnvironmentVariable("WAFFLES_HOME") is string h && h.Length > 0 ? h : DefaultHome).TrimEnd('\\');
+    public static readonly bool IsDefaultHome = Environment.GetEnvironmentVariable("WAFFLES_HOME") is string g && g.Length > 0 ? string.Equals(Path.GetFullPath(g).TrimEnd('\\'), DefaultHome, StringComparison.OrdinalIgnoreCase) : true;
     // The same id the node puts in /health (paths.ts homeId: sha256 of the path, 12 hex).
     public static readonly string HomeId = Hex(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Home))).Substring(0, 12);
     public static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
@@ -70,7 +71,7 @@ namespace Waffles {
       string token = "";
       try { token = File.ReadAllText(Path.Combine(Config.Home, "local-token")).Trim(); } catch { }
       var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/rpc") { Content = new StringContent(json.Serialize(new { method, @params = prms ?? new { } }), Encoding.UTF8, "application/json") };
-      req.Headers.Add("x-yap-token", token);
+      req.Headers.Add("x-waffles-token", token);
       var res = await http.SendAsync(req).ConfigureAwait(false);
       var j = json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
       return j != null && j.TryGetValue("result", out var r) ? r : null;
@@ -82,7 +83,7 @@ namespace Waffles {
       try {
         string token = File.ReadAllText(Path.Combine(Config.Home, "local-token")).Trim();
         var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/open");
-        req.Headers.Add("x-yap-token", token);
+        req.Headers.Add("x-waffles-token", token);
         var res = await openHttp.SendAsync(req).ConfigureAwait(false);
         var j = new JavaScriptSerializer().DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
         return j != null && j.TryGetValue("url", out var u) ? u as string : null;
@@ -534,7 +535,6 @@ namespace Waffles {
       bool background = Array.IndexOf(args, "--background") >= 0;
       using (var mutex = new Mutex(true, "Local\\waffles-" + Config.HomeId, out bool first))
       using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\waffles-show-" + Config.HomeId)) {
-        WafflesRename.MoveLocalData(null);
         if (!first) { show.Set(); return; }
         // `waffles service uninstall` and the installer find us here (node/src/service.ts appFile).
         try { Directory.CreateDirectory(Config.Home); File.WriteAllText(Path.Combine(Config.Home, "app.json"), $"{{\"pid\":{Process.GetCurrentProcess().Id}}}"); } catch { }

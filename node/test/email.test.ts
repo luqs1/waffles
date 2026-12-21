@@ -12,7 +12,7 @@ import { EmailBridge } from '../src/bridges/email'
 import { AppleMailReader, mailboxRole, parseMailboxUrl, shard } from '../src/bridges/mail/apple-mail'
 import type { MailReader, MailRow, MailSession } from '../src/bridges/mail/reader'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeMail, type FakeMail } from './fake-mail'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -114,7 +114,7 @@ describe('the bridge', () => {
   let got: Got
 
   beforeAll(async () => {
-    home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     mail = fakeMail(join(home, 'V10'))
     ids = seed(mail)
     b = new EmailBridge({ home, dataDir: mail.dir, pollMs: 20, batch: 3, appRunning: () => true })
@@ -223,7 +223,7 @@ describe('the bridge', () => {
 
 describe('accounts, restarts and ids', () => {
   test('only the work account when asked', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'))
     seed(mail)
     const b = new EmailBridge({ home, dataDir: mail.dir, pollMs: 20, appRunning: () => true })
@@ -238,7 +238,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('an import stopped part-way carries on after a restart, with nothing twice; ids are the same in any home', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'))
     seed(mail)
     const seen: string[] = []
@@ -257,7 +257,7 @@ describe('accounts, restarts and ids', () => {
     await b2.stop()
 
     // Another home, same mail: the same ids.
-    const other = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const other = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const b3 = new EmailBridge({ home: other, dataDir: mail.dir, pollMs: 20, appRunning: () => true })
     const again: string[] = []
     b3.onBatch((x) => { again.push(...x.messages.map((m) => m.id)); return true })
@@ -270,7 +270,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('nobody to take it yet: nothing is read and nothing is skipped', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'))
     seed(mail)
     let open = false
@@ -287,7 +287,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('older stores that count from 2001 read the same', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'), { cocoa: true })
     seed(mail)
     const b = new EmailBridge({ home, dataDir: mail.dir, pollMs: 20, appRunning: () => true })
@@ -300,7 +300,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('no Mail here: a plain reason; closed Mail: a stall notice', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const none = new EmailBridge({ home, dataDir: join(home, 'nope') })
     await expect(none.link()).rejects.toMatchObject({ code: 'mail_not_set_up' })
     const mail = fakeMail(join(home, 'V10'))
@@ -313,7 +313,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('on a Mac, a node that is not the app reads nothing and says why', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'))
     seed(mail)
     const b = createBridges({ home, whatsapp: false, email: { dataDir: mail.dir, blocked: { code: 'wa_needs_app', message: 'x' } } }).get('email')!
@@ -323,7 +323,7 @@ describe('accounts, restarts and ids', () => {
   })
 
   test('createBridges: email only when asked for', () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     expect(createBridges({ home, whatsapp: false }).has('email')).toBe(false)
     expect(createBridges({ home, whatsapp: false, email: { dataDir: join(home, 'x') } }).get('email')?.network).toBe('email')
     rmSync(home, { recursive: true, force: true })
@@ -334,12 +334,12 @@ describe('through the node', () => {
   let fake: FakeServer
   let mail: FakeMail
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-mail-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-mail-node-'))
     mail = fakeMail(join(home, 'V10'))
     seed(mail)
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })
@@ -418,7 +418,7 @@ function memoryReader(items: Mem[], own: string): MailReader & { items: Mem[] } 
 
 describe('readers', () => {
   test('two apps: one bridge, accounts from both, the same mail is one chat', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-mail-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-mail-'))
     const mail = fakeMail(join(home, 'V10'))
     seed(mail)
     const now = Date.now()

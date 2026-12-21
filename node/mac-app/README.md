@@ -99,7 +99,7 @@ What the self-signed identity does and does not do:
 **Since the rename** the app is `dev.luqmaan.waffles`, signed with its own
 certificate. Apps signed before can't take it as an update; people reinstall,
 and it is published under its own manifest, `waffles-macos.json`, while
-`waffles-mac.json` stays frozen for the old apps (`docs/ops/mac-identity.md`).
+`waffles-mac.json` stays frozen for the old apps.
 
 **Moving to a Developer ID later** changes the identity once more. To let installed
 apps follow, ship one last build signed the old way with

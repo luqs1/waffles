@@ -9,9 +9,8 @@
 #
 # Identity: bundle id dev.luqmaan.waffles, executable WafflesApp, the kept
 # certificate "Waffles" (signing.sh). Apps signed before the rename (another
-# bundle id and certificate) don't take this as an update; people reinstall
-# (docs/ops/mac-identity.md), so it is published under its own manifest,
-# waffles-macos.json, and waffles-mac.json stays frozen for the old apps.
+# bundle id and certificate) don't take this as an update; people reinstall,
+# so it is published under its own manifest, waffles-macos.json, and waffles-mac.json stays frozen for the old apps.
 #
 # Inside the bundle:
 #   Contents/MacOS/WafflesApp         the app (Swift: window, menu bar, keeps the node running)

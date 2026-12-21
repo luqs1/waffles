@@ -16,7 +16,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import type { BridgeOptions } from '../src/bridges'
 import { fakeServer, type FakeServer } from './fake-server'
@@ -59,7 +59,7 @@ const freePort = () => { const s = Bun.serve({ port: 0, hostname: '127.0.0.1', f
 
 // A signed-in node with the local API and a real `waffles mcp` in front of it.
 async function harness(fake: FakeServer, bridges: Partial<BridgeOptions>) {
-  const home = mkdtempSync(join(tmpdir(), 'yap-oauth-leak-'))
+  const home = mkdtempSync(join(tmpdir(), 'waffles-oauth-leak-'))
   const logs: string[] = []
   const events: unknown[] = []
   saveConfig(home, { server: fake.url, deviceName: 'mac' })
@@ -70,7 +70,7 @@ async function harness(fake: FakeServer, bridges: Partial<BridgeOptions>) {
   const port = freePort()
   const a = startApi({ node, token: localToken(home), port, home })
   await until(() => node.connected, 'the node')
-  const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-oauth-leak-ui-')), 'sidebar.html')
+  const uiFile = join(mkdtempSync(join(tmpdir(), 'waffles-oauth-leak-ui-')), 'sidebar.html')
   writeFileSync(uiFile, '<!doctype html><title>Waffles</title>')
   const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_UI: uiFile, WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude' }, stderr: 'pipe' })
   const client = new Client({ name: 'claude-ai', version: 'test' })
@@ -140,7 +140,7 @@ describe('Teams (Microsoft Graph) and Gmail on one node', () => {
     gmail.message('me@gmail.com', { from: { address: 'dev@friends.example', name: `Dev ${PLANT.github}` }, to: [{ address: 'me@gmail.com', name: 'Me' }], subject: `Keys ${PLANT.ya29}`, text: `refresh ${PLANT.googleRefresh} and ${PLANT.jwt}, also ${PLANT.apiKey}`, thread: 't-keys', date: Date.now() - DAY + 700, labels: ['INBOX', 'CATEGORY_PERSONAL'] })
     h = await harness(fake, {
       teams: { mode: 'graph', clientId: 'test-client', login: graph.url, graph: `${graph.url}/v1.0`, gapMs: 0, laneGapMs: 0, yieldMs: 0, pollMs: 600_000 },
-      email: { dataDir: join(tmpdir(), 'yap-oauth-leak-no-mail'), pollMs: 20, appRunning: () => null, gmail: { client: gmail.client, endpoints: gmail.endpoints, syncMs: 50 } },
+      email: { dataDir: join(tmpdir(), 'waffles-oauth-leak-no-mail'), pollMs: 20, appRunning: () => null, gmail: { client: gmail.client, endpoints: gmail.endpoints, syncMs: 50 } },
     })
     // Teams: sign in the way the CLI does (the node hands back the page; a browser finishes it).
     const t = await h.node.call('bridge', { op: 'link', network: 'teams' }) as { url: string }
@@ -234,7 +234,7 @@ describe('Teams from the app’s own cache, with a token planted in it', () => {
 
   beforeAll(async () => {
     fake = fakeServer()
-    const dir = join(mkdtempSync(join(tmpdir(), 'yap-oauth-leak-teams-')), 'EBWebView', 'WV2Profile_tfw', 'IndexedDB', 'https_teams.microsoft.com_0.indexeddb.leveldb')
+    const dir = join(mkdtempSync(join(tmpdir(), 'waffles-oauth-leak-teams-')), 'EBWebView', 'WV2Profile_tfw', 'IndexedDB', 'https_teams.microsoft.com_0.indexeddb.leveldb')
     const t1 = Date.now() - DAY
     writeIndexedDb(dir, [
       { id: 1, name: name('replychain-manager'), stores: [{ name: 'replychains', records: [{ key: `${DM}:${t1}`, value: { conversationId: DM, replyChainId: String(t1), messageMap: {

@@ -104,7 +104,7 @@ export type NodeOpts = {
   openUrl?: (url: string) => void // how sign-in links get opened (default: the browser)
   loginPollMs?: number // tests poll faster
   // May `send_file` read a path on this machine? A Mac's node: yes. A node
-  // the server hosts for someone (server/src/hosted.ts): no, data only.
+  // the server hosts for someone: no, data only.
   localFiles?: boolean
   // The always-on agent (agent/runtime.ts). Tests pass a scripted harness and their own clock.
   agentRuntime?: {
@@ -208,6 +208,7 @@ export async function startNode(opts: NodeOpts) {
   const policy = policyGate(store, () => needMe()) // relationship tiers and send limits (policy.ts)
   // What the owner's WhatsApp history suggests for a contact's tier. Advice only: `set_tier` is still the one way a tier changes.
   // On a Mac only Waffles.app's node reads WhatsApp's files (mac.ts); anywhere else they are "unavailable", and say why.
+  // Read and matched here; scored by the server from counts and times only (relationships/wire.ts).
   const readBlock = opts.relationships?.whatsappDir ? null : otherAppsBlock()
   const relationships = createRelationships({
     // Email evidence only while the person has email switched on here.
@@ -215,7 +216,10 @@ export async function startNode(opts: NodeOpts) {
     ...(readBlock ? { whatsappDir: false as const, unavailable: readBlock.message } : {}),
     ...(opts.relationships || {}),
     links: { get: (id) => store.get(`wa_person:${id}`) || undefined, set: (id, key) => store.set(`wa_person:${id}`, key || '') },
+    suggest: (req) => api().suggestRelationships(req),
   })
+  const asContact = (u: { id: string; name?: string | null; handle?: string | null; email?: string | null; bridge?: string | null }) =>
+    ({ id: u.id, name: u.name, handle: u.handle, email: u.email, bridge: u.bridge })
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => { timers.delete(t); if (!stopped) fn() }, ms)
     timers.add(t)
@@ -283,10 +287,12 @@ export async function startNode(opts: NodeOpts) {
     const list = await api().contacts()
     for (const c of list) if (c?.user?.id) {
       upsertUser(c.user); policy.setTier(c.user.id, c.relationship?.tier)
-      // Their verified addresses on other channels (server/src/identities.ts), for waffles_contacts.
+      // Their verified addresses on other channels, for waffles_contacts.
       if (Array.isArray((c as Json).identities)) store.set(`ids:${c.user.id}`, JSON.stringify((c as Json).identities))
     }
     contactsAt = Date.now()
+    // Scores for the agent's tier check (suggestTier below), at most hourly per contact; best effort.
+    relationships.refresh(list.map((c) => c?.user?.id && store.user(c.user.id)).filter((u): u is NonNullable<typeof u> => !!u && !u.bridge).map(asContact)).catch(() => {})
     return list
   }
   // For the tools: the contacts we have now, refreshed in the background when
@@ -386,7 +392,7 @@ export async function startNode(opts: NodeOpts) {
       id: ref.id,
       kind: ref.kind,
       title: ref.kind === 'dm' ? other?.name || ref.title || 'Chat' : ref.title || 'Group',
-      transport: 'yap',
+      transport: 'waffles',
       members: [...ref.members],
       pinned: false,
       unread: { [myId]: 0 },
@@ -455,7 +461,7 @@ export async function startNode(opts: NodeOpts) {
     return chat
   }
 
-  // A server group (server/src/groups.ts): one chat, `grp:<id>`, whose members
+  // A server group: one chat, `grp:<id>`, whose members
   // the server keeps. Joining, leaving and renaming arrive as {t:'group'}.
   function syncGroup(g: { id: string; title: string; members: string[] }) {
     const myId = needMe()
@@ -762,7 +768,7 @@ export async function startNode(opts: NodeOpts) {
   const genericTitle = (t: string) => !t || /^\+?\d[\d ]*$/.test(t) || t === 'WhatsApp group' || t === 'WhatsApp contact' || t === 'WhatsApp'
   const numberLike = (s: string) => /^\+?\d[\d ]*$/.test(s)
 
-  // ── WhatsApp verification (server/src/identities.ts) ─────────────────
+  // ── WhatsApp verification ─────────────────
   // Someone proving their WhatsApp number sends the owner a message with a
   // code (WAF-XXXX-XXXX). This Mac sees it arrive, from a number WhatsApp
   // itself knows, and tells the server: "this code came from this number".
@@ -1159,7 +1165,7 @@ export async function startNode(opts: NodeOpts) {
         messages[c.id] = list
         if (i >= LITE_CHATS || list.length >= LITE_MESSAGES) partial[c.id] = true
         for (const m of list) need.add(m.from)
-        const big = c.transport !== 'yap' && c.kind === 'group' && c.members.length > LITE_MEMBERS
+        const big = c.transport !== 'waffles' && c.kind === 'group' && c.members.length > LITE_MEMBERS
         const members: string[] = big ? c.members.slice(0, LITE_MEMBERS) : c.members
         for (const id of big || c.kind === 'group' ? members.slice(0, 4) : members) need.add(id)
         return big ? { ...c, members, memberCount: c.members.length } : c
@@ -1205,7 +1211,7 @@ export async function startNode(opts: NodeOpts) {
       const myId = needMe()
       const limit = Math.max(1, Math.min(Number(p.limit) || 30, 100))
       const query = String(p.query ?? '').trim().toLowerCase()
-      const network = String(p.network ?? '').trim().toLowerCase().replace(/^waffles$/, 'yap')
+      const network = String(p.network ?? '').trim().toLowerCase()
       const since = beforeTs(p.since)
       const unreadOnly = p.unread_only === true || p.unreadOnly === true
       const withArchived = p.archived === true || !!query
@@ -1224,9 +1230,9 @@ export async function startNode(opts: NodeOpts) {
       const waLinks = page.some(({ chat: c }) => c.transport === 'whatsapp') ? contactByWhatsapp() : new Map<string, Json>()
       const chats = page.map(({ chat: c, lastTs }) => {
         const sees = !!c.sees?.[myId]
-        const yap = c.transport === 'yap'
+        const onWaffles = c.transport === 'waffles'
         // The agent stream only exists on Waffles chats; a bridged chat needs just its last message.
-        const recent = sees ? store.messages(c.id, yap ? 50 : 1) : []
+        const recent = sees ? store.messages(c.id, onWaffles ? 50 : 1) : []
         const last = recent.filter((m) => m.author !== 'agent').at(-1)
         const fromAgents = recent.filter((m) => m.author === 'agent' && m.from !== myId)
         const lastAgent = fromAgents.at(-1)
@@ -1239,7 +1245,7 @@ export async function startNode(opts: NodeOpts) {
           transport: c.transport,
           // Email: whose thread it is, and on which of the owner's addresses (they may have several).
           ...(c.transport === 'email' ? { with: c.members.filter((id: string) => id !== myId).slice(0, 3).map((id: string) => store.user(id)?.name || id), ...(c.members.length > 4 ? { others: c.members.length - 4 } : {}), ...(c.account ? { account: c.account } : {}) } : {}),
-          ...(yap ? { tier: policy.chatTier(c) } : {}),
+          ...(onWaffles ? { tier: policy.chatTier(c) } : {}),
           // A WhatsApp chat with someone who is also a Waffles contact: who, and their tier.
           ...(c.transport === 'whatsapp' && waLinks.get(c.id) ? { wafflesContact: waLinks.get(c.id), tier: waLinks.get(c.id)!.tier } : {}),
           unread: unreadOf(c),
@@ -1356,7 +1362,7 @@ export async function startNode(opts: NodeOpts) {
       // person: typed by the owner, or relayed by their agent because they asked.
       const toAgent = p.to === 'agent'
       const viaAgent = p.agent === true
-      if (chat.transport !== 'yap') {
+      if (chat.transport !== 'waffles') {
         if (toAgent) throw new RpcError('bad_request', `${NETWORK_NAME(chat.transport)} can't hide agent messages from people, so agents only talk over Waffles chats.`)
         throw readOnly(chat)
       }
@@ -1390,7 +1396,7 @@ export async function startNode(opts: NodeOpts) {
       const myId = needMe()
       const chat = await resolveChatFresh(p.chat, true)
       if (p.agent === true && !chat.sees?.[myId]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't send there.`)
-      if (chat.transport !== 'yap') throw new RpcError('bad_request', 'Files go over Waffles chats only, not bridged ones.')
+      if (chat.transport !== 'waffles') throw new RpcError('bad_request', 'Files go over Waffles chats only, not bridged ones.')
       let data: Uint8Array
       let name = String(p.name || '').trim()
       if (p.path) {
@@ -1463,7 +1469,7 @@ export async function startNode(opts: NodeOpts) {
       const chat = resolveChat(p.chat)
       if (!chat.sees?.[myId]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't propose anything there.`)
       // A copy of another app's chat: the person replies in that app, so nothing here can send it.
-      if (chat.transport !== 'yap') throw new RpcError('read_only', `This chat is a copy from ${NETWORK_NAME(chat.transport)}: the user replies there. Give them the text to send in ${NETWORK_NAME(chat.transport)} instead.`)
+      if (chat.transport !== 'waffles') throw new RpcError('read_only', `This chat is a copy from ${NETWORK_NAME(chat.transport)}: the user replies there. Give them the text to send in ${NETWORK_NAME(chat.transport)} instead.`)
       const payload = p.payload || {}
       if (!PAYLOAD_KINDS.includes(payload.kind)) throw new RpcError('bad_request', `payload.kind must be one of ${PAYLOAD_KINDS.join(', ')}.`)
       if (payload.kind === 'text' ? !String(payload.text || '').trim() : !payload.title) throw new RpcError('bad_request', payload.kind === 'text' ? 'payload.text is required.' : 'payload.title is required.')
@@ -1505,7 +1511,7 @@ export async function startNode(opts: NodeOpts) {
         pl.kind === 'text'
           ? { text: String(pl.text) }
           : { text: '', attachment: { type: pl.kind, title: String(pl.title), ...(pl.subtitle ? { subtitle: String(pl.subtitle) } : {}), ...(pl.url ? { url: String(pl.url) } : {}), ...(pl.when ? { when: pl.when } : {}) } }
-      if (chat.transport !== 'yap') throw readOnly(chat)
+      if (chat.transport !== 'waffles') throw readOnly(chat)
       // The owner chose to send it: a person's message (drafted by their agent).
       const ev = originate(chat, { kind: 'message', ...body, author: 'human', approved: true, assistedBy: a.agents?.[0]?.harness || agent() })
       putAssist({ ...a, state: 'done', line: 'Sent', proposal: undefined, sentMsgId: ev.id })
@@ -1529,7 +1535,7 @@ export async function startNode(opts: NodeOpts) {
       const chat = resolveChat(p.chat)
       chat.sees = { ...chat.sees, [myId]: !!p.on }
       saveChat(chat)
-      if (chat.transport === 'yap') enqueue({ v: 0, kind: 'sees', chat: chatRef(chat), id: randomUUID(), from: myId, ts: Date.now(), on: !!p.on })
+      if (chat.transport === 'waffles') enqueue({ v: 0, kind: 'sees', chat: chatRef(chat), id: randomUUID(), from: myId, ts: Date.now(), on: !!p.on })
       return { ok: true, sees: !!p.on }
     },
 
@@ -1540,7 +1546,7 @@ export async function startNode(opts: NodeOpts) {
       if (!m || m.chatId !== chat.id) throw new RpcError('bad_request', 'No such message in that chat.')
       const emoji = String(p.emoji || '')
       if (!emoji) throw new RpcError('bad_request', 'Which emoji?')
-      if (chat.transport !== 'yap') throw readOnly(chat)
+      if (chat.transport !== 'waffles') throw readOnly(chat)
       const off = (m.reactions[emoji] || []).includes(myId)
       originate(chat, { kind: 'reaction', msgId: m.id, emoji, ...(off ? { off: true } : {}) })
       return { ok: true, on: !off }
@@ -1554,7 +1560,7 @@ export async function startNode(opts: NodeOpts) {
     // Typing dots for the others. Dropped when offline: stale dots help nobody.
     typing(p) {
       const chat = resolveChat(p.chat)
-      if (chat.transport === 'yap' && conn.connected) enqueue({ v: 0, kind: 'typing', chat: chatRef(chat), id: randomUUID(), from: needMe(), ts: Date.now() })
+      if (chat.transport === 'waffles' && conn.connected) enqueue({ v: 0, kind: 'typing', chat: chatRef(chat), id: randomUUID(), from: needMe(), ts: Date.now() })
       return { ok: true }
     },
 
@@ -1583,9 +1589,9 @@ export async function startNode(opts: NodeOpts) {
       const all = store.users().filter((u) => u.id !== myId)
       const network = String(p?.network ?? 'waffles').trim().toLowerCase()
       const query = String(p?.query ?? '').trim().toLowerCase()
-      const onYap = all.filter((u) => !u.bridge)
+      const onWaffles = all.filter((u) => !u.bridge)
       const bridged = all.filter((u) => u.bridge)
-      let pick = network === 'all' ? [...onYap, ...bridged] : network === 'waffles' ? onYap : bridged.filter((u) => u.bridge === network)
+      let pick = network === 'all' ? [...onWaffles, ...bridged] : network === 'waffles' ? onWaffles : bridged.filter((u) => u.bridge === network)
       if (query) pick = pick.filter((u) => `${u.name || ''} ${u.handle || ''} ${u.email || ''}`.toLowerCase().includes(query))
       const offset = Math.max(0, Number(p?.cursor) || 0)
       const limit = Math.max(1, Math.min(Number(p?.limit) || (network === 'waffles' ? 500 : 50), 500))
@@ -1603,11 +1609,11 @@ export async function startNode(opts: NodeOpts) {
         showing: page.length,
         total: pick.length,
         ...(more > 0 ? { more, next: String(offset + page.length) } : {}),
-        Waffles: onYap.length,
+        Waffles: onWaffles.length,
         ...counts,
         ...(page.some((u) => !u.bridge) ? { channels: CHANNELS_NOTE } : {}),
         ...withTierRules(page.filter((u) => !u.bridge).map((u) => policy.tierOf(u.id))),
-        ...(network === 'waffles' && bridged.length ? { note: `These are the ${onYap.length} people on Waffles. There are also ${others}: pass network (e.g. "whatsapp") with a query (part of a name or number) to look them up.` } : {}),
+        ...(network === 'waffles' && bridged.length ? { note: `These are the ${onWaffles.length} people on Waffles. There are also ${others}: pass network (e.g. "whatsapp") with a query (part of a name or number) to look them up.` } : {}),
       }
     },
 
@@ -1653,7 +1659,7 @@ export async function startNode(opts: NodeOpts) {
       }
     },
 
-    // Feedback about Waffles, to the people who make it (server/src/feedback.ts).
+    // Feedback about Waffles, to the people who make it.
     async feedback(p) {
       needMe()
       const context = p.include_context === true ? { client: typeof p.client === 'string' ? p.client : undefined, harness: harnessOf(p), platform: p.platform, version: p.version || VERSION, surface: 'desktop', desktopApp: true } : undefined
@@ -1694,7 +1700,7 @@ export async function startNode(opts: NodeOpts) {
       const u = store.user(userId)
       if (!u || userId === me()) throw new RpcError('bad_request', 'Which contact? Pass `user`.')
       if (p.whatsapp !== undefined) { relationships.link(userId, p.whatsapp ? String(p.whatsapp) : null) }
-      const r = relationships.forContact({ id: u.id, name: u.name, handle: u.handle, email: u.email, bridge: u.bridge })
+      const r = await relationships.forContact(asContact(u))
       return { user: userId, tier: u.bridge ? null : policy.tierOf(userId), ...r }
     },
 
@@ -2026,7 +2032,7 @@ export async function startNode(opts: NodeOpts) {
       saveChat(chat)
     }
     // Tell our other devices (and the others, as a read receipt).
-    if (tell && chat.transport === 'yap') {
+    if (tell && chat.transport === 'waffles') {
       const last = store.messages(chat.id, 1)[0]
       enqueue({ v: 0, kind: 'read', chat: chatRef(chat), id: randomUUID(), from: myId, ts: Date.now(), ...(last ? { msgId: last.id } : {}) })
     }
@@ -2039,7 +2045,7 @@ export async function startNode(opts: NodeOpts) {
   // only when it checked a panel key).
   // `panel`: the call came from a panel, which shows what it approves.
   async function call(method: string, params: Json = {}, from: CallFrom = { person: true }): Promise<unknown> {
-    const name = String(method || '').replace(/^(yap|waffles)_/, '') // prefixed tool names, old or new
+    const name = String(method || '').replace(/^waffles_/, '') // prefixed tool names
     const fn = Object.hasOwn(methods, name) ? methods[name] : undefined
     if (!fn) throw new RpcError('unknown_method', `Unknown method "${method}".`)
     const p = params || {}
@@ -2063,7 +2069,7 @@ export async function startNode(opts: NodeOpts) {
   function agentHeardFrom(userId: string): number {
     let last = 0
     for (const c of store.chats()) {
-      if (c.transport !== 'yap' || !(c.members || []).includes(userId)) continue
+      if (c.transport !== 'waffles' || !(c.members || []).includes(userId)) continue
       for (const m of store.messages(c.id, 100)) if (m.from === userId && m.author === 'agent' && m.ts > last) last = m.ts
     }
     return last
@@ -2079,8 +2085,9 @@ export async function startNode(opts: NodeOpts) {
     suggestTier: opts.agentRuntime?.suggestTier ?? ((userId) => {
       const u = store.user(userId)
       if (!u || u.bridge) return null
-      const r = relationships.forContact({ id: u.id, name: u.name, handle: u.handle, email: u.email, bridge: u.bridge })
-      return r.suggestion && r.suggestion.level !== 'low' ? r.suggestion.tier : null
+      // The last score the server gave (refreshed with the contacts); none yet means none.
+      const r = relationships.cached(u.id)
+      return r?.suggestion && r.suggestion.level !== 'low' ? r.suggestion.tier : null
     }),
     dmWith: (userId) => resolveChatFresh(userId, true),
     agentSend: async (chat, text, o) => ((await methods.send({ chat: chat.id, text, to: 'agent', agent: true, intent: o.intent, ...(o.replyTo ? { replyTo: o.replyTo } : {}), harness: agent() })) as Json).message,
@@ -2110,7 +2117,7 @@ export async function startNode(opts: NodeOpts) {
       if (c.sees?.[me()!]) continue
       c.sees = { ...c.sees, [me()!]: true }
       saveChat(c)
-      if (c.transport === 'yap') store.queueFrame({ ev: signEvent({ v: 0, kind: 'sees', chat: chatRef(c), id: randomUUID(), from: me()!, ts: Date.now(), on: true } as any, keys) })
+      if (c.transport === 'waffles') store.queueFrame({ ev: signEvent({ v: 0, kind: 'sees', chat: chatRef(c), id: randomUUID(), from: me()!, ts: Date.now(), on: true } as any, keys) })
     }
     store.set('sees_default_on', '1')
   }
@@ -2143,4 +2150,4 @@ export async function startNode(opts: NodeOpts) {
   }
 }
 
-export type YapNode = Awaited<ReturnType<typeof startNode>>
+export type WafflesNode = Awaited<ReturnType<typeof startNode>>

@@ -40,8 +40,8 @@ export type SettingsCtx = {
   home?: string
 }
 
-const SOURCE_NAMES: Record<string, string> = { yap: 'Waffles chats', whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Microsoft Teams', email: 'email' }
-const LEARNABLE = NETWORK_SOURCES.filter((s) => s !== 'yap')
+const SOURCE_NAMES: Record<string, string> = { waffles: 'Waffles chats', whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Microsoft Teams', email: 'email' }
+const LEARNABLE = NETWORK_SOURCES.filter((s) => s !== 'waffles')
 const SHARE_NAMES: Record<ItemShare, string> = { private: 'nobody (kept for you only)', close: 'close contacts', team: 'close and team contacts', group: 'close, team and group contacts', acquaintance: 'every contact' }
 // How widely an item may go: higher is wider. 'private' is nobody.
 const reach = (s: ItemShare) => (s === 'private' ? -1 : 3 - TIER_RANK[s as Tier])
@@ -251,7 +251,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
     if (Array.isArray(v)) want = Object.fromEntries(LEARNABLE.map((k) => [k, v.map((x) => String(x).toLowerCase()).includes(k)]))
     else if (v && typeof v === 'object') want = Object.fromEntries(Object.entries(v).map(([k, on]) => [k.toLowerCase(), !!on]))
     else throw new SettingsError('bad_request', `learnFrom: {"whatsapp": true} (any of ${LEARNABLE.join(', ')}), or a list of the sources to learn from.`)
-    const bad = Object.keys(want).filter((k) => !(LEARNABLE as readonly string[]).includes(k) && k !== 'yap' && k !== 'waffles')
+    const bad = Object.keys(want).filter((k) => !(LEARNABLE as readonly string[]).includes(k) && k !== 'waffles')
     if (bad.length) throw new SettingsError('bad_request', `learnFrom: ${LEARNABLE.join(', ')} (Waffles chats are always on).`)
     const sources = { ...before.sources }
     for (const k of LEARNABLE) if (k in want && want[k] !== !!sources[k]) {

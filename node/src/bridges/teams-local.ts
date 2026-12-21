@@ -617,7 +617,7 @@ export function inspectTeamsCache(dir: string) {
     try { const st = statSync(join(dir, f)); out.folder.files++; out.folder.bytes += st.size; if (!out.folder.newestWrite || st.mtime.toISOString() > out.folder.newestWrite) out.folder.newestWrite = st.mtime.toISOString() } catch {}
   }
   const count = (m: Record<string, number>, k: string) => { m[k] = (m[k] || 0) + 1 }
-  const bridge = new TeamsLocalBridge({ home: join(tmpdir(), 'yap-teams-inspect'), dirs: [dir] }) as unknown as { teamsStores: (i: IndexedDb) => { db: number; store: number; manager: string; storeName: string; account: Account }[]; conv: (v: Record<string, unknown>, t: string) => Conv }
+  const bridge = new TeamsLocalBridge({ home: join(tmpdir(), 'waffles-teams-inspect'), dirs: [dir] }) as unknown as { teamsStores: (i: IndexedDb) => { db: number; store: number; manager: string; storeName: string; account: Account }[]; conv: (v: Record<string, unknown>, t: string) => Conv }
   const stores = bridge.teamsStores(idb)
   out.accounts = new Set(stores.map((s) => `${s.account.tenant}:${s.account.user}`)).size
   idb.load((db, store) => stores.some((s) => s.db === db && s.store === store))

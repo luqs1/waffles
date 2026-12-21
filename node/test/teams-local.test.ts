@@ -11,7 +11,7 @@ import type { BridgeBatch, BridgedMessage } from '../src/bridges'
 import { describeTeamsCache, discoverTeamsCaches, TeamsLocalBridge, teamsAppInstalled } from '../src/bridges/teams-local'
 import { teamsClientText } from '../src/bridges/teams-text'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { idbPut, writeIndexedDb, type IdbDbSpec } from './fixtures/idb-writer'
@@ -86,7 +86,7 @@ function seed(dir: string) {
   writeIndexedDb(dir, dbs)
 }
 
-const cacheDir = () => join(mkdtempSync(join(tmpdir(), 'yap-teams-cache-')), 'EBWebView', 'WV2Profile_tfw', 'IndexedDB', 'https_teams.microsoft.com_0.indexeddb.leveldb')
+const cacheDir = () => join(mkdtempSync(join(tmpdir(), 'waffles-teams-cache-')), 'EBWebView', 'WV2Profile_tfw', 'IndexedDB', 'https_teams.microsoft.com_0.indexeddb.leveldb')
 
 describe('Teams message HTML from the client', () => {
   test('mentions, replies, files', () => {
@@ -104,7 +104,7 @@ describe('choosing the Teams bridge', () => {
     expect(teamsMode({}, { WAFFLES_TEAMS_APP: import.meta.dir, WAFFLES_TEAMS_MODE: 'graph' })).toBe('graph')
     expect(teamsMode({ mode: 'local' }, {})).toBe('local')
     expect(teamsAppInstalled({ WAFFLES_TEAMS_APP: '' })).toBe(false)
-    const home = mkdtempSync(join(tmpdir(), 'yap-teams-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-teams-'))
     expect(createBridges({ home, whatsapp: false, teams: { mode: 'local', local: { dirs: [] } } }).get('teams')).toBeInstanceOf(TeamsLocalBridge)
   })
   test('finds caches under every WebView2 profile, Teams origins only', () => {
@@ -126,7 +126,7 @@ describe('the local bridge', () => {
   beforeAll(() => {
     dir = cacheDir()
     seed(dir)
-    b = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [dir], pollMs: 600_000, appRunning: () => true })
+    b = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), dirs: [dir], pollMs: 600_000, appRunning: () => true })
     b.onBatch((x) => { batches.push(x); return true })
   })
   afterAll(() => b.stop())
@@ -209,7 +209,7 @@ describe('the local bridge', () => {
   })
 
   test('says when Teams is closed, and is read-only', async () => {
-    const closed = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [dir], pollMs: 600_000, appRunning: () => false })
+    const closed = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), dirs: [dir], pollMs: 600_000, appRunning: () => false })
     await closed.link()
     await until(async () => (await closed.status()).stalled?.code === 'teams_app_closed', 'stalled')
     expect((closed as any).send).toBeUndefined()
@@ -218,7 +218,7 @@ describe('the local bridge', () => {
 
   test('on a Mac, only Waffles.app reads Teams: any other process says so and reads nothing', async () => {
     const blocked = { code: 'teams_needs_app', message: 'On a Mac, Teams comes in through Waffles for Mac.' }
-    const br = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [dir], pollMs: 600_000, blocked })
+    const br = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), dirs: [dir], pollMs: 600_000, blocked })
     expect(await br.status()).toMatchObject({ status: 'unlinked', available: false, error: { code: 'teams_needs_app' } })
     await expect(br.link()).rejects.toMatchObject({ code: 'teams_needs_app' })
     const got: BridgeBatch[] = []
@@ -232,7 +232,7 @@ describe('the local bridge', () => {
     delete process.env.WAFFLES_TEAMS_DIR
     delete process.env.WAFFLES_WA_DIR
     try {
-      const t = cb({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), whatsapp: false, teams: { mode: 'local' } }).get('teams')!
+      const t = cb({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), whatsapp: false, teams: { mode: 'local' } }).get('teams')!
       if (process.platform === 'darwin' && !process.env.WAFFLES_APP && process.env.WAFFLES_READ_OTHER_APPS !== '1') expect(t.current!()).toMatchObject({ status: 'unlinked', error: { code: 'teams_needs_app' } })
     } finally {
       process.env.WAFFLES_TEAMS_DIR = saved.dir
@@ -241,14 +241,14 @@ describe('the local bridge', () => {
   })
 
   test('no Teams here: says so', async () => {
-    const none = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [], pollMs: 600_000 })
+    const none = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), dirs: [], pollMs: 600_000 })
     await expect(none.link()).rejects.toMatchObject({ code: 'teams_not_found' })
   })
 })
 
 describe('local Teams through the node', () => {
   let fake: FakeServer
-  let node: YapNode
+  let node: WafflesNode
   let dir: string
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
@@ -256,7 +256,7 @@ describe('local Teams through the node', () => {
     fake = fakeServer()
     dir = cacheDir()
     seed(dir)
-    const home = mkdtempSync(join(tmpdir(), 'yap-teams-node-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-teams-node-'))
     saveConfig(home, { server: fake.url, deviceName: 'pat-mac' })
     fake.expectLogin({ id: 'u_pat', name: 'Pat' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })

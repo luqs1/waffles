@@ -13,7 +13,7 @@ import { TeamsBridge, type TeamsOptions } from '../src/bridges/teams'
 import { explain } from '../src/bridges/teams-auth'
 import { teamsText } from '../src/bridges/teams-text'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeGraph, type FakeGraph, type FUser } from './fake-graph'
@@ -134,7 +134,7 @@ describe('the bridge against a pretend Microsoft', () => {
   beforeAll(() => {
     g = fakeGraph()
     seeded = seed(g)
-    home = mkdtempSync(join(tmpdir(), 'yap-teams-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-teams-'))
     b = new TeamsBridge(opts(home, g))
     b.onBatch((x) => { batches.push(x); return true })
   })
@@ -148,7 +148,7 @@ describe('the bridge against a pretend Microsoft', () => {
   })
 
   test('without an app registration it says so', async () => {
-    const other = new TeamsBridge({ ...opts(mkdtempSync(join(tmpdir(), 'yap-teams-')), g), clientId: '' })
+    const other = new TeamsBridge({ ...opts(mkdtempSync(join(tmpdir(), 'waffles-teams-')), g), clientId: '' })
     await expect(other.link()).rejects.toMatchObject({ code: 'teams_not_configured' })
   })
 
@@ -298,7 +298,7 @@ describe('import is bounded and resumable', () => {
     seed(g)
     for (let i = 0; i < 9; i++) g.say(GROUP, ALEX, `<p>extra ${i}</p>`, { at: Date.now() - 4 * DAY + i * 1000 })
     g.pageSize = 2
-    const home = mkdtempSync(join(tmpdir(), 'yap-teams-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-teams-'))
     const taken: BridgedMessage[] = []
     let budget = 3
     const one = new TeamsBridge(opts(home, g))
@@ -330,7 +330,7 @@ describe('import is bounded and resumable', () => {
   test('history bounds: days, per chat, chats', async () => {
     const g = fakeGraph()
     seed(g)
-    const home = mkdtempSync(join(tmpdir(), 'yap-teams-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-teams-'))
     const taken: BridgedMessage[] = []
     const br = new TeamsBridge(opts(home, g, { historyPerChat: 1, historyChats: 2, channels: false }))
     br.onBatch((x) => { taken.push(...x.messages); return true })
@@ -348,7 +348,7 @@ describe('when the organization says no', () => {
   test('admin approval needed: says who decides and gives the link', async () => {
     const g = fakeGraph()
     g.authError = { error: 'access_denied', error_description: 'AADSTS90094: The grant requires admin permission.' }
-    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'yap-teams-')), g))
+    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'waffles-teams-')), g))
     const r = await br.link()
     expect(await browse(r.url!)).toContain("Teams didn't connect")
     const s = await until(async () => { const x = await br.status(); return x.status === 'unlinked' && x.error ? x : null }, 'the error')
@@ -361,7 +361,7 @@ describe('when the organization says no', () => {
     const g = fakeGraph()
     seed(g)
     g.grantChannels = false
-    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'yap-teams-')), g))
+    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'waffles-teams-')), g))
     const taken: BridgedMessage[] = []
     br.onBatch((x) => { taken.push(...x.messages); return true })
     await browse((await br.link()).url!)
@@ -378,7 +378,7 @@ describe('when the organization says no', () => {
     const g = fakeGraph()
     seed(g)
     g.channelsForbidden = true
-    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'yap-teams-')), g))
+    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'waffles-teams-')), g))
     const taken: BridgedMessage[] = []
     br.onBatch((x) => { taken.push(...x.messages); return true })
     await browse((await br.link()).url!)
@@ -392,7 +392,7 @@ describe('when the organization says no', () => {
   test('device code, for a node with no browser', async () => {
     const g = fakeGraph()
     seed(g)
-    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'yap-teams-')), g, { channels: false }))
+    const br = new TeamsBridge(opts(mkdtempSync(join(tmpdir(), 'waffles-teams-')), g, { channels: false }))
     const r = await br.link({ device: true })
     expect(r).toMatchObject({ status: 'linking', url: 'https://microsoft.com/devicelogin', code: 'ABCD-EFGH' })
     await until(async () => (await br.status()).status === 'linked', 'linked', 10000)
@@ -405,14 +405,14 @@ describe('through the node', () => {
   let fake: FakeServer
   let g: FakeGraph
   let home: string
-  let node: YapNode
+  let node: WafflesNode
   const rpc = (m: string, p: Record<string, unknown> = {}) => node.call(m, p) as Promise<any>
 
   beforeAll(async () => {
     fake = fakeServer()
     g = fakeGraph()
     seed(g)
-    home = mkdtempSync(join(tmpdir(), 'yap-teams-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-teams-node-'))
     saveConfig(home, { server: fake.url, deviceName: 'pat-mac' })
     fake.expectLogin({ id: 'u_pat', name: 'Pat' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -427,7 +427,7 @@ describe('through the node', () => {
 
   test('Teams is a network the node knows, unlinked to start with', async () => {
     expect((await rpc('state')).bridges.teams).toMatchObject({ name: 'Teams', status: 'unlinked', readOnly: true })
-    expect(createBridges({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), whatsapp: false, teams: false }).has('teams')).toBe(false)
+    expect(createBridges({ home: mkdtempSync(join(tmpdir(), 'waffles-teams-')), whatsapp: false, teams: false }).has('teams')).toBe(false)
   })
 
   test('link, import, and the chats are there to read but not to answer', async () => {

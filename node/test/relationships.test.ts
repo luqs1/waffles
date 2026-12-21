@@ -7,9 +7,9 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { login } from '../src/login'
-import { startNode, type YapNode } from '../src/node'
+import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
-import { createRelationships, cuts, findPerson, maskNumber, normName, readWhatsApp, scoreAll, type Suggestion, type WaSnapshot } from '../src/relationships'
+import { createRelationships, findPerson, maskNumber, normName, readWhatsApp, type SuggestRequest, type WaSnapshot } from '../src/relationships'
 import { quotedJid } from '../src/relationships/whatsapp'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsAppDir, ME, NOW, P, SECRET } from './fake-wa-db'
@@ -19,15 +19,12 @@ delete process.env.WAFFLES_AGENT
 
 let dir: string
 let snap: WaSnapshot
-let all: Suggestion[]
 const who = (key: string) => snap.people.find((p) => p.key === key)!
-const sug = (key: string) => all.find((s) => s.key === key)!
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex')
 
 beforeAll(() => {
   dir = fakeWhatsAppDir()
   snap = readWhatsApp({ dir, now: NOW, utcOffsetMin: 0 })
-  all = scoreAll(snap)
 })
 
 describe('reading WhatsApp', () => {
@@ -84,7 +81,7 @@ describe('reading WhatsApp', () => {
   test('message text never leaves the database, and the database is never written', () => {
     const before = sha(join(dir, 'ChatStorage.sqlite'))
     const again = readWhatsApp({ dir, now: NOW, utcOffsetMin: 0 })
-    expect(JSON.stringify([again.people, [...again.coMembers], scoreAll(again)])).not.toContain(SECRET)
+    expect(JSON.stringify([again.people, [...again.coMembers]])).not.toContain(SECRET)
     expect(sha(join(dir, 'ChatStorage.sqlite'))).toBe(before)
     expect(readFileSync(join(dir, 'ChatStorage.sqlite')).includes(SECRET)).toBe(true) // it really was there to leak
   })
@@ -98,76 +95,7 @@ describe('reading WhatsApp', () => {
   })
 
   test('no WhatsApp on this machine is an answer, not a crash', () => {
-    expect(() => readWhatsApp({ dir: mkdtempSync(join(tmpdir(), 'yap-no-wa-')) })).toThrow(/no chat history/)
-  })
-})
-
-describe('suggesting a tier', () => {
-  test('cut-offs come from this history, with floors', () => {
-    expect(cuts(snap)).toMatchObject({ sustained: 12, heavy: 40, calls: 6, teamWeeks: 4, teamMutual: 10 })
-  })
-
-  test('close: sustained, heavy both ways, calls, shared small circles', () => {
-    const s = sug(P.ana.phone)
-    expect(s.tier).toBe('close')
-    expect(s.level).toBe('high')
-    expect(s.reasons[0]).toMatch(/30 of the last \d+ weeks \(300 messages\)/)
-    expect(s.reasons.join(' ')).toMatch(/6 calls/)
-    expect(s.reasons.join(' ')).toMatch(/2 small groups/)
-  })
-
-  test('team: a real two-way chat that is alive; work hours are said, not hidden', () => {
-    const s = sug(P.ben.phone)
-    expect(s.tier).toBe('team')
-    expect(s.flags).toContain('work_hours')
-    expect(s.reasons.join(' ')).toMatch(/weekday working hours/)
-  })
-
-  test('someone you mostly call is not a stranger', () => {
-    const s = sug(P.fay.phone)
-    expect(s.tier).toBe('team')
-    expect(s.reasons.join(' ')).toMatch(/8 calls/)
-  })
-
-  test('a burst is not a relationship, and an old one fades', () => {
-    expect(sug(P.cara.phone)).toMatchObject({ tier: 'acquaintance' })
-    const gus = sug(P.gus.phone)
-    expect(gus.tier).toBe('acquaintance')
-    expect(gus.flags).toContain('faded')
-    expect(gus.reasons[0]).toMatch(/^Quiet since \w+: 50 direct messages/)
-  })
-
-  test('group: known through a small group, more so when you reply to each other', () => {
-    const s = sug(P.dev.phone)
-    expect(s.tier).toBe('group')
-    expect(s.reasons.join(' ')).toMatch(/smallest has 5/)
-    expect(s.reasons.join(' ')).toMatch(/3 from you, 3 from them/)
-  })
-
-  test('businesses and one-way senders stay acquaintances', () => {
-    expect(sug(P.shop.phone)).toMatchObject({ tier: 'acquaintance', level: 'high' })
-    expect(sug(P.shop.phone).flags).toEqual(expect.arrayContaining(['business', 'one_way']))
-    expect(sug(P.hal.lid)).toMatchObject({ tier: 'acquaintance' })
-    expect(sug(P.hal.lid).reasons[0]).toMatch(/1 message from them, none from you/)
-  })
-
-  test('every suggestion has a known tier, a confidence and at least one reason', () => {
-    for (const s of all) {
-      expect(['close', 'team', 'group', 'acquaintance']).toContain(s.tier)
-      expect(s.confidence).toBeGreaterThanOrEqual(0.2)
-      expect(s.confidence).toBeLessThanOrEqual(0.95)
-      expect(s.reasons.length).toBeGreaterThanOrEqual(1)
-      expect(s.reasons.length).toBeLessThanOrEqual(3)
-    }
-    expect(all.filter((s) => s.tier === 'close')).toHaveLength(1)
-  })
-
-  test('too little history: nobody is close, and nothing is confident', () => {
-    // The same database, seen eleven weeks in.
-    const early = readWhatsApp({ dir, now: NOW, utcOffsetMin: 0 })
-    early.window.weeks = 11
-    const out = scoreAll(early)
-    expect(out.every((s) => s.confidence <= 0.5)).toBe(true)
+    expect(() => readWhatsApp({ dir: mkdtempSync(join(tmpdir(), 'waffles-no-wa-')) })).toThrow(/no chat history/)
   })
 })
 
@@ -191,31 +119,41 @@ describe('which WhatsApp person is this contact', () => {
     expect(maskNumber('447700000001')).toBe('+44 ···· 0001')
   })
 
-  test('a name match is never "high", and says who it matched', () => {
+  test('a name match is never "high", and says who it matched; only counts go to be scored', async () => {
     const links = new Map<string, string>()
-    const rel = createRelationships({ whatsappDir: dir, now: () => NOW, links: { get: (id) => links.get(id), set: (id, k) => void (k ? links.set(id, k) : links.delete(id)) } })
-    const r = rel.forContact({ id: 'u2', name: 'Ana Lima', handle: 'ana@example.com' })
+    const sent: SuggestRequest[] = []
+    // Stands in for the server close for a direct chat, group for a co-member.
+    const suggest = async (req: SuggestRequest) => { sent.push(req); return { people: req.people.map((p) => ({ whatsapp: { tier: p.coMember ? 'group' as const : 'close' as const, confidence: 0.9, reasons: ['r'] } })) } }
+    const rel = createRelationships({ whatsappDir: dir, now: () => NOW, suggest, links: { get: (id) => links.get(id), set: (id, k) => void (k ? links.set(id, k) : links.delete(id)) } })
+    const r = await rel.forContact({ id: 'u2', name: 'Ana Lima', handle: 'ana@example.com' })
     expect(r.suggestion).toMatchObject({ tier: 'close', level: 'medium', source: 'whatsapp', matched: { by: 'name', name: 'Ana Lima', number: '+44 ···· 0001' } })
-    expect(rel.forContact({ id: 'u3', name: 'Sam Reed' })).toMatchObject({ suggestion: null, why: 'ambiguous' })
-    expect(rel.forContact({ id: 'u4', name: 'Nobody Here' })).toEqual({ suggestion: null, why: 'no_match' })
+    expect(rel.cached('u2')).toEqual(r)
+    // What left: numbers only. No name, number, WhatsApp id or contact id anywhere in it.
+    const wire = JSON.stringify(sent)
+    for (const p of snap.people) for (const s of [p.name, p.phone, ...p.jids].filter(Boolean)) expect(wire).not.toContain(s!)
+    expect(wire).not.toContain('u2')
+    expect(sent[0]!.whatsapp!.history).toHaveLength(snap.people.length)
+    expect(await rel.forContact({ id: 'u3', name: 'Sam Reed' })).toMatchObject({ suggestion: null, why: 'ambiguous' })
+    expect(await rel.forContact({ id: 'u4', name: 'Nobody Here' })).toEqual({ suggestion: null, why: 'no_match' })
     // Someone known only from a bigger group, once the owner says who they are.
-    rel.link('u5', P.eve.lid)
-    expect(rel.forContact({ id: 'u5', name: 'Eve' }).suggestion).toMatchObject({ tier: 'acquaintance', matched: { by: 'link' } })
     rel.link('u6', P.moe.lid)
-    expect(rel.forContact({ id: 'u6', name: 'Moe' }).suggestion).toMatchObject({ tier: 'group' })
-    expect(createRelationships({ whatsappDir: false }).forContact({ id: 'u2', name: 'Ana Lima' })).toMatchObject({ suggestion: null, why: 'unavailable' })
+    expect((await rel.forContact({ id: 'u6', name: 'Moe' })).suggestion).toMatchObject({ tier: 'group', matched: { by: 'link' } })
+    expect(await createRelationships({ whatsappDir: false }).forContact({ id: 'u2', name: 'Ana Lima' })).toMatchObject({ suggestion: null, why: 'unavailable' })
+    // No server to score: no suggestion, and it says so.
+    expect(await createRelationships({ whatsappDir: dir, now: () => NOW }).forContact({ id: 'u2', name: 'Ana Lima' })).toMatchObject({ suggestion: null, why: 'unavailable' })
+    expect(await createRelationships({ whatsappDir: dir, now: () => NOW, suggest: async () => { throw new Error('offline') } }).forContact({ id: 'u2', name: 'Ana Lima' })).toMatchObject({ suggestion: null, why: 'unavailable', detail: expect.stringContaining('offline') })
   })
 })
 
 describe('in the node', () => {
   let fake: FakeServer
-  let node: YapNode
+  let node: WafflesNode
   const ANA = { id: 'u_ana', name: 'Ana Lima', email: 'ana@example.com' }
 
   beforeAll(async () => {
     fake = fakeServer()
     const link = async (user: { id: string; name: string; email?: string }, label: string) => {
-      const home = mkdtempSync(join(tmpdir(), `yap-${label}-`))
+      const home = mkdtempSync(join(tmpdir(), `waffles-${label}-`))
       saveConfig(home, { server: fake.url, deviceName: label })
       fake.expectLogin(user)
       await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -231,6 +169,8 @@ describe('in the node', () => {
     expect(contacts.find((c) => c.id === ANA.id)?.tier).toBe('team')
     const r = (await node.call('tier_suggestion', { user: ANA.id })) as any
     expect(r).toMatchObject({ user: ANA.id, tier: 'team', suggestion: { tier: 'close', matched: { by: 'name' } } })
+    expect(fake.suggests.length).toBeGreaterThanOrEqual(1)
+    expect(JSON.stringify(fake.suggests)).not.toContain('Ana')
     expect(r.suggestion.reasons.length).toBeGreaterThanOrEqual(2)
     // Asking changed nothing.
     expect(((await node.call('contacts')) as any[]).find((c) => c.id === ANA.id)?.tier).toBe('team')

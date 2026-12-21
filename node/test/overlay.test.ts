@@ -10,14 +10,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { anchorOf, matchChat, namesFromTitle, normName, OVERLAY_DEFAULT, OVERLAY_STYLES, OVERLAY_TINTS, overlayFile, overlayView, parseOverlay, parseOverlayStyle, parseOverlayTint, readOverlay, writeOverlay, type ChatLike } from '../src/overlay'
 import { saveConfig } from '../src/paths'
 import { scriptedHarness, type Script } from '../src/agent/harness'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
 
-delete process.env.YAP_SERVER
+delete process.env.WAFFLES_SERVER
 
 const chats: ChatLike[] = [
   { id: 'wa:1', title: 'Priya Shah', transport: 'whatsapp', kind: 'dm' },
@@ -31,7 +31,7 @@ const chats: ChatLike[] = [
   { id: 'dc:1', title: 'Night Owls › #general', transport: 'discord', kind: 'group' },
   { id: 'dc:2', title: 'Builders › #general', transport: 'discord', kind: 'group' },
   { id: 'dc:3', title: 'Mira', transport: 'discord', kind: 'dm' },
-  { id: 'y:1', title: 'Priya Shah', transport: 'yap', kind: 'dm' },
+  { id: 'y:1', title: 'Priya Shah', transport: 'waffles', kind: 'dm' },
 ]
 
 describe('names', () => {
@@ -217,7 +217,7 @@ describe('overlayView', () => {
 describe('the setting', () => {
   const S = 'thread' as const
   test('off by default; on, off and per app', () => {
-    const home = mkdtempSync(join(tmpdir(), 'yap-overlay-set-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-overlay-set-'))
     expect(readOverlay(home)).toEqual(OVERLAY_DEFAULT)
     expect(OVERLAY_DEFAULT.on).toBe(false)
     expect(parseOverlay('on', OVERLAY_DEFAULT)).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: S, tint: 'peach' })
@@ -234,7 +234,7 @@ describe('the setting', () => {
       expect(parseOverlay({ style: st }, OVERLAY_DEFAULT).style).toBe(st)
     }
     expect(() => parseOverlayStyle('sparkles')).toThrow(/thread, halo, companion, ink/)
-    const home = mkdtempSync(join(tmpdir(), 'yap-overlay-style-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-overlay-style-'))
     require('node:fs').writeFileSync(overlayFile(home), JSON.stringify({ on: true, apps: { whatsapp: true } }))
     expect(readOverlay(home).style).toBe('thread')
   })
@@ -247,7 +247,7 @@ describe('the setting', () => {
     expect(() => parseOverlayTint('yellow')).toThrow(/peach, oxblood, midnight, mono/)
     // Turning it on or off keeps the tint.
     expect(parseOverlay('off', { ...OVERLAY_DEFAULT, on: true, tint: 'midnight' }).tint).toBe('midnight')
-    const home = mkdtempSync(join(tmpdir(), 'yap-overlay-tint-'))
+    const home = mkdtempSync(join(tmpdir(), 'waffles-overlay-tint-'))
     require('node:fs').writeFileSync(overlayFile(home), JSON.stringify({ on: true, style: 'ink', tint: 'glitter' }))
     expect(readOverlay(home)).toMatchObject({ style: 'ink', tint: 'peach' })
   })
@@ -292,13 +292,13 @@ describe('on a node, with a real exchange between two agents', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
-  let node: YapNode, priya: YapNode
+  let node: WafflesNode, priya: WafflesNode
   let api: ReturnType<typeof startApi>
   let release: () => void = () => {}
   let model: Script = async () => {}
   const token = 'tok-overlay-test'
   const rpc = async (method: string, params: Record<string, unknown>) => {
-    const r = await fetch(`http://127.0.0.1:${api.port}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-token': token }, body: JSON.stringify({ method, params }) })
+    const r = await fetch(`http://127.0.0.1:${api.port}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-waffles-token': token }, body: JSON.stringify({ method, params }) })
     return r.json() as Promise<any>
   }
   const signIn = async (user: { id: string; name: string }, h: string) => {
@@ -309,7 +309,7 @@ describe('on a node, with a real exchange between two agents', () => {
 
   beforeAll(async () => {
     fake = fakeServer()
-    home = mkdtempSync(join(tmpdir(), 'yap-overlay-node-'))
+    home = mkdtempSync(join(tmpdir(), 'waffles-overlay-node-'))
     wa = fakeWhatsApp(join(home, 'wa'))
     wa.chat(PRIYA, 'Priya Shah')
     wa.message(PRIYA, 'can you send the deck before friday?', { push: 'Priya' })
@@ -317,7 +317,7 @@ describe('on a node, with a real exchange between two agents', () => {
     const harness = scriptedHarness((t) => model(t), (tok, tool, args) => node.call('agent_tool', { turn: tok, tool, args }))
     node = await startNode({ home, readingMs: 50, bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Alex' }, pollMs: 20 } } }, relationships: { whatsappDir: false }, agentRuntime: { harness, apiBase: () => `http://127.0.0.1:${api?.port}`, debounceScale: 0, tickMs: 1e9 } })
     api = startApi({ node, token, port: 0, home })
-    const ph = mkdtempSync(join(tmpdir(), 'yap-overlay-priya-'))
+    const ph = mkdtempSync(join(tmpdir(), 'waffles-overlay-priya-'))
     await signIn(PRIYA_U, ph)
     priya = await startNode({ home: ph, readingMs: 50, bridges: { whatsapp: false }, relationships: { whatsappDir: false } })
     await until(() => node.connected && priya.connected, 'both nodes to connect')

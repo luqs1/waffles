@@ -69,37 +69,6 @@ case "$OS" in
   *) say "Sorry, Waffles runs on a Mac or Linux for now (this is $OS)."; exit 1 ;;
 esac
 
-# ── Before the rename the home was ~/.yapping: move it, once ─────────────
-# Move, never copy; the old path is left as a link to the new one. The app and
-# the node do the same when they start (node/src/rename-migrate.ts).
-OLD_DIR="$HOME/.yapping"
-if [ -z "${WAFFLES_HOME:-}" ] && [ -d "$OLD_DIR" ] && [ ! -L "$OLD_DIR" ]; then
-  if [ -e "$DIR" ]; then
-    if [ ! -f "$DIR/config.json" ] && [ -f "$OLD_DIR/config.json" ]; then DIR="$OLD_DIR"; BIN="$DIR/bin"; fi
-    say "Both $OLD_DIR and $HOME/.waffles exist; using $DIR and leaving both as they are."
-  elif [ -n "$DRY" ]; then
-    say "  would move $OLD_DIR to $DIR, once (and leave $OLD_DIR as a link to it)"
-  else
-    # Stop what runs from the old place first: its login agent, or its systemd unit.
-    # (Only when this HOME has them: a throwaway HOME never stops the real ones.)
-    if [ "$OS" = Darwin ] && [ -f "$HOME/Library/LaunchAgents/dev.luqmaan.yapping.plist" ]; then
-      launchctl bootout "gui/$(id -u)/dev.luqmaan.yapping" >/dev/null 2>&1 || true
-      rm -f "$HOME/Library/LaunchAgents/dev.luqmaan.yapping.plist"
-    elif [ "$OS" = Linux ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/yapping.service" ]; then
-      systemctl --user disable --now yapping.service >/dev/null 2>&1 || true
-      rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/yapping.service"
-      systemctl --user daemon-reload >/dev/null 2>&1 || true
-    fi
-    if mv "$OLD_DIR" "$DIR"; then
-      ln -s .waffles "$OLD_DIR" 2>/dev/null || true
-      say "Moved $OLD_DIR to $DIR (your keys, sign-in and messages came with it)."
-    else
-      say "Couldn't move $OLD_DIR to $DIR, so Waffles keeps using $OLD_DIR."
-      DIR="$OLD_DIR"; BIN="$DIR/bin"
-    fi
-  fi
-fi
-
 # ── Mac: where things are, and small helpers ─────────────────────────────
 
 # Where Waffles.app is, or should go: where it already is; else /Applications
@@ -138,7 +107,7 @@ mac_stop() {
   while [ "$n" -lt 30 ]; do
     alive=""
     pgrep -f "$app/Contents/MacOS/" >/dev/null 2>&1 && alive=1
-    if [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -q -e 'yap daemon' -e 'waffles daemon'; then
+    if [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -q 'waffles daemon'; then
       alive=1
       [ "$n" -eq 4 ] && kill "$pid" 2>/dev/null || true
     fi
@@ -154,7 +123,7 @@ other_whatsapp() {
   for f in "$HOME/.claude.json" "$HOME/Library/Application Support/Claude/claude_desktop_config.json"; do
     [ -f "$f" ] || continue
     plutil -extract mcpServers xml1 -o - "$f" 2>/dev/null | plutil -p - 2>/dev/null \
-      | sed -n 's/^  "\([^"]*\)" => {.*/\1/p' | grep -i 'whatsapp' | grep -vi -e 'waffles' -e 'yap' || true
+      | sed -n 's/^  "\([^"]*\)" => {.*/\1/p' | grep -i 'whatsapp' | grep -vi 'waffles' || true
   done | sort -u
   if pgrep -f 'whatsapp-bridge' >/dev/null 2>&1; then say "whatsapp-bridge (running now)"; fi
 }
@@ -181,9 +150,8 @@ if [ -n "$UNINSTALL" ]; then
       "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/waffles.desktop" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/waffles.svg"
   fi
-  run rm -f "$BIN/waffles" "$BIN/yap" "$BIN/yap-wa" "$BIN/yap-wa-ax"
+  run rm -f "$BIN/waffles"
   run rm -rf "$DIR/src"
-  [ -L "$OLD_DIR" ] && run rm -f "$OLD_DIR"
   say ""
   say "Removed the program. Your keys and messages are still in $DIR."
   say "To delete those too (this can't be undone):  rm -rf \"$DIR\""
@@ -202,10 +170,6 @@ add_to_path() {
   [ "$DIR" = "$HOME/.waffles" ] || LINE="export PATH=\"$BIN:\$PATH\""
   first=1
   for rc in "$@"; do
-    # The line an install from before the rename added: pointed at the new folder.
-    if [ -z "$DRY" ] && grep -qsF '$HOME/.yapping/bin' "$rc"; then
-      t="$(mktemp)" && sed 's#\$HOME/\.yapping/bin#$HOME/.waffles/bin#' "$rc" > "$t" && cat "$t" > "$rc"; rm -f "$t"
-    fi
     if [ "$first" = 1 ] || [ -f "$rc" ]; then
       if ! grep -qs '.waffles/bin' "$rc" && ! grep -qsF "$BIN" "$rc"; then
         if [ -n "$DRY" ]; then say "  would add to $rc: $LINE"; else printf '\n# Waffles\n%s\n' "$LINE" >> "$rc"; fi
@@ -335,8 +299,7 @@ if [ "$OS" = Darwin ]; then
   fi
 
   # 4. The `waffles` command: a link into the app, so it is always the app's version.
-  #    The send helper some earlier builds fetched is removed: Waffles only reads WhatsApp.
-  run rm -f "$BIN/waffles" "$BIN/yap-wa-ax"
+  run rm -f "$BIN/waffles"
   run ln -s "$APP/Contents/MacOS/waffles" "$BIN/waffles"
   # zsh is the Mac default; bash too if used.
   add_to_path "$HOME/.zshrc" "$HOME/.bash_profile"
@@ -380,17 +343,6 @@ if [ "$OS" = Darwin ]; then
   if [ -z "$NO_CLAUDE" ] && command -v claude >/dev/null 2>&1; then
     if [ -n "$DRY" ]; then
       say "  would run (unless Claude Code already has Waffles): $CLAUDE_LINE"
-    else
-      # An entry this installer added under the old name (before Waffles): replaced by "waffles".
-      if claude mcp get yapping 2>/dev/null | grep -q -e "$BIN/yap" -e "$BIN/waffles"; then
-        claude mcp remove -s user yapping >/dev/null 2>&1 || true
-      fi
-    fi
-    if [ -n "$DRY" ]; then :
-    elif claude mcp get waffles 2>/dev/null | grep -q "$OLD_DIR/"; then
-      # Added before the rename, by the folder's old path: pointed at the new one.
-      claude mcp remove -s user waffles >/dev/null 2>&1 || true
-      claude mcp add -s user waffles -- "$BIN/waffles" mcp >/dev/null 2>&1 && ADDED=had
     elif claude mcp get waffles >/dev/null 2>&1; then
       ADDED=had
     elif claude mcp add -s user waffles -- "$BIN/waffles" mcp >/dev/null 2>&1; then

@@ -2,6 +2,7 @@
 // Nodes authenticate with `Authorization: Bearer <deviceToken>`.
 
 import type { User } from './paths'
+import type { SuggestRequest, SuggestResponse } from './relationships/wire'
 
 export type ServerDevice = { deviceId: string; boxPub: string; signPub: string; name?: string; lastSeen?: number | string }
 export type Contact = { user: User; relationship?: Record<string, unknown>; identities?: unknown[] }
@@ -59,11 +60,13 @@ export function serverApi(base: string, token?: string) {
     contacts: () => call<Contact[]>('GET', '/api/contacts'),
     feedback: (b: { text: string; context?: Record<string, unknown> }) => call<{ ok: boolean; id: string; delivered: string[]; note: string }>('POST', '/api/feedback', b),
     devices: (userId: string) => call<ServerDevice[]>('GET', `/api/users/${encodeURIComponent(userId)}/devices`),
-    // kind 'group': one link for a group chat (many people, group tier); see server/src/invite.ts.
+    // kind 'group': one link for a group chat (many people, group tier).
     invite: (o: { kind?: 'person' | 'group'; tier?: string; label?: string; days?: number; maxUses?: number } = {}) =>
       call<{ code: string; url: string; kind?: string; tier?: string; label?: string | null; expiresAt?: number; maxUses?: number | null }>('POST', '/api/invites', o),
-    // Who people are on each channel (contacts only), and WhatsApp's reverse OTP (server/src/identities.ts).
+    // Who people are on each channel (contacts only), and WhatsApp's reverse OTP.
     whatsappSelf: (phone: string) => call<{ ok: boolean }>('POST', '/api/identities/whatsapp/self', { phone }),
+    // Tier suggestions: counts and times in, a tier and reasons out (relationships/wire.ts).
+    suggestRelationships: (b: SuggestRequest) => call<SuggestResponse>('POST', '/api/relationships/suggest', b),
     attestWhatsApp: (b: { code: string; phone?: string; hidden?: boolean; chat?: string; title?: string }) =>
       call<{ user: User; phone: string }>('POST', '/api/whatsapp/attest', b),
     setTier: (userId: string, tier: string) => call<{ tier: string }>('PUT', `/api/relationships/${encodeURIComponent(userId)}`, { tier }),

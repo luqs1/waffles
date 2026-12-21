@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { wafflesHome } from '../src/paths'
 import { openStore } from '../src/store'
 import { buildPairMemory, explain, isStale, pairMemoryStore, type Contact } from '../src/context-sharing/memory'
-import { assertNotRealHome, useTempHome } from '../src/context-sharing/eval/temp-home'
+import { assertNotRealHome, useTempHome } from './temp-home'
 
 const realHome = homedir()
 const home = useTempHome('waffles-test-cs-mem-')
@@ -21,11 +21,9 @@ const both = (days: number[], topic = 'launch'): Contact[] => days.flatMap((d) =
 const range = (from: number, to: number, step: number) => { const o: number[] = []; for (let d = from; d <= to; d += step) o.push(d); return o }
 
 describe('the home is a throwaway one', () => {
-  test('HOME and WAFFLES_HOME point into a temp folder, never ~/.yapping or ~/.waffles', () => {
+  test('HOME and WAFFLES_HOME point into a temp folder, never ~/.waffles', () => {
     expect(process.env.HOME).not.toBe(realHome)
-    expect(wafflesHome()).not.toBe(join(realHome, '.yapping'))
     expect(wafflesHome().startsWith(join(home, '..'))).toBe(true)
-    expect(() => assertNotRealHome(join(realHome, '.yapping'))).toThrow(/refusing/)
     expect(() => assertNotRealHome(join(realHome, '.waffles', 'node.db'))).toThrow(/refusing/)
   })
 })

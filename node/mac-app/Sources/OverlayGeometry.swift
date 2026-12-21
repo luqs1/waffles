@@ -118,7 +118,7 @@ final class GeometryReader {
   // there, and its page (the text box included) shows in the tree only once a screen reader seems to
   // be about, which AXEnhancedUserInterface says. Teams answers that with "not implemented" and acts
   // on it all the same (it lasts as long as that Teams process), so the answer isn't checked.
-  // Not yet read on a real Teams by Waffles: reported by others (reports/overlay-live.md).
+  // Not yet read on a real Teams by Waffles: reported by others.
   private static func wakeTeams(_ ax: AXUIElement) {
     AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
   }

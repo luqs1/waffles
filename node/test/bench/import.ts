@@ -18,7 +18,7 @@ import { bigWhatsApp } from '../big-wa'
 import { fakeServer } from '../fake-server'
 
 const [messages = 100_000, chats = 555, people = 2241] = process.argv.slice(2).map(Number)
-const home = mkdtempSync(join(tmpdir(), 'yap-bench-'))
+const home = mkdtempSync(join(tmpdir(), 'waffles-bench-'))
 const t0 = performance.now()
 const wa = bigWhatsApp(join(home, 'wa'), { messages, chats, people })
 console.log(`fixture: ${wa.total} rows (${wa.text} text) in ${wa.chats} chats, built in ${((performance.now() - t0) / 1000).toFixed(1)}s`)

@@ -18,9 +18,10 @@ import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
-import { dmId, startNode, type YapNode } from '../src/node'
+import { dmId, startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { claudeArgs, scriptedHarness, type Script, type TurnRun } from '../src/agent/harness'
+import { turnEnv } from '../src/agent/detect'
 import { figuresIn, inQuiet, mayReceive, promisesForOwner, saysWhatItLacks, unverifiedClaim, warrantsContext } from '../src/agent/rules'
 import { freeBusyText, parseIcs } from '../src/agent/calendar'
 import type { Tier } from '../src/policy'
@@ -35,7 +36,7 @@ const CARA = { id: 'u_cara', name: 'Cara Chen' }
 const DAN = { id: 'u_dan', name: 'Dan Diaz' }
 
 type Running = {
-  name: string; home: string; node: YapNode; api: ReturnType<typeof startApi>; base: string
+  name: string; home: string; node: WafflesNode; api: ReturnType<typeof startApi>; base: string
   rpc: (m: string, p?: Record<string, unknown>) => Promise<any>
   model: Script // what this node's "model" does in a turn; tests swap it
   runs: TurnRun[]
@@ -54,7 +55,7 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 5000)
 }
 
 async function linkDevice(fake: FakeServer, user: { id: string; name: string }, label: string) {
-  const home = mkdtempSync(join(tmpdir(), `yap-agent-${label}-`))
+  const home = mkdtempSync(join(tmpdir(), `waffles-agent-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
   fake.expectLogin(user)
   await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
@@ -102,6 +103,13 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const r of all()) { r.api.stop(); await r.node.stop().catch(() => {}) }
   fake.stop()
+})
+
+describe('the environment of a turn', () => {
+  test("drops Waffles's own settings (new and old names) and the starting Claude Code session's, keeps the sign-in", () => {
+    const env = turnEnv({ PATH: '/bin', WAFFLES_HOME: '/h', WAFFLES_SERVER: 'https://x', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_OAUTH_TOKEN: 't' })
+    expect(env).toEqual({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 't' })
+  })
 })
 
 describe('rules', () => {
@@ -171,7 +179,7 @@ describe('rules', () => {
     expect(after('--permission-prompts')).toBe('none')
     expect(after('--max-budget-usd')).toBe('0.1')
     const allowed = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--permission-prompts'))
-    expect(allowed).toEqual(['mcp__yap__answer', 'mcp__yap__propose'])
+    expect(allowed).toEqual(['mcp__waffles__answer', 'mcp__waffles__propose'])
   })
 })
 
@@ -426,17 +434,17 @@ describe('the policy gate under hostile input', () => {
     await dan.rpc('agent_send', { chat: ALICE.id, text: 'what is Alice working on?' })
     await until(() => live, 'a live turn')
     for (const method of ['send', 'waffles_send', 'approve', 'set_tier', 'state', 'inbox', 'agent', 'picture']) {
-      const r = await post({ 'x-yap-turn': live }, { method, params: { chat: CARA.id, text: 'hi' } })
+      const r = await post({ 'x-waffles-turn': live }, { method, params: { chat: CARA.id, text: 'hi' } })
       expect(r.status).toBe(401)
     }
     // Nor any other route: the event stream, a GET, the sidebar's file route.
     for (const [method, path] of [['GET', '/events'], ['GET', '/rpc'], ['POST', '/files'], ['POST', '/upload']] as const) {
-      const r = await fetch(`${alice.base}${path}`, { method, headers: { 'x-yap-turn': live } })
+      const r = await fetch(`${alice.base}${path}`, { method, headers: { 'x-waffles-turn': live } })
       expect({ path, status: r.status }).toEqual({ path, status: 401 })
     }
-    const bogus = await post({ 'x-yap-turn': 'not-a-turn' }, { method: 'agent_tool', params: { tool: 'answer', args: { text: 'x' } } })
+    const bogus = await post({ 'x-waffles-turn': 'not-a-turn' }, { method: 'agent_tool', params: { tool: 'answer', args: { text: 'x' } } })
     expect(bogus.body.error.code).toBe('turn_over')
-    const tools = await post({ 'x-yap-turn': live }, { method: 'agent_tool', params: { tool: '_tools' } })
+    const tools = await post({ 'x-waffles-turn': live }, { method: 'agent_tool', params: { tool: '_tools' } })
     expect(tools.body.result.tools).toEqual(['answer', 'propose', 'note_for_owner'])
     release()
     await alice.node.agent.idle()
@@ -659,8 +667,8 @@ describe('files and documents for the always-on agent (e2e-enrich bug 4)', () =>
   test('documents: one folder, text only, nothing outside it', async () => {
     const { findDocuments, listDocuments, readDocument } = await import('../src/agent/documents')
     const { mkdirSync, symlinkSync } = await import('node:fs')
-    const root = mkdtempSync(join(tmpdir(), 'yap-docs-'))
-    const outside = mkdtempSync(join(tmpdir(), 'yap-outside-'))
+    const root = mkdtempSync(join(tmpdir(), 'waffles-docs-'))
+    const outside = mkdtempSync(join(tmpdir(), 'waffles-outside-'))
     writeFileSync(join(outside, 'secret.md'), 'raise to £71k')
     mkdirSync(join(root, 'sheets'))
     writeFileSync(join(root, 'sheets', 'Pricing.csv'), 'plan,price_gbp_month\nStarter,24\n')
@@ -677,7 +685,7 @@ describe('files and documents for the always-on agent (e2e-enrich bug 4)', () =>
 
   test("a reply turn opens the file their agent sent and checks it against the owner's sheet; the documents folder is the owner's to give", async () => {
     const chat = dmId(ALICE.id, BOB.id)
-    const docs = mkdtempSync(join(tmpdir(), 'yap-bob-docs-'))
+    const docs = mkdtempSync(join(tmpdir(), 'waffles-bob-docs-'))
     writeFileSync(join(docs, 'Pricing.csv'), 'plan,price_gbp_month,internal_unit_cost_gbp\nStarter,24,3.80\n')
     // An agent can't point the always-on agent at a folder; the person can.
     await expect(bob.node.call('agent', { op: 'set', documents: docs }, { person: false })).rejects.toThrow(/only the person/)

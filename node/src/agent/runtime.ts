@@ -409,9 +409,9 @@ export function createRuntime(n: NodeSurface, o: RuntimeOpts) {
     const chat = n.store.chat(ev.chatId || m.chatId)
     if (!chat || chat.left) return
     if (now() - Number(m.ts || 0) > FRESH_MS) return // history, or a node catching up: never a reason to wake
-    if (m.author === 'agent' && chat.transport === 'yap' && chat.kind === 'group' && m.from !== me()) return onGroupAgent(chat, m)
+    if (m.author === 'agent' && chat.transport === 'waffles' && chat.kind === 'group' && m.from !== me()) return onGroupAgent(chat, m)
     if (m.author === 'agent') {
-      if (m.from === me() || chat.transport !== 'yap' || chat.kind !== 'dm') return // agents talk in Waffles DMs; groups above
+      if (m.from === me() || chat.transport !== 'waffles' || chat.kind !== 'dm') return // agents talk in Waffles DMs; groups above
       const them = m.from
       if (shareLevel(them) === 'off') return st.log({ kind: 'ignored', chat: chat.id, them, why: 'sharing with them is off' })
       const intent: Intent = isIntent(m.intent) ? m.intent : 'ask'
@@ -431,21 +431,21 @@ export function createRuntime(n: NodeSurface, o: RuntimeOpts) {
     if (m.from === me() && !m.deleted) retireProposals(chat.id, Number(m.ts || now()))
     // A person's message (the owner's own, or theirs): worth giving their agent context?
     if (m.deleted || !chat.sees?.[me()]) return
-    let yap: Json | undefined = chat
+    let wchat: Json | undefined = chat // the Waffles chat the agents talk in
     let them: string | null = null
-    if (chat.transport === 'yap' && chat.kind === 'dm') them = others(chat)[0] || null
+    if (chat.transport === 'waffles' && chat.kind === 'dm') them = others(chat)[0] || null
     // WhatsApp is a source for the agent only when the owner switches it on (off by default).
-    else if (chat.transport === 'whatsapp' && s.sources.whatsapp === true) { them = contactForBridged(chat); yap = undefined }
+    else if (chat.transport === 'whatsapp' && s.sources.whatsapp === true) { them = contactForBridged(chat); wchat = undefined }
     if (!them || n.store.user(them)?.bridge) return
     const tier = effective(them).tier
     if (!UNPROMPTED[tier].enrich || shareLevel(them) !== 'auto') return
     const why = warrantsContext(m.text, { attachment: !!m.attachment, topics: topicWords(shareable(tier).map((i) => i.text)) })
     if (!why) return
-    const key = yap ? yap.id : `dm-with:${them}`
-    if (now() - (lastEnrich.get(key) || 0) < ENRICH_COOLDOWN_MS && !buckets.has(`enrich:${yap?.id}`)) return
+    const key = wchat ? wchat.id : `dm-with:${them}`
+    if (now() - (lastEnrich.get(key) || 0) < ENRICH_COOLDOWN_MS && !buckets.has(`enrich:${wchat?.id}`)) return
     lastEnrich.set(key, now())
     const about = { chatId: chat.id, msgId: m.id }
-    if (yap) return enqueue('enrich', yap.id, them, null, about)
+    if (wchat) return enqueue('enrich', wchat.id, them, null, about)
     // From WhatsApp: the agents talk in the Waffles DM with the same person.
     void n.dmWith(them).then((dm) => { n.store.set(`agent:about:${dm.id}`, JSON.stringify({ ...about, at: now() })); enqueue('enrich', dm.id, them, null, about) }).catch((e) => n.log('agent: no Waffles chat with them:', e.message))
   }
@@ -532,7 +532,7 @@ export function createRuntime(n: NodeSurface, o: RuntimeOpts) {
     }
     if (mine.length < 5) return
     n.store.set('agent:refresh_last', String(now()))
-    const chat = n.store.chatRows().find((r) => r.chat.transport === 'yap')?.chat
+    const chat = n.store.chatRows().find((r) => r.chat.transport === 'waffles')?.chat
     if (!chat) return
     buckets.set('refresh:me', { kind: 'refresh', key: 'refresh:me', chatId: chat.id, them: null, msgs: mine.sort((a, b) => a.ts - b.ts).slice(-60) })
     fire('refresh:me')
@@ -714,7 +714,7 @@ export function createRuntime(n: NodeSurface, o: RuntimeOpts) {
   // it put in the owner's digest.
   function audit(userId: string) {
     const eff = effective(userId)
-    const chats = n.store.chats().filter((c) => c.transport === 'yap' && (c.members || []).includes(userId))
+    const chats = n.store.chats().filter((c) => c.transport === 'waffles' && (c.members || []).includes(userId))
     const rows: Json[] = []
     for (const c of chats) for (const m of n.store.messages(c.id, 500)) {
       if (m.author !== 'agent') continue

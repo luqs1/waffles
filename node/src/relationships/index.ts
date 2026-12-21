@@ -11,23 +11,29 @@
 //   name    exactly one WhatsApp person has the same name (shown to the owner
 //           with the number's last digits, so a wrong guess is visible)
 // Waffles accounts are usually an email and a name, so `name` is the common
-// case today (docs/launch/whatsapp-relationships.md says what would fix that).
+// case today.
 //
 // Email (./email.ts, from Apple Mail's index when the email bridge is on)
 // matches by address, so a Waffles contact is found for certain. It is
 // shown beside a WhatsApp suggestion as more evidence, and stands alone when
 // WhatsApp has nothing; on its own it never suggests 'close'.
+//
+// Reading and matching happen here, on the owner's computer. The scoring is
+// the server's (POST /api/relationships/suggest): it gets the matched
+// person's counts and times, never who they are (wire.ts). With no server to
+// ask, there is no suggestion.
 
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Tier } from '../policy'
-import { cuts, suggest, suggestCoMember, type Cuts, type Level, type Suggestion } from './score'
 import { readWhatsApp, whatsappDir, WhatsAppUnavailable, type WaPerson, type WaSnapshot } from './whatsapp'
-import { readEmail, suggestFromEmail, type EmailSnapshot, type EmailSuggestion } from './email'
+import { readEmail, type EmailPerson, type EmailSnapshot } from './email'
+import { emailSignals, historyRow, MAX_HISTORY, MAX_PEOPLE, waSignals, type HistoryRow, type Scored, type SuggestRequest, type SuggestResponse } from './wire'
 
-export { cuts, scoreAll, suggest, type Suggestion } from './score'
 export { readWhatsApp, whatsappDir, type WaPerson, type WaSnapshot } from './whatsapp'
+export type { SuggestRequest, SuggestResponse } from './wire'
+export type Level = 'high' | 'medium' | 'low'
 
 export type Contact = { id: string; name?: string | null; handle?: string | null; email?: string | null; bridge?: string | null }
 export type MatchedBy = 'link' | 'bridge' | 'phone' | 'name' | 'email'
@@ -42,7 +48,7 @@ export type TierSuggestion = {
   weeks: number // how much history the suggestion rests on
 }
 // What email says too, when it knows this person (address, and its own verdict).
-export type EmailEvidence = EmailSuggestion & { address: string }
+export type EmailEvidence = Scored & { address: string }
 export type SuggestionResult =
   | { suggestion: TierSuggestion; email?: EmailEvidence }
   | { suggestion: null; why: 'unavailable' | 'no_match' | 'ambiguous'; candidates?: Candidate[]; detail?: string; email?: EmailEvidence }
@@ -52,7 +58,9 @@ export type RelationshipsOptions = {
   // Apple Mail's V10 folder, or false (off). A function: asked each time (the node says only while email is on).
   mailDir?: string | false | (() => string | false)
   unavailable?: string // why it is off, for the person (with whatsappDir: false)
-  ttlMs?: number // how long one read of the database is reused
+  ttlMs?: number // how long one read of the database, and a suggestion, is reused
+  // Asks the server to score (server-api.ts suggestRelationships). Without it there are no suggestions.
+  suggest?: (req: SuggestRequest) => Promise<SuggestResponse>
   now?: () => number
   links?: { get: (userId: string) => string | undefined; set: (userId: string, key: string | null) => void }
 }
@@ -105,22 +113,30 @@ export function findPerson(snap: WaSnapshot, contact: Contact, linked?: string):
   return {}
 }
 
+const level = (c: number): Level => (c >= 0.75 ? 'high' : c >= 0.5 ? 'medium' : 'low')
+
+// What this computer knows about one contact, before scoring.
+type Local =
+  | { done: SuggestionResult }
+  | { wa?: { person?: WaPerson; coMember?: [number, number]; who: Candidate; by: MatchedBy }; email?: { person: EmailPerson; address: string } }
+
 export function createRelationships(opts: RelationshipsOptions = {}) {
   const ttl = opts.ttlMs ?? 60 * 60_000
   const now = opts.now ?? Date.now
-  let cached: { at: number; snap: WaSnapshot; cuts: Cuts } | null = null
+  let cached: { at: number; snap: WaSnapshot; history: HistoryRow[] } | null = null
+  const results = new Map<string, { at: number; r: SuggestionResult }>()
 
   function snapshot() {
     if (opts.whatsappDir === false) throw new WhatsAppUnavailable(opts.unavailable || 'WhatsApp history is off on this node.')
     if (cached && Date.now() - cached.at < ttl) return cached
     const dir = opts.whatsappDir || whatsappDir()
     const snap = readWhatsApp({ dir, now: now(), ownJids: ownJid(dir) })
-    cached = { at: Date.now(), snap, cuts: cuts(snap) }
+    cached = { at: Date.now(), snap, history: snap.people.map(historyRow) }
     return cached
   }
 
   let mailCache: { at: number; dir: string; snap: EmailSnapshot } | null = null
-  function emailFor(contact: Contact): EmailEvidence | undefined {
+  function emailFor(contact: Contact): { person: EmailPerson; address: string } | undefined {
     const dir = typeof opts.mailDir === 'function' ? opts.mailDir() : opts.mailDir
     if (!dir) return undefined
     const address = (contact.bridge === 'email' && contact.id.startsWith('em:') ? contact.id.slice(3) : [contact.email, contact.handle].find((x) => x && x.includes('@')) || '').toLowerCase().trim()
@@ -129,47 +145,86 @@ export function createRelationships(opts: RelationshipsOptions = {}) {
       if (!mailCache || mailCache.dir !== dir || Date.now() - mailCache.at >= ttl) mailCache = { at: Date.now(), dir, snap: readEmail({ dir, now: now() }) }
     } catch { return undefined }
     const p = mailCache.snap.people.get(address)
-    const sug = p ? suggestFromEmail(p, mailCache.snap) : null
-    return sug ? { ...sug, address } : undefined
+    return p && (p.sent || p.received) ? { person: p, address } : undefined
   }
 
-  function forContact(contact: Contact): SuggestionResult {
+  function local(contact: Contact): Local {
     const email = emailFor(contact)
-    const r = fromWhatsApp(contact)
-    if (r.suggestion) return email ? { ...r, email } : r
-    if (!email) return r
-    // WhatsApp has nothing to say: email's word stands, matched for certain by address.
-    const level: Level = email.confidence >= 0.75 ? 'high' : email.confidence >= 0.5 ? 'medium' : 'low'
-    return { suggestion: { tier: email.tier, level, confidence: email.confidence, reasons: email.reasons, source: 'email', matched: { key: email.address, name: contact.name || email.address, number: null, by: 'email' }, weeks: mailCache?.snap.window.weeks ?? 0 }, email }
+    let s: ReturnType<typeof snapshot> | null = null
+    let why: { why: 'unavailable' | 'no_match' | 'ambiguous'; candidates?: Candidate[]; detail?: string } = { why: 'no_match' }
+    try { s = snapshot() } catch (e) { why = { why: 'unavailable', detail: (e as Error).message } }
+    if (s) {
+      const m = findPerson(s.snap, contact, opts.links?.get(contact.id))
+      if (m.candidates) why = { why: 'ambiguous', candidates: m.candidates.slice(0, 5).map(candidate) }
+      else if (m.person && m.by) return { wa: { person: m.person, who: candidate(m.person), by: m.by }, email }
+      else if (m.key && m.by) {
+        const co = s.snap.coMembers.get(m.key)
+        const phone = m.key.endsWith('@s.whatsapp.net') ? m.key.split('@')[0]! : null
+        if (co) return { wa: { coMember: co, who: { key: m.key, name: contact.name || '', number: maskNumber(phone) }, by: m.by }, email }
+      }
+    }
+    if (email) return { email }
+    return { done: { suggestion: null, ...why } }
   }
 
-  function fromWhatsApp(contact: Contact): SuggestionResult {
-    let s: ReturnType<typeof snapshot>
-    try { s = snapshot() } catch (e) { return { suggestion: null, why: 'unavailable', detail: (e as Error).message } }
-    const m = findPerson(s.snap, contact, opts.links?.get(contact.id))
-    if (m.candidates) return { suggestion: null, why: 'ambiguous', candidates: m.candidates.slice(0, 5).map(candidate) }
-    let sug: Suggestion | null = null
-    let who: Candidate | null = null
-    if (m.person) { sug = suggest(m.person, s.snap, s.cuts); who = candidate(m.person) }
-    else if (m.key) {
-      const co = s.snap.coMembers.get(m.key)
-      if (co) { sug = suggestCoMember(m.key, co[0], co[1]); who = { key: m.key, name: contact.name || '', number: maskNumber(sug.phone) } }
+  // Score many contacts in one request. Contacts with nothing to score get their answer without asking.
+  async function score(contacts: Contact[]): Promise<Map<string, SuggestionResult>> {
+    const out = new Map<string, SuggestionResult>()
+    const ask: { contact: Contact; l: Exclude<Local, { done: SuggestionResult }> }[] = []
+    for (const c of contacts) { const l = local(c); if ('done' in l) out.set(c.id, l.done); else ask.push({ contact: c, l }) }
+    if (!ask.length) return out
+    if (!opts.suggest) { for (const a of ask) out.set(a.contact.id, { suggestion: null, why: 'unavailable', detail: 'Suggestions are scored by the Waffles server, and this node has none.' }); return out }
+    const s = ask.some((a) => a.l.wa) ? cached : null
+    const req: SuggestRequest = {
+      at: now(),
+      ...(s ? { whatsapp: { weeks: s.snap.window.weeks, contacts: s.snap.sources.contacts, history: s.history.slice(0, MAX_HISTORY) } } : {}),
+      people: ask.map(({ l }) => ({
+        ...(l.wa?.person ? { whatsapp: waSignals(l.wa.person) } : l.wa?.coMember ? { coMember: l.wa.coMember } : {}),
+        ...(l.email ? { email: emailSignals(l.email.person) } : {}),
+      })),
     }
-    if (!sug || !who || !m.by) return { suggestion: null, why: 'no_match' }
-    // A name is a guess at who this is: never present it as certain.
-    const confidence = m.by === 'name' ? Math.min(sug.confidence, 0.7) : sug.confidence
-    const level: Level = confidence >= 0.75 ? 'high' : confidence >= 0.5 ? 'medium' : 'low'
-    return { suggestion: { tier: sug.tier, level, confidence, reasons: sug.reasons, source: 'whatsapp', matched: { ...who, by: m.by }, weeks: s.cuts.weeks } }
+    let res: SuggestResponse
+    try { res = await opts.suggest(req) } catch (e) {
+      for (const a of ask) out.set(a.contact.id, { suggestion: null, why: 'unavailable', detail: `Couldn't reach the Waffles server to score this (${(e as Error).message}).` })
+      return out
+    }
+    ask.forEach(({ contact, l }, i) => {
+      const got = res.people?.[i] || {}
+      const email: EmailEvidence | undefined = l.email && got.email ? { ...got.email, address: l.email.address } : undefined
+      const wa = got.whatsapp
+      let r: SuggestionResult
+      if (l.wa && wa) {
+        // A name is a guess at who this is: never present it as certain.
+        const confidence = l.wa.by === 'name' ? Math.min(wa.confidence, 0.7) : wa.confidence
+        r = { suggestion: { tier: wa.tier, level: level(confidence), confidence, reasons: wa.reasons, source: 'whatsapp', matched: { ...l.wa.who, by: l.wa.by }, weeks: s?.snap.window.weeks ?? 0 }, ...(email ? { email } : {}) }
+      } else if (email) {
+        // WhatsApp has nothing to say: email's word stands, matched for certain by address.
+        r = { suggestion: { tier: email.tier, level: level(email.confidence), confidence: email.confidence, reasons: email.reasons, source: 'email', matched: { key: email.address, name: contact.name || email.address, number: null, by: 'email' }, weeks: mailCache?.snap.window.weeks ?? 0 }, email }
+      } else r = { suggestion: null, why: 'no_match' }
+      out.set(contact.id, r)
+      results.set(contact.id, { at: Date.now(), r })
+    })
+    return out
   }
 
   return {
-    forContact,
+    async forContact(contact: Contact): Promise<SuggestionResult> {
+      return (await score([contact])).get(contact.id)!
+    },
+    // Score everyone whose last answer is older than the TTL (the agent reads `cached`).
+    async refresh(contacts: Contact[]) {
+      const stale = contacts.filter((c) => { const r = results.get(c.id); return !r || Date.now() - r.at >= ttl })
+      for (let i = 0; i < stale.length; i += MAX_PEOPLE) await score(stale.slice(i, i + MAX_PEOPLE))
+    },
+    // The last scored answer for this contact, if any (no reading, no request).
+    cached: (id: string): SuggestionResult | undefined => results.get(id)?.r,
     // The owner says which WhatsApp person a contact is (or clears it with null).
     link(userId: string, key: string | null) {
       if (!opts.links) throw new Error('links are not kept on this node')
       opts.links.set(userId, key)
+      results.delete(userId)
     },
-    forget() { cached = null; mailCache = null },
+    forget() { cached = null; mailCache = null; results.clear() },
   }
 }
 

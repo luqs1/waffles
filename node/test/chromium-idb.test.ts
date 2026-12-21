@@ -14,7 +14,7 @@ import { LevelDbFolder, newest } from '../src/lib/leveldb'
 
 let ldb = ''
 beforeAll(() => {
-  const dir = mkdtempSync(join(tmpdir(), 'yap-idb-'))
+  const dir = mkdtempSync(join(tmpdir(), 'waffles-idb-'))
   const r = Bun.spawnSync(['tar', '-xzf', join(import.meta.dir, 'fixtures', 'chromium-idb', 'idb.tgz'), '-C', dir])
   if (r.exitCode !== 0) throw new Error(r.stderr.toString())
   // The folder, not a macOS "._" sidecar of it (some tars write those out as files).
