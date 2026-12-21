@@ -46,6 +46,7 @@ process.env.WAFFLES_NO_BROWSER = '1'
 // A test that names an app (WAFFLES_MAC_APP) and reaches the point of starting it
 // runs this no-op instead of `open` or launchctl; tests with a stand-in set their own.
 process.env.WAFFLES_MAC_APP_START = ':'
+process.env.WAFFLES_MAC_OPEN = '/usr/bin/false' // never brings the real app forward
 delete process.env.WAFFLES_READ_OTHER_APPS
 delete process.env.WAFFLES_WA_SEND
 delete process.env.WAFFLES_WA_MODE

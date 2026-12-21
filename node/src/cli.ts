@@ -3,7 +3,7 @@
 //
 //   waffles login                     link this Mac to your Waffles account
 //   waffles status                    signed in? node running? connected?
-//   waffles open                      open the sidebar in your browser
+//   waffles open [--browser]          bring the Mac app's window forward; without the app (or with --browser), open the sidebar in your browser
 //   waffles mcp                       stdio MCP server for Claude Code / Codex CLI
 //   waffles contacts [whatsapp [name]] who you can message
 //   waffles invite                    make an invite link for someone new
@@ -22,7 +22,7 @@
 import { appendFileSync, existsSync, openSync, readSync, closeSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { localClient } from './client'
-import { findMacApp } from './mac'
+import { findMacApp, showMacApp } from './mac'
 import { collapsing } from './log'
 import { login, logout, openInBrowser } from './login'
 import { ensureHome, loadConfig, localToken, wafflesHome } from './paths'
@@ -34,7 +34,8 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
 
   waffles login                  link ${THIS} to your Waffles account
   waffles status                 check that everything's running
-  waffles open                   open your chats in the browser
+  waffles open                   open your chats: the Waffles app on a Mac, else the browser
+                                   --browser (always the browser)
   waffles contacts               list the people you can message
                                    waffles contacts whatsapp [name]
   waffles invite                 make an invite link for someone new
@@ -732,6 +733,7 @@ async function main() {
     case 'status':
       return status()
     case 'open': {
+      if (sub !== '--browser' && showMacApp(home)) return say('Opened Waffles.')
       const h = await localClient({ home }).health()
       if (!h.base) return say(nodeLine(h))
       // A one-time link: the sidebar page only opens with one (api.ts).

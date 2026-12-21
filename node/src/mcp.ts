@@ -31,10 +31,10 @@ import { localClient, LocalError } from './client'
 import { VERSION, type WafflesNode } from './node'
 import { ensureHome, loadConfig, localToken, saveConfig, wafflesHome } from './paths'
 import { installService, label as serviceLabel, serviceInstalled, uninstallService, unitName } from './service'
-import { agentStartsApp, findMacApp, launchMacApp, type MacApp } from './mac'
+import { agentStartsApp, findMacApp, launchMacApp, showMacApp, type MacApp } from './mac'
 import { AGENT_SEND_DESCRIPTION, CHANNEL_INSTRUCTIONS, CORE_INSTRUCTIONS, FEEDBACK_DESCRIPTION, FETCH_FILE_DESCRIPTION, PROPOSE_DESCRIPTION, SEND_DESCRIPTION, SEND_FILE_DESCRIPTION } from './instructions'
 import { CONTACTS_DESCRIPTION, FREE_BUSY_DESCRIPTION, INBOX_DESCRIPTION, INVITE_DESCRIPTION, READ_DESCRIPTION, SETTINGS_DESCRIPTION, freeBusyShape, inviteShape, listShapes, settingsShape } from './mcp-shapes'
-import { PANEL_META, PANEL_SHOWN, PANEL_TOOL, PANEL_TOOL_DESCRIPTION, PANEL_URI_BASE, PANEL_URI_TEMPLATE, PROPOSE_WAITING, RENEW_TTL_MS, drawsNoPanel, panelUri, freshSecret, localPanelSecret, panelKeys, panelOnly, withPanelKey } from './panel'
+import { APP_NOT_SHOWN, APP_SHOWN, PANEL_META, PANEL_SHOWN, PANEL_TOOL, PANEL_TOOL_DESCRIPTION, PANEL_URI_BASE, PANEL_URI_TEMPLATE, PROPOSE_WAITING, RENEW_TTL_MS, drawsNoPanel, panelUri, freshSecret, localPanelSecret, panelKeys, panelOnly, withPanelKey } from './panel'
 import type { CallFrom } from './node'
 
 // The URI before versioning; still readable (registered below).
@@ -113,7 +113,7 @@ function sidebarHtml(home: string) {
 <div style="padding:20px"><b>Waffles</b><p style="color:#666">The panel isn't installed with this copy of Waffles.</p></div></body></html>`
 }
 
-export function createMcpServer(o: { call: Call; home: string; origin: string; harness?: string; panelSecret?: string }) {
+export function createMcpServer(o: { call: Call; home: string; origin: string; harness?: string; panelSecret?: string; showApp?: () => boolean }) {
   const { INBOX_SHAPE, READ_SHAPE, CONTACTS_SHAPE } = listShapes(z)
   const server = new McpServer({ name: 'waffles', title: 'Waffles', version: VERSION, websiteUrl: o.origin }, {
     instructions: INSTRUCTIONS + CHANNEL_INSTRUCTIONS,
@@ -177,7 +177,11 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
     inputSchema: z.object({}),
     annotations: { title: 'Show Waffles', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: { ui: { ...ui, visibility: ['model', 'app'] }, 'openai/outputTemplate': PANEL_URI, 'openai/widgetAccessible': true },
-  }, async () => forModel({ shown: true, note: PANEL_SHOWN }))
+  }, async () => {
+    if (!drawsNoPanel(server.server.getClientVersion()?.name)) return forModel({ shown: true, note: PANEL_SHOWN })
+    // Claude Code and the like draw no panel: the desktop app shows the chats instead.
+    return forModel(o.showApp?.() ? { shown: true, note: APP_SHOWN } : { shown: false, note: APP_NOT_SHOWN })
+  })
 
   // Data only: no panel (an inbox card on every lookup stacked up in one answer).
   registerAppTool(server, 'waffles_inbox', {
@@ -691,7 +695,7 @@ export async function runMcp() {
   }
 
   // The sidebar's key survives a restart of this process (Claude restarts its MCP servers): derived from the local token.
-  const server = createMcpServer({ call: backend.call, home, origin: loadConfig(home).server, harness: process.env.WAFFLES_AGENT || 'claude', panelSecret: localPanelSecret(localToken(home), 'mcp') })
+  const server = createMcpServer({ call: backend.call, home, origin: loadConfig(home).server, harness: process.env.WAFFLES_AGENT || 'claude', panelSecret: localPanelSecret(localToken(home), 'mcp'), showApp: () => showMacApp(home) })
   const transport = new StdioServerTransport()
   let closing = false
   const bye = async () => {

@@ -224,7 +224,7 @@ export function mount(root, conn) {
     return `<button class="li ${on ? 'on' : ''} ${n ? 'has-un' : ''}" data-chat="${esc(c.id)}">
       ${chatAv(c, compact ? 34 : 40)}
       <span class="li-main">
-        <span class="li-top"><b class="li-n">${esc(nm)}</b>${chip(net(c))}${c.pinned && !compact ? `<span class="pin" title="Pinned">${I.pin}</span>` : ''}<time>${timeLabel(lastTs(c))}</time></span>
+        <span class="li-top"><b class="li-n">${esc(nm)}</b>${chip(net(c) || 'waffles')}${c.pinned && !compact ? `<span class="pin" title="Pinned">${I.pin}</span>` : ''}<time>${timeLabel(lastTs(c))}</time></span>
         <span class="li-sub"><span class="li-pv">${preview(c)}</span>${p ? `<span class="li-cb" title="${esc(HOST_NAME())} has something ready for you" aria-label="${esc(HOST_NAME())} has something ready for you" role="img">${mark(p.agents?.[0]?.harness, { state: 'ready', size: 16 })}</span>` : busy ? `<span class="li-cb" title="${esc(HOST_NAME())} is handling a message here" aria-label="${esc(HOST_NAME())} is handling a message here" role="img">${mark(busy.agents?.[0]?.harness, { state: CHIBI_STATE[busy.state], size: 16 })}</span>` : ''}${n ? unreadBadge(c, n) : ''}</span>
       </span>
     </button>`
@@ -348,7 +348,7 @@ export function mount(root, conn) {
     const full = L === 'panel' && ui.expanded && conn.supports('fullscreen') ? `<button class="ib" data-fullscreen="1" title="Open full screen">${I.expand}</button>` : ''
     $('.ch').innerHTML = `${back}
       ${(() => {
-        const inner = `${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c))}</span><small>${presence(c)}</small></span>`
+        const inner = `${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c) || 'waffles')}</span><small>${presence(c)}</small></span>`
         const o = c.kind === 'dm' && !net(c) && !c.draft ? other(c) : null
         return o?.id && conn.supports('tiers') ? `<button class="ch-who ch-who-b" data-person="${esc(o.id)}" title="About ${esc(o.name || 'them')}">${inner}</button>` : `<div class="ch-who">${inner}</div>`
       })()}
@@ -865,7 +865,7 @@ export function mount(root, conn) {
       ${desktopHTML()}
       ${props.map(({ a, c }) => `<div class="cp-prop">
         <button class="cb" data-observe="${esc(a.id)}" title="What ${esc(agentLabel(a.agents?.[0]?.harness))} did">${mark(a.agents?.[0]?.harness, { state: 'ready', size: 24 })}</button>
-        <div class="cp-pb"><button class="cp-who" data-chat="${esc(c.id)}">${esc(c.kind === 'group' ? c.title : title(c))}${chip(net(c))}</button>${proposalHTML(a)}</div></div>`).join('')}
+        <div class="cp-pb"><button class="cp-who" data-chat="${esc(c.id)}">${esc(c.kind === 'group' ? c.title : title(c))}${chip(net(c) || 'waffles')}</button>${proposalHTML(a)}</div></div>`).join('')}
       ${shown.length ? `<div class="cp-rows">${shown.map((c) => rowHTML(c, { compact: true })).join('')}${rest > 0 ? `<button class="cp-more" data-open-all="1">${rest} more</button>` : ''}</div>` : ''}
       ${recent.length ? `<p class="cp-k">You’re all caught up</p><div class="cp-rows">${recent.map((c) => rowHTML(c, { compact: true })).join('')}</div>` : ''}
       ${!ordered().length && !props.length ? `<div class="cp-welcome">${welcomeHTML(3)}</div>` : ''}`

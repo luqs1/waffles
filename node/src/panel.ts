@@ -160,6 +160,9 @@ export const isPanelUri = (uri: string) => uri === PANEL_URI_BASE || /^ui:\/\/wa
 export const PANEL_TOOL = 'waffles_panel'
 export const PANEL_TOOL_DESCRIPTION = 'Show the user the Waffles panel: their chats, and the suggestions waiting for their approval. Use it at most once per reply, when the user asks to see their chats or after you made a suggestion; never to look things up.'
 export const PANEL_SHOWN = 'The panel is open for the user. Don\'t repeat what it shows, and don\'t open it again in this reply.'
+// The same tool where no panel can be drawn (drawsNoPanel): the desktop app comes forward instead.
+export const APP_SHOWN = 'Waffles is open in front of the user, in its own window. Don\'t repeat what it shows, and don\'t open it again in this reply.'
+export const APP_NOT_SHOWN = 'Nothing was opened: this app can\'t draw the panel, and the Waffles app wasn\'t found here to bring forward. The user can open Waffles themselves, or run `waffles open`.'
 // What waffles_propose answers beside the suggestion's id: structure, and no
 // tool names (a host with a cached tool list may not have waffles_panel).
 export const PROPOSE_WAITING = { status: 'waiting_for_user', where: 'Waffles panel', next: 'The user approves or dismisses it in the Waffles panel; nothing is sent before that. If you can show the user the Waffles panel, show it once, after your last suggestion; either way, tell them in a line what you suggested.' }

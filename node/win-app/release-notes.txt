@@ -1,2 +1,2 @@
 Waffles for Windows (alpha)
-Linux is now labelled (alpha) too.
+Waffles chats now show the Waffles icon.

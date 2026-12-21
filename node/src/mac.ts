@@ -22,7 +22,8 @@
 //
 // Escape hatches: WAFFLES_WA_DIR (a folder given on purpose: tests and fixtures)
 // and WAFFLES_READ_OTHER_APPS=1 (a developer running from source, who accepts
-// the questions). WAFFLES_MAC_APP names the app to use, or `none` (tests).
+// the questions). WAFFLES_MAC_APP names the app to use, or `none` (tests);
+// WAFFLES_MAC_OPEN stands in for /usr/bin/open (tests).
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir, release } from 'node:os'
@@ -155,4 +156,12 @@ export function launchMacApp(app: MacApp, home: string, log: (...a: unknown[]) =
   if (app.agent && run(['launchctl', 'kickstart', `gui/${process.getuid?.() ?? 501}/${app.agent}`])) return true
   const envArgs = isDefaultHome(home) ? [] : ['--env', `WAFFLES_HOME=${resolve(home)}`]
   return run(['/usr/bin/open', '-g', '-j', ...envArgs, '-a', app.bundle, '--args', '--background'])
+}
+
+// Bring Waffles.app's window to the front, starting the app if need be: opening
+// an app that already runs makes it show its window. False when there is no app
+// here, or it belongs to another home (it would show that home's chats).
+export function showMacApp(home: string, app: MacApp | null = findMacApp(home)): boolean {
+  if (!app || !isDefaultHome(home)) return false
+  try { return Bun.spawnSync([process.env.WAFFLES_MAC_OPEN || '/usr/bin/open', '-a', app.bundle], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0 } catch { return false }
 }

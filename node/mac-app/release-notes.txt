@@ -1,1 +1,2 @@
-Windows and Linux are both labelled (alpha).
+Ask Claude Code to open your chats and Waffles comes to the front.
+Waffles chats now show the Waffles icon.

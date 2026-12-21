@@ -1,2 +1,2 @@
 Waffles for Linux (alpha)
-The launcher, window and tray now show the alpha label.
+Waffles chats now show the Waffles icon.
