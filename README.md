@@ -12,7 +12,7 @@
 
 1. **Capture conversations locally**
 
-   Waffles reads from disk to give your agent access to messaging context across applications via a CLI.
+   Waffles reads from disk to give your agent access to messaging context across applications via a CLI
 
 2. **Screen overlays to enhance messaging**
 
