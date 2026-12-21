@@ -1,4 +1,4 @@
 # What changed in this build, for people on Linux: one plain line each, at most three.
 # node/build.sh puts them in waffles-linux.json ("notes"); the tray app shows them once after it updates.
-Use + beside your chat provider to connect another app.
-The chat menu now lists providers above people.
+Find chat apps by their logos in the sidebar.
+Use + next to the logos to manage connections, or + beside Chats to message or invite someone.

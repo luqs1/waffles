@@ -2,5 +2,5 @@
 # build.sh puts the first three in the update manifest (waffles-macos.json: "notes")
 # and in the app (Resources/notes.json). After an update the app shows them once, under
 # "Updated to Waffles <version>". Lines starting with # are ignored. Rewrite before each release.
-Use + beside your chat provider to connect another app.
-The chat menu now lists providers above people.
+Find chat apps by their logos in the sidebar.
+Use + next to the logos to manage connections, or + beside Chats to message or invite someone.

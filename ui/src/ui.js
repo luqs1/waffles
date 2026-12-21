@@ -40,7 +40,7 @@ export function mount(root, conn) {
     replyTo: null,
     observe: null, // assist id shown in "what it did"
     observeFollow: params.get('observe') === '1',
-    menu: params.get('menu') === '1',
+    menu: params.get('menu') === '1' ? '1' : false,
     canBridge: false, // can this host link WhatsApp/Slack? (bridge-gate.js; hidden until known)
     link: null, // { network, phase: 'loading'|'qr'|'linked'|'error', qr, error, expiresAt }
     notice: null,
@@ -194,7 +194,7 @@ export function mount(root, conn) {
     }
     return av(other(c), size)
   }
-  const chip = (n, label = netName(n)) => (n ? `<span class="net net-${esc(n)}" title="On ${esc(netName(n))}">${netGlyph(n, 11)}<span>${esc(label)}</span></span>` : '')
+  const chip = (n, label = netName(n)) => (n ? `<span class="net net-${esc(n)}" title="On ${esc(netName(n))}">${netGlyph(n, 13)}<span>${esc(label)}</span></span>` : '')
   function preview(c) {
     const m = helpers.lastMessage(S, c.id)
     if (!m) return ''
@@ -282,7 +282,7 @@ export function mount(root, conn) {
     if (picker.innerHTML !== options) picker.innerHTML = options
     if (picker.value !== ui.provider) picker.value = ui.provider
     // Variant B: one row of chips that scrolls sideways, never wraps.
-    const chipHTML = (n, label) => `<button class="pchip ${n ? `net-ink-${esc(n)}` : ''}" data-prov="${esc(n)}" aria-pressed="${providers.length === 1 || ui.provider === n}">${n ? netGlyph(n, 12) : ''}<span>${esc(label)}</span></button>`
+    const chipHTML = (n, label) => `<button class="pchip ${n ? `net-ink-${esc(n)}` : ''}" data-prov="${esc(n)}" aria-pressed="${providers.length === 1 || ui.provider === n}">${n ? netGlyph(n, 16) : ''}<span>${esc(label)}</span></button>`
     // Redrawn only when the providers change, so focus and the scroll position stay put.
     const key = [ui.canBridge, ...providers].join(',')
     if (chipsEl.dataset.key !== key) {
@@ -525,7 +525,7 @@ export function mount(root, conn) {
     const readOnly = !!n
     // Windows: WhatsApp encrypts the words there, so a chat shows who wrote and when, and says so.
     const activity = !!(n && S.bridges?.[n]?.activityOnly)
-    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 11)}</span><span>${esc((activity ? `Partial support on Windows. Message text coming soon! ` : '') + (readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
+    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 13)}</span><span>${esc((activity ? `Partial support on Windows. Message text coming soon! ` : '') + (readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
     $('.bridge-line').hidden = !n
     $('.composer').hidden = readOnly
     const r = ui.replyTo && (S.messages[c.id] || []).find((m) => m.id === ui.replyTo)
@@ -605,13 +605,18 @@ export function mount(root, conn) {
     // Only on Linux: a node without the desktop app (the hosted one) says not_set_up too, and there the
     // row leads to the desktop app.
     const waHere = wa.st === 'linked' || !(ui.noWhatsApp && onLinux())
-    const ppl = people()
-    el.innerHTML = `${ui.canBridge ? `<div class="mn-k">Bring in your other chats</div>
+    const providers = ui.canBridge ? `<div class="mn-k">Bring in your other chats</div>
       ${waHere ? `<button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? esc(bridgeNote('whatsapp')) || `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : S.bridges?.whatsapp?.activityOnly ? 'Activity only on Windows (no message text)' : `Uses WhatsApp on ${THIS}`}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
       ${gp.menuLine('whatsapp')}
       <button class="mn-row" data-link="slack"><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? esc(bridgeNote('slack')) || `Reading ${esc(sl.account || 'your workspace')}` : S.bridges?.slack?.available ? `Uses Slack on ${THIS}` : 'Read-only, through a small app you add'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       ${gp.menuLine('slack')}
-      ${MORE_SOURCES.map((n) => { const r = sourceRow(n, S.bridges?.[n], { THIS, note: bridgeNote(n) }); return r ? `<button class="mn-row" data-link="${n}"><span class="mn-ic net-bg-${n}">${netGlyph(n, 14)}</span><span class="mn-b"><b>${esc(r.title)}</b><small>${esc(r.note)}</small></span>${r.linked ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>${gp.menuLine(n)}` : '' }).join('')}` : ''}
+      ${MORE_SOURCES.map((n) => { const r = sourceRow(n, S.bridges?.[n], { THIS, note: bridgeNote(n) }); return r ? `<button class="mn-row" data-link="${n}"><span class="mn-ic net-bg-${n}">${netGlyph(n, 14)}</span><span class="mn-b"><b>${esc(r.title)}</b><small>${esc(r.note)}</small></span>${r.linked ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>${gp.menuLine(n)}` : '' }).join('')}` : ''
+    if (ui.menu === 'providers') {
+      el.innerHTML = providers
+      return
+    }
+    const ppl = people()
+    el.innerHTML = `${providers}
       ${ppl.length ? `<div class="mn-k${ui.canBridge ? ' mn-sep' : ''}">Message someone</div><div class="mn-people">${ppl.map((u) => `<button class="mn-row" data-dm="${esc(u.id)}">${av(u, 30)}<span class="mn-b"><b>${esc(u.name || u.email || 'Someone')}</b><small>Start a chat</small></span>${I.chev}</button>`).join('')}</div>` : ''}
       <button class="mn-row" data-invite="1"><span class="mn-ic mn-inv">${I.link}</span><span class="mn-b"><b>Invite someone</b><small>Get a link for a friend to join you</small></span>${I.chev}</button>
       ${ui.invite ? `<div class="mn-invite">${inviteHTML()}</div>` : ''}`
@@ -1212,11 +1217,11 @@ export function mount(root, conn) {
     }
     if (d.closeSheet) { ui.observeFollow = false; ui.observe = null; return layout() === 'compact' ? renderCompact() : renderSheet() }
     if (d.menu) {
-      ui.menu = !ui.menu
+      ui.menu = ui.menu === d.menu ? false : d.menu
       renderMenu()
       if (ui.menu) {
         $('.menu').scrollTop = 0
-        refreshContacts()
+        if (ui.menu !== 'providers') refreshContacts()
         refreshBridges()
       }
       return
