@@ -63,7 +63,7 @@ Browser tabs and cloud API connections are outside this table.
 | Local MCP server and CLI | Yes | Yes | Yes |
 | Chat overlays | [WhatsApp, Slack, Discord and Teams](node/mac-app/Sources/Overlay.swift) | [WhatsApp only](node/win-app/WinOverlay.cs) | No |
 
-The new onboarding flow is in a local Mac build only. It’s pending on Windows and Linux. The setup steps below apply to the published apps.
+On Mac and Windows, review local capture and usage sharing, then create an account or sign in. Windows shows the available desktop apps after sign-in. On either platform, connect your AI and check the CLI from the menu bar or system tray.
 
 ## Get started
 

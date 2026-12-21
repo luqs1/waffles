@@ -1,4 +1,5 @@
 # What changed in this build, for people on Windows: one plain line each, at most three.
 # node/build.sh puts them in waffles-windows.json ("notes"); the tray app shows them once after it updates.
-Waffles now uses midnight blue buttons and dark red highlights.
-Chat overlays now use midnight blue with a light outline.
+The new sign-in screen explains how your agents can talk to your teammates’ agents.
+Choose local chat apps and connect your AI from the Waffles tray menu.
+Check that the Waffles command works in a new terminal.

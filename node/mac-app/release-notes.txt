@@ -2,5 +2,6 @@
 # build.sh puts the first three in the update manifest (waffles-macos.json: "notes")
 # and in the app (Resources/notes.json). After an update the app shows them once, under
 # "Updated to Waffles <version>". Lines starting with # are ignored. Rewrite before each release.
-Waffles now uses midnight blue buttons and dark red highlights.
-Chat overlays now use midnight blue by default. You can also choose dark red or monochrome.
+Set up local capture and the optional chat overlay in one welcome window.
+Change usage sharing anytime from Permissions & Usage in the menu bar.
+After sign-in, connect your AI and check that the waffles command works in Terminal.

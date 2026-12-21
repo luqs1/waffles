@@ -144,8 +144,7 @@ own chats and reports WhatsApp as `wa_needs_app`, reading nothing.
 - On 15–26, until the person has chosen, the app starts its node with
   `WAFFLES_WA_HOLD=1`: the node reads nothing from WhatsApp and reports
   `wa_needs_access`. Once they are signed in (the moment WhatsApp could start
-  coming in) the app opens its walk-through: **Open Privacy Settings**, **Ask
-  Each Time Instead** (then macOS's own question, now and at every start), or
+  coming in) the app opens its walk-through with **Open Privacy Settings** or
   **Not Now** (stays in the menu). With Full Disk Access already on, or on
   macOS 12–14 and 27+, there is no hold.
 - The app's icon in that window can be dragged into the Full Disk Access list
@@ -164,7 +163,7 @@ own chats and reports WhatsApp as `wa_needs_app`, reading nothing.
   (no question is asked there).
 - It opens the walk-through by itself only then, when macOS refused the read
   (once per run), and once ever when it reads but macOS will keep asking
-  (not for someone who chose Ask Each Time). Otherwise it is a menu item.
+  (unless an earlier version saved a per-launch preference). Otherwise it is a menu item.
 
 `<app> --probe` prints `{"fullDiskAccess":…}` for whoever is responsible for
 the process (run from a terminal, that is the terminal).

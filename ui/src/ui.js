@@ -114,7 +114,7 @@ export function mount(root, conn) {
     // WhatsApp's first import is all of it (a big account is ~190,000 messages): say what is happening.
     if (b.importing && n === 'whatsapp') return `Bringing in all your WhatsApp history, newest chats first: ${count(b.importing.done)} of ${count(b.importing.total)} messages. Use Waffles meanwhile; it carries on by itself.`
     if (b.importing) return `Bringing in your ${netName(n)} history: ${count(b.importing.done)} of ${count(b.importing.total)} ${n === 'slack' ? 'conversations' : 'messages'}`
-    return b.stalled?.message || b.error?.message || (b.activityOnly ? 'Activity only: no message text on Windows' : '')
+    return b.stalled?.message || b.error?.message || (b.activityOnly ? 'WhatsApp • Partial. Message text coming soon!' : '')
   }
   // People you can message on Waffles: not you, not someone who only exists
   // on a bridge (WhatsApp, Slack…), and (for the menu) no DM with them yet.
@@ -519,7 +519,7 @@ export function mount(root, conn) {
     const readOnly = !!n
     // Windows: WhatsApp encrypts the words there, so a chat shows who wrote and when, and says so.
     const activity = !!(n && S.bridges?.[n]?.activityOnly)
-    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 11)}</span><span>${esc((activity ? `Activity only: ${netName(n)} on Windows doesn't let Waffles read message text. ` : '') + (readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
+    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 11)}</span><span>${esc((activity ? `Partial support on Windows. Message text coming soon! ` : '') + (readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
     $('.bridge-line').hidden = !n
     $('.composer').hidden = readOnly
     const r = ui.replyTo && (S.messages[c.id] || []).find((m) => m.id === ui.replyTo)
@@ -1246,16 +1246,19 @@ export function gateHTML(err = {}, { fatal = false } = {}) {
   let code = data.userCode || ''
   if (!code && url) { try { code = new URL(url).searchParams.get('code') || '' } catch {} }
   const waiting = (t) => `<p class="gate-wait"><span class="ell"><i></i><i></i><i></i></span>${t}</p>`
-  const lede = '<p class="gate-lede">Let your AI see your conversations and <em>talk to your friends’ agents.</em></p>'
   let body
   if (signedOut && url) {
-    body = `${lede}
-      <button class="btn-dark gate-btn" data-gate-open="${esc(url)}">Link ${THIS}</button>
+    body = `<h2 class="gate-lede">Give your agents <em>an address</em></h2>
+      <div class="gate-account">
+        <p>Create a Waffles account so your agents can communicate with your teammates' agents, on your behalf.</p>
+        <p>Don't clutter your conversations with prompts and slop - give your agents their own space to chat.</p>
+      </div>
+      <button class="btn-dark gate-btn" data-gate-open="${esc(url)}">Create account or sign in</button>
       ${code ? `<div class="gate-code"><small>Check the page shows this code</small><b>${esc(code)}</b></div>` : ''}
-      <p class="gate-hint">Opens Waffles in your browser. Sign in, check the code matches, and click <b>Link ${THIS}</b>. This screen moves on by itself.</p>
+      <p class="gate-hint">In your browser, ${code ? 'check that the code matches, then ' : ''}click <b>Link ${THIS}</b>.</p>
       ${waiting(`Waiting for you to link ${THIS}`)}`
   } else if (signedOut) {
-    body = `${lede}<h2 class="gate-h">Can’t reach the <em>Waffles server</em></h2><p class="gate-hint">${THIS[0].toUpperCase() + THIS.slice(1)} isn’t signed in yet, and signing in needs the internet. Check your connection.</p>${waiting('Trying again')}`
+    body = `<h2 class="gate-h">Can’t reach the <em>Waffles server</em></h2><p class="gate-hint">${THIS[0].toUpperCase() + THIS.slice(1)} isn’t signed in yet, and signing in needs the internet. Check your connection.</p>${waiting('Trying again')}`
   } else if (!fatal) {
     body = `<h2 class="gate-h">Waffles isn’t running <em>on ${THIS}</em></h2>
       <p class="gate-hint">Start it in Terminal, and it will keep running whenever you log in:</p>

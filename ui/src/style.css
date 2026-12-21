@@ -710,7 +710,9 @@ body { font-size: 13.5px; color: var(--ink); }
 .gate-t { border:0; padding:0; }
 .gate-t svg { width:128px; }
 .gate-lede { font-size:clamp(23px,6vw,27px); line-height:1.14; letter-spacing:-.04em; text-wrap:balance; color:var(--ink); margin:22px 0 26px; }
-.gate-lede:has(+ .gate-h) { font-size:19px; margin-bottom:6px; }
+.gate-account { margin:-10px 0 22px; font: 15px/1.45 var(--sans); color:var(--ink2); text-wrap:pretty; }
+.gate-account p { margin:0; }
+.gate-account p + p { margin-top:10px; }
 .gate-code { width:100%; padding:15px; border-radius:8px; background:var(--sand); box-shadow:var(--stack); margin:22px 0 10px; }
 .li-top time,.tl time,.pc-audit time,.dg-list time,.metarow time { font:11px/1.4 var(--mono); }
 .gate-code b { background:transparent; color:var(--ink); border:0; padding:0; }

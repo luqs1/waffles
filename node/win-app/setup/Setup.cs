@@ -188,10 +188,10 @@ namespace WafflesSetup {
           try { Steps.Install(m => BeginInvoke((Action)(() => body.Text = m))); } finally { Program.Give(); }
         });
         title.Text = "Waffles is installed";
-        body.Text = "Sign in, in the Waffles window that just opened: it sends you to your browser and comes back by itself.\n\n"
+        body.Text = "Continue in the Waffles window to set up local capture, sign in and connect your AI.\n\n"
           + "Waffles sits in the tray by the clock and starts when you sign in to Windows.\n\n"
-          + "WhatsApp on Windows: activity only. Waffles sees who wrote and when, not the words (WhatsApp for Windows keeps them encrypted).";
-        // The window: sign-in is the first thing it asks.
+          + "Slack, Discord and Teams (experimental) support local capture. WhatsApp is partial. Message text coming soon!";
+        // Open the desktop app for setup.
         try { Process.Start(new ProcessStartInfo(P.App) { UseShellExecute = false, WorkingDirectory = P.Bin }); } catch (Exception x) { P.Say("open: " + x.Message); }
       } catch (Exception x) {
         P.Say("install failed: " + x);

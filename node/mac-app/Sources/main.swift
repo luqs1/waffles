@@ -17,6 +17,7 @@
 //   <app> --show-guide choose|blocked|every|files   the walk-through on screen, nothing else (files: the macOS 27 route)
 
 import AppKit
+import SwiftUI
 
 if AppConfig.args.contains("--probe") {
   print(Permissions.probeJSON())
@@ -37,7 +38,7 @@ if !ShellWindow.offscreen && !ShellWindow.guideOnly && !AppConfig.args.contains(
   Install.settle()
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
   private var statusItem: NSStatusItem!
   private let node = NodeSupervisor()
   private let updater = Updater()
@@ -82,8 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     permissions = PermissionController(
       // Full Disk Access just went on: a fresh node reads without being asked.
       onGranted: { [weak self] in self?.grantedAt = Date(); self?.node.restart() },
-      // They chose the system question: let the node read now (macOS asks).
-      onAskEachTime: { [weak self] in self?.node.restart() },
       // macOS 27: back from Files & Folders. Reading again asks nothing there, so just try.
       onReturned: { [weak self] in
         guard let self, Permissions.route == .filesAndFolders, self.permissions.need == .blocked else { return }
@@ -130,6 +129,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     DistributedNotificationCenter.default().addObserver(forName: showNote, object: nil, queue: .main) { [weak self] _ in self?.showWindow() }
 
+    if AppConfig.isDefaultHome && !AppConfig.args.contains("--self-check") &&
+        !FileManager.default.fileExists(atPath: AppConfig.home + "/node.db") &&
+        UserDefaults.standard.object(forKey: Usage.key) == nil {
+      awaitingSetup = true
+      return showSetup()
+    }
+    startCapture()
+  }
+
+  private var awaitingSetup = false
+  private var setup: NSWindow?
+  @objc private func showSetup() {
+    if setup == nil {
+      let view = Welcome(first: awaitingSetup) { [weak self] sharing in
+        guard let self else { return }
+        UserDefaults.standard.set(sharing && Usage.available, forKey: Usage.key)
+        self.setup?.orderOut(nil)
+        self.setup = nil
+        if self.awaitingSetup {
+          self.awaitingSetup = false
+          UserDefaults.standard.set(true, forKey: "offerConnector")
+          Usage.capture(.setup)
+          UserDefaults.standard.set(true, forKey: "showWindowOnce")
+          self.startCapture()
+        }
+      }
+      let host = NSHostingController(rootView: view)
+      let w = NSWindow(contentViewController: host)
+      w.title = awaitingSetup ? "Welcome to Waffles" : "Permissions & Usage"
+      w.titleVisibility = .hidden
+      w.styleMask = [.titled, .fullSizeContentView]
+      if !awaitingSetup { w.styleMask.insert(.closable) }
+      w.titlebarAppearsTransparent = true
+      w.isReleasedWhenClosed = false
+      w.delegate = self
+      w.setContentSize(host.view.fittingSize)
+      w.center()
+      setup = w
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    setup?.makeKeyAndOrderFront(nil)
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    if notification.object as? NSWindow === setup { setup = nil }
+  }
+
+  private func startCapture() {
+    if !AppConfig.args.contains("--self-check") { Usage.capture(.launch) }
     node.start()
     updater.start()
     // The strip beside WhatsApp, Slack and Discord (Overlay.swift): off unless the person turned it on.
@@ -155,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // my chats". Ask once which they want. Logging out or shutting down never asks.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     let system = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
-    if quitFromMenu || system || node.state == .paused { return .terminateNow }
+    if awaitingSetup || quitFromMenu || system || node.state == .paused { return .terminateNow }
     // Asked to quit while somebody else is in front: System Settings, after
     // Full Disk Access was switched on ("Quit & Reopen", "Quit Now"). Come
     // back by ourselves, so the new permission takes and nothing stops.
@@ -188,11 +236,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // ── Window ──────────────────────────────────────────────────────────────
 
   @objc func showWindow() {
+    if awaitingSetup { return showSetup() }
     if main == nil {
       let m = MainWindowController()
       m.onResume = { [weak self] in self?.node.resume() }
       m.onVisibility = { [weak self] visible in
-        guard !visible else { return }
+        guard !visible else { self?.offerConnector(); return }
         // The note was in front of them: that was its one showing.
         if self?.main?.noteShown == true { UpdateNote.markSeen(); self?.main?.hideNote() }
         self?.updater.applyIfQuiet()
@@ -204,6 +253,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let n = UpdateNote.current, let m = main, !m.noteShown, !ShellWindow.offscreen {
       m.showNote(n) { UpdateNote.markSeen() }
     }
+  }
+
+  private func offerConnector() {
+    guard AppConfig.isDefaultHome, UserDefaults.standard.bool(forKey: "offerConnector"),
+          node.state == .running, node.user != nil, main?.isVisible == true,
+          !permissions.isVisible, setup == nil, main?.window.attachedSheet == nil else { return }
+    showConnector()
+  }
+
+  @objc private func showConnector() {
+    guard !awaitingSetup else { return }
+    // Clear before showWindow, which calls onVisibility synchronously.
+    UserDefaults.standard.removeObject(forKey: "offerConnector")
+    if main?.isVisible != true { showWindow() }
+    guard let parent = main?.window, parent.attachedSheet == nil else { return }
+    let view = Connect { [weak parent] in
+      if let sheet = parent?.attachedSheet { parent?.endSheet(sheet) }
+    }
+    let sheet = NSWindow(contentViewController: NSHostingController(rootView: view))
+    sheet.title = "Connect your AI"
+    parent.beginSheet(sheet)
   }
 
   @objc func reloadWindow() {
@@ -224,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var whatsappReading: Bool { (node.whatsapp?["status"] as? String) == "linked" }
 
   private func refresh() {
+    defer { offerConnector() }
     if case .failed = updater.phase { main?.endUpdating() }
     main?.update(node: node)
     statusItem.button?.image = Brand.menuBarIcon(hollowDot: node.state != .running)
@@ -248,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lastAccessCheck = Date()
     permissions.update(problem: whatsappProblem, reading: whatsappReading) { [weak self] need in
       guard let self else { return }
+      if self.main?.window.attachedSheet != nil { self.lastAccessKey = ""; return }
       switch need {
       case .choose:
         // The first time WhatsApp can come in, and nothing has been read yet:
@@ -256,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       case .blocked:
         if !self.permissionShownOnce { self.permissionShownOnce = true; self.permissions.show() }
       case .everyLaunch:
-        // Not for someone who chose "Ask Each Time" with the reasons in front of them.
+        // Respect a per-launch preference saved by an earlier release.
         if Permissions.choice != "ask", !UserDefaults.standard.bool(forKey: "fdaGuideShown") {
           UserDefaults.standard.set(true, forKey: "fdaGuideShown")
           self.permissions.show()
@@ -341,6 +413,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       (m ?? menu).addItem(i)
       return i
     }
+    add("Permissions & Usage…", #selector(showSetup))
+    if awaitingSetup {
+      add("Quit Waffles", #selector(quit))
+      return
+    }
+    if AppConfig.isDefaultHome { add("Connect your AI…", #selector(showConnector)) }
     add(statusLine(), nil)
     // Just updated: one row, the first time the menu opens; it opens the window's note (UpdateNote.swift).
     if !(main?.noteShown ?? false), UpdateNote.takeMenuRow() { add("Updated: see what changed", #selector(showWindow)) }
@@ -418,6 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard let o = overlay else { return }
     var s = o.setting
     s.on.toggle()
+    Usage.capture(.overlay)
     o.set(s)
   }
   @objc private func toggleOverlayApp(_ item: NSMenuItem) {

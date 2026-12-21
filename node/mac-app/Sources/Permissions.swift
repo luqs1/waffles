@@ -24,10 +24,7 @@
 //   - The app never opens WhatsApp's files itself: only its node reads, so
 //     there is one program to allow, not one per curious process (the `waffles`
 //     command, Claude's `waffles mcp`, the CLI all go through the node: mac.ts).
-//   - On 15–26, the node is held back (WAFFLES_WA_HOLD) until the person has
-//     chosen, with the reason in front of them: Full Disk Access (asked never
-//     again) or "Ask Each Time" (the system question now, and after every
-//     restart). So the first thing they meet is our explanation, not macOS's.
+//   - On 15–26, new installs hold WhatsApp reads until Full Disk Access is granted.
 //   - Full Disk Access is looked for in a way that can't raise a prompt
 //     (opening the privacy database, which only Full Disk Access allows; on
 //     15–26 that attempt is also what puts Waffles in the Full Disk Access
@@ -144,11 +141,9 @@ final class PermissionController: NSObject, NSWindowDelegate {
   private var titleLabel: NSTextField?
   private var bodyLabel: NSTextField?
   private var stepsStack: NSStackView?
-  private var askButton: NSButton?
   private var timer: Timer?
   private var activeObserver: NSObjectProtocol?
   private let onGranted: () -> Void
-  private let onAskEachTime: () -> Void
   private let onReturned: () -> Void
   private(set) var fullDiskAccess: Bool?
   private(set) var need: Need = .none
@@ -157,12 +152,9 @@ final class PermissionController: NSObject, NSWindowDelegate {
   private var lastProblem: String?
   private var lastReading = false
 
-  // onGranted: Full Disk Access just went on. onAskEachTime: the person chose
-  // the system question instead. onReturned: they came back to Waffles while
-  // this window was open (on macOS 27, the moment to try reading again).
-  init(onGranted: @escaping () -> Void, onAskEachTime: @escaping () -> Void, onReturned: @escaping () -> Void) {
+  // On macOS 27, returning from Settings is the moment to try reading again.
+  init(onGranted: @escaping () -> Void, onReturned: @escaping () -> Void) {
     self.onGranted = onGranted
-    self.onAskEachTime = onAskEachTime
     self.onReturned = onReturned
   }
 
@@ -254,7 +246,6 @@ final class PermissionController: NSObject, NSWindowDelegate {
       t.setAccessibilityLabel(plain)
     }
     if let b = bodyLabel { b.attributedStringValue = Brand.prose(b.stringValue) }
-    askButton?.isHidden = need != .choose
     guard let stepsStack else { return }
     stepsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
     let steps = ff ? [
@@ -327,19 +318,14 @@ final class PermissionController: NSObject, NSWindowDelegate {
 
     let open = PaperButton("Open Privacy Settings", target: self, action: #selector(openSettings), primary: true)
     open.keyEquivalent = "\r"
-    let ask = PaperButton("Ask Each Time Instead", target: self, action: #selector(askEachTime))
-    ask.toolTip = "macOS asks “Waffles would like to access data from other apps” now, and again each time Waffles starts."
-    askButton = ask
     let later = NSButton(title: "Not Now", target: self, action: #selector(notNow))
     later.controlSize = .large
     later.isBordered = false
     Brand.style(later, color: Brand.quiet)
-    // Not Now on the left, the way out; the two choices on the right, the main one last.
     let buttons = NSStackView()
     buttons.orientation = .horizontal
     buttons.spacing = 9
     buttons.addView(later, in: .leading)
-    buttons.addView(ask, in: .trailing)
     buttons.addView(open, in: .trailing)
     buttons.translatesAutoresizingMaskIntoConstraints = false
 
@@ -373,11 +359,6 @@ final class PermissionController: NSObject, NSWindowDelegate {
   }
 
   @objc private func openSettings() { NSWorkspace.shared.open(Permissions.paneURL) }
-  @objc private func askEachTime() {
-    Permissions.choice = "ask"
-    close()
-    onAskEachTime()
-  }
   @objc private func notNow() { window?.close() }
 
   // For the build's own pictures.

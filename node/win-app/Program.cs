@@ -272,6 +272,17 @@ namespace Waffles {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 5000 };
     readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 60000 };
     MainWindow window;
+    SetupWindow setup;
+    bool first = SetupState.First;
+    void ShowSetup(bool sources) {
+      if (setup != null && !setup.IsDisposed) { setup.Present(); return; }
+      if (sources && last?.SignedIn != true) { OpenWindow(); return; }
+      setup = new SetupWindow(api, sources ? last.Base : null, first, () => {
+        if (first) { first = false; OpenWindow(); }
+      });
+      setup.Present();
+      if (sources) SetupState.Dismiss();
+    }
     Health last;
     Dictionary<string, object> status, whatsapp;
     bool paused;
@@ -287,10 +298,11 @@ namespace Waffles {
       try { WinOverlay.Start(api); } catch { }
       tray.BalloonTipClicked += (s, e) => { if (NotePending()) ShowNote(); else OpenWindow(); };
       tray.Visible = true;
+      if (!first) SetupState.Capture("windows_app_started");
       node.Start(SomeoneElsesNode);
       timer.Tick += async (s, e) => await Refresh();
       timer.Start();
-      updater.Quiet = () => window == null || window.IsDisposed || !window.Visible;
+      updater.Quiet = () => (window == null || window.IsDisposed || !window.Visible) && (setup == null || setup.IsDisposed);
       updater.Changed = () => { };
       updates.Tick += async (s, e) => { updates.Interval = 6 * 3600 * 1000; await updater.Check(false); };
       updates.Start();
@@ -317,6 +329,7 @@ namespace Waffles {
       if (whatsapp != null && (whatsapp.TryGetValue("status", out var st) ? st as string : null) == "linked") SayActivityOnlyOnce();
       tray.Text = h.Connected ? "Waffles: connected" : "Waffles";
       PromoteTrayIconOnce();
+      if (!first && h.SignedIn && window?.Visible == true && SetupState.Offer && (setup == null || setup.IsDisposed)) ShowSetup(true);
     }
 
     static T Get<T>(Dictionary<string, object> d, string k) where T : class => d != null && d.TryGetValue(k, out var v) ? v as T : null;
@@ -332,7 +345,7 @@ namespace Waffles {
       return last.Connected ? "Connected" : "Not connected to the server yet";
     }
 
-    // WhatsApp on Windows: activity only (who and when), said plainly.
+    // WhatsApp on Windows: partial (who and when), said plainly.
     string WhatsAppLine() {
       if (last == null || !last.SignedIn) return null;
       var w = whatsapp;
@@ -340,7 +353,7 @@ namespace Waffles {
       var code = Get<string>(Get<Dictionary<string, object>>(w, "error"), "code");
       if (st == "linked") {
         var imp = Get<Dictionary<string, object>>(w, "importing");
-        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : "WhatsApp: activity only (who and when, not the words)";
+        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : "WhatsApp: partial (activity only)";
       }
       if (code == "wa_not_installed") return "WhatsApp: the app isn't installed";
       return null; // not connected and nothing wrong: the window's + menu offers it
@@ -376,6 +389,10 @@ namespace Waffles {
       menu.Items.Add(new ToolStripSeparator());
       if (NotePending()) Add(menu, "Updated: see what changed", ShowNote);
       if (updater.State == Updater.Phase.Ready) Add(menu, $"Restart to update to Waffles {updater.Version} ({updater.Build})", updater.Apply);
+      if (Config.IsDefaultHome) {
+        Add(menu, "Local capture and usage…", () => ShowSetup(false));
+        if (last?.SignedIn == true) Add(menu, "Connect apps and AI…", () => ShowSetup(true));
+      }
       Add(menu, "Open Waffles", OpenWindow).Font = new Font(menu.Font, FontStyle.Bold);
       var a = Agent;
       if (a != null && last != null && last.SignedIn && !paused) {
@@ -447,6 +464,7 @@ namespace Waffles {
     }
 
     async void OpenWindow() {
+      if (first) { ShowSetup(false); return; }
       if (window == null || window.IsDisposed) window = new MainWindow();
       var h = last ?? await api.HealthAsync();
       try { await window.ShowPage(h?.Base); } catch (Exception ex) { MessageBox.Show("Waffles can't show its window: " + ex.Message + "\n\nThe WebView2 Runtime may be missing: https://go.microsoft.com/fwlink/p/?LinkId=2124703", "Waffles"); }
@@ -519,7 +537,7 @@ namespace Waffles {
       var flag = Path.Combine(Config.Home, "win-activity-only-told");
       if (File.Exists(flag)) return;
       try { File.WriteAllText(flag, DateTime.UtcNow.ToString("o")); } catch { }
-      tray.ShowBalloonTip(10000, "WhatsApp on Windows: activity only", "Waffles can see who wrote and when in your WhatsApp chats on this PC, not what they said: WhatsApp for Windows keeps the words encrypted.", ToolTipIcon.Info);
+      tray.ShowBalloonTip(10000, "WhatsApp on Windows: partial", "See who wrote, when and in which chat. Message text coming soon!", ToolTipIcon.Info);
     }
 
     [STAThread]
