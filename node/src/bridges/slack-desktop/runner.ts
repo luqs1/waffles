@@ -57,6 +57,19 @@ export class DesktopRunner {
     return Object.entries(this.st.teams).filter(([id]) => !this.st.ignored?.includes(id)).map(([team, t]) => ({ team, name: t.name, conversations: t.followed.length }))
   }
 
+  // Hand over the whole cache again, as history: chats switched back on lost
+  // their messages here. What is new or edited since the last look goes first,
+  // as such; the node keeps one of each. If it isn't taking messages now, the
+  // next look offers them.
+  async reread(): Promise<void> {
+    await this.look(true)
+    this.seen.clear()
+    this.lastSig = ''
+    for (const t of Object.values(this.st.teams)) { t.firstDone = false; t.sentUnread = {} }
+    this.host.save(true)
+    await this.look(true)
+  }
+
   // One look. Returns how many new messages were handed over.
   async look(force = false): Promise<number> {
     if (this.running) return 0

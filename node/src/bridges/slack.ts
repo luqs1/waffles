@@ -486,6 +486,12 @@ export class SlackBridge implements Bridge {
     }
     this.save(true)
     for (const r of this.runners.values()) r.wake()
+    // The app's own cache: all it holds, whatever the bounds.
+    if (this.desktopOn) {
+      const d = this.desktopRunner()
+      await d.reread()
+      for (const w of d.teams()) if (!this.state.teams?.[w.team]) total += w.conversations
+    }
     return { total }
   }
 }

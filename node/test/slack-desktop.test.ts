@@ -177,6 +177,24 @@ describe('the local route', () => {
     expect(r2.updates().length).toBeGreaterThan(0) // the rest offered again as history; the node keeps one of each
   })
 
+  test('reading again offers the whole cache as history, and what is new since the last look still as new', async () => {
+    const r = rig({ desktopPollMs: 60_000 })
+    await r.b.link()
+    const all = r.messages().map((m) => m.id).sort()
+    r.batches.length = 0
+    r.d.msg('DANA', { user: 'UANA', text: 'just now', ts: dts() })
+    const old = Object.values(r.d.state.messages.GMP)[0] as any
+    old.text = 'drinks saturday?'
+    old.edited = { user: 'UBEN', ts: dts() }
+    r.write()
+    expect(await r.b.reimport()).toEqual({ total: 3 })
+    expect(r.messages().find((m) => m.text === 'just now')!.history).toBeUndefined()
+    expect(r.updates().map((m) => m.text)).toContain('drinks saturday?')
+    const again = r.batches.filter((x) => x.history).flatMap((x) => x.messages)
+    expect(again.map((m) => m.id)).toEqual(expect.arrayContaining(all))
+    expect(again.every((m) => m.history)).toBe(true)
+  })
+
   test('the Slack app closed: says new messages wait for it', async () => {
     const r = rig({ appRunning: () => false })
     await r.b.link()
@@ -258,6 +276,22 @@ describe('the local route through the node', () => {
       expect(dm.unread?.u_me ?? dm.unread).toBe(1)
       expect((await rpc('bridge', { op: 'status', network: 'slack' })).here).toEqual({ chats: 3, messages: 6 })
       expect((await rpc('send', { chat: 'sl:T0TEAM:DANA', text: 'hi' }).catch((e) => e)).code).toBe('slack_read_only')
+
+      // Switching chats off removes their messages; on again brings them back from the same cache.
+      const change = (chats: Record<string, unknown>) => rpc('settings', { action: 'change', changes: { chats: { network: 'slack', ...chats } }, confirm: true })
+      const here = async () => (await rpc('bridge', { op: 'status', network: 'slack' })).here
+      const unread = async () => { const c = (await rpc('state')).chats.find((x: any) => x.id === 'sl:T0TEAM:DANA'); return c?.unread?.u_me ?? c?.unread }
+      await change({ set: 'none' })
+      expect(await here()).toEqual({ chats: 0, messages: 0 })
+      await change({ set: 'all' })
+      expect(await here()).toEqual({ chats: 3, messages: 6 })
+      expect(await unread()).toBe(1)
+      // One chat: it comes back, and the others don't come in twice.
+      await change({ disconnect: ['sl:T0TEAM:DANA'] })
+      expect(await here()).toEqual({ chats: 2, messages: 3 })
+      await change({ connect: ['sl:T0TEAM:DANA'] })
+      expect(await here()).toEqual({ chats: 3, messages: 6 })
+      expect(await unread()).toBe(1)
     } finally {
       await node.stop()
       fake.stop()

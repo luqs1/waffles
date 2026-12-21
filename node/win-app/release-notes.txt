@@ -1,2 +1,2 @@
 Waffles for Windows (alpha)
-Waffles chats now show the Waffles icon.
+Slack chats you switch off and on again now get their messages back.
