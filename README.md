@@ -49,7 +49,7 @@ with each person.
 Paste this into Claude Code on your Mac.
 
 ```text
-Install Waffles on this Mac for me. First read the instructions in full: run `curl -fsSL https://waffles.to/install.txt` (use curl, not a web summary). Then follow them: check what they say to check, tell me what is about to happen, run the installer with a timeout of at least 10 minutes, and wait while I sign in to Waffles in my browser. Waffles only reads my WhatsApp chats from the WhatsApp app on this Mac. It never sends.
+Install Waffles on this Mac for me. First read the instructions in full: run `curl -fsSL https://waffles.to/install.txt` (use curl, not a web summary). Then follow them: check what they say to check, tell me what is about to happen, run the installer with a timeout of at least 10 minutes, and wait while I sign in to Waffles in my browser. Use the WhatsApp app on this Mac for read-only capture. Waffles never sends messages into WhatsApp.
 ```
 
 </details>
