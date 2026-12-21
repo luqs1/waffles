@@ -69,11 +69,10 @@ enum AppConfig {
   }
 }
 
-// Brand colours (letters #151515, accent #FF9459
-// on white). Light only: the window is always the light page.
+// The app window uses midnight actions and oxblood emphasis on a light page.
 enum Brand {
   static let ink = NSColor(srgbRed: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1)
-  static let accent = NSColor(srgbRed: 0xFF / 255, green: 0x94 / 255, blue: 0x59 / 255, alpha: 1)
+  static let accent = rgb(0x10, 0x1D, 0x38)
   static let paperLight = NSColor.white
   static let paper = paperLight
 
@@ -84,9 +83,9 @@ enum Brand {
   static let oxblood = rgb(0x73, 0x16, 0x15)
   static let body = rgb(0x41, 0x41, 0x46) // ledes and details
   static let quiet = rgb(0x55, 0x55, 0x55) // a borderless secondary action
-  static let panel = rgb(0xFF, 0xF4, 0xEA) // the steps' paper
-  static let panelEdge = NSColor(srgbRed: 0x52 / 255, green: 0x21 / 255, blue: 0x0B / 255, alpha: 0x20 / 255)
-  static let panelUnder = [rgb(0xF7, 0xC9, 0xA8), rgb(0xFF, 0xEA, 0xD8)] // the sheets under it, 4 and 8 pt down and right
+  static let panel = rgb(0xFA, 0xF7, 0xEF) // the steps' paper
+  static let panelEdge = accent.withAlphaComponent(0.15)
+  static let panelUnder = [rgb(0xE5, 0xDF, 0xD3), rgb(0xF6, 0xF2, 0xE9)] // the sheets under it, 4 and 8 pt down and right
   static let hairline = NSColor(srgbRed: 0x21 / 255, green: 0x18 / 255, blue: 0x09 / 255, alpha: 0x20 / 255)
 
   static func rgb(_ r: Int, _ g: Int, _ b: Int) -> NSColor {
@@ -127,10 +126,10 @@ enum Brand {
     return NSAttributedString(string: s, attributes: [.font: text(size), .foregroundColor: color, .paragraphStyle: p])
   }
 
-  // Button titles in Helvetica Neue. `primary`: the accent fill with a dark title.
+  // Button titles in Helvetica Neue. `primary`: the midnight fill with a white title.
   static func style(_ b: NSButton, primary: Bool = false, color: NSColor = ink) {
     b.font = text(13, primary ? .bold : .medium)
-    b.attributedTitle = NSAttributedString(string: b.title, attributes: [.font: b.font!, .foregroundColor: color])
+    b.attributedTitle = NSAttributedString(string: b.title, attributes: [.font: b.font!, .foregroundColor: primary ? NSColor.white : color])
     if b.isBordered {
       b.bezelStyle = .rounded
       b.bezelColor = primary ? accent : paper // secondary: white, as on paper
@@ -139,20 +138,26 @@ enum Brand {
   }
 }
 
-// A secondary action on paper: white, a hairline edge, 7 pt corners and a
+// A midnight or white button with a hairline edge, 7 pt corners and a
 // soft shadow (Tahoe draws a white bezel with no edge at all). Still an
 // NSButton: Return/Space, the focus ring (drawn to its shape) and VoiceOver
 // work as for any button.
 final class PaperButton: NSButton {
-  convenience init(_ title: String, target: AnyObject?, action: Selector?) {
+  private var primary = false
+  private var fill: NSColor {
+    if primary { return isHighlighted ? Brand.rgb(0x21, 0x36, 0x5B) : Brand.accent }
+    return isHighlighted ? Brand.rgb(0xF4, 0xF1, 0xEC) : Brand.paper
+  }
+  convenience init(_ title: String, target: AnyObject?, action: Selector?, primary: Bool = false) {
     self.init(frame: .zero)
+    self.primary = primary
     self.title = title
     self.target = target
     self.action = action
     isBordered = false
     wantsLayer = true
     focusRingType = .exterior
-    Brand.style(self)
+    Brand.style(self, primary: primary)
     translatesAutoresizingMaskIntoConstraints = false
     heightAnchor.constraint(equalToConstant: 30).isActive = true
   }
@@ -160,7 +165,7 @@ final class PaperButton: NSButton {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     guard let l = layer else { return }
-    l.backgroundColor = Brand.paper.cgColor
+    l.backgroundColor = fill.cgColor
     l.cornerRadius = 7
     l.borderWidth = 1
     l.borderColor = NSColor(white: 0, alpha: 0.13).cgColor
@@ -171,7 +176,7 @@ final class PaperButton: NSButton {
     l.masksToBounds = false
   }
   override var isHighlighted: Bool {
-    didSet { layer?.backgroundColor = (isHighlighted ? Brand.rgb(0xF4, 0xF1, 0xEC) : Brand.paper).cgColor }
+    didSet { layer?.backgroundColor = fill.cgColor }
   }
   override var focusRingMaskBounds: NSRect { bounds }
   override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill() }

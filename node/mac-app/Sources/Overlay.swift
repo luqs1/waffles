@@ -2,7 +2,7 @@
 // the chat app's own window, so people keep messaging there and see their
 // agents' work on the message it is about. Off unless the person turns it on
 // (Settings in the menu, or their AI with their yes: waffles_settings
-// `overlay`); its look is `overlayStyle` (thread, halo, companion, ink) in `overlayTint` (peach, oxblood, midnight, mono). The
+// `overlay`); its look is `overlayStyle` (thread, halo, companion, ink) in `overlayTint` (midnight, oxblood, mono). The
 // setting is $WAFFLES_HOME/overlay.json, which the node writes too (node/src/overlay.ts).
 //
 // What it does, and with which permission:
@@ -55,7 +55,7 @@ struct OverlaySetting: Equatable {
   var on = false
   var apps: [ChatApp: Bool] = [.whatsapp: true, .slack: true, .discord: true, .teams: true]
   var style: OverlayStyleName = .thread
-  var tint: OverlayTint = .peach
+  var tint: OverlayTint = .midnight
 
   static var path: String { AppConfig.home + "/overlay.json" }
   static func read() -> OverlaySetting {
@@ -822,7 +822,7 @@ enum OverlaySelfTest {
       for s in l.sublayers ?? [] { colours(s, &out) }
     }
     let apricot: Set<String> = ["FF9459", "FFD1AD", "E2BFA6"]
-    for tint in OverlayTint.allCases where tint != .peach {
+    for tint in OverlayTint.allCases {
       for dark in [true, false] {
         let th = OverlayTheme(dark: dark, tint: tint)
         let own = Set([th.ink, th.accent, th.sub].compactMap { rgb($0.cgColor) })
@@ -848,7 +848,7 @@ enum OverlaySelfTest {
 enum OverlayRender {
   // `--render-overlay <style> <state> <dark|light> <png> [tint]`: the drawing on the pretend conversation,
   // in its final state (no motion), at twice the size.
-  static func png(style: OverlayStyleName, state: String, dark: Bool, tint: OverlayTint = .peach, to path: String) -> Bool {
+  static func png(style: OverlayStyleName, state: String, dark: Bool, tint: OverlayTint = .midnight, to path: String) -> Bool {
     let g = OverlayMock.geometry(dark: dark)
     let root = CALayer()
     root.frame = CGRect(origin: .zero, size: g.window.size)

@@ -160,7 +160,6 @@ export function readSettings(ctx: SettingsCtx): Json {
     settings.push({
       key: 'overlayTint', label: 'The colour Waffles draws in', value: o.tint,
       explain: {
-        peach: 'peach: apricot strokes.',
         oxblood: 'oxblood: the dark red of the Waffles site; a lighter red on a dark chat.',
         midnight: 'midnight: a near-black blue; a pale blue on a dark chat.',
         mono: 'mono: black on a light chat, white on a dark one.',

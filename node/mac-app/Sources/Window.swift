@@ -357,7 +357,7 @@ private func jsString(_ s: String) -> String {
 final class CoverView: NSView {
   private let title = NSTextField(labelWithString: "")
   private let detail = NSTextField(wrappingLabelWithString: "")
-  let button = NSButton(title: "", target: nil, action: nil)
+  let button = PaperButton("", target: nil, action: nil, primary: true)
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -386,8 +386,6 @@ final class CoverView: NSView {
     detail.isSelectable = false
     detail.preferredMaxLayoutWidth = 340
     detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
-    button.bezelStyle = .rounded
-    button.controlSize = .large
     button.keyEquivalent = "\r"
     let stack = NSStackView(views: [mark, title, detail, button])
     stack.orientation = .vertical

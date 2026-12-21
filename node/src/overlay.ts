@@ -49,14 +49,13 @@ export const OVERLAY_BUNDLES: Record<string, OverlayApp> = {
 export const OVERLAY_STYLES = ['thread', 'halo', 'companion', 'ink'] as const
 export type OverlayStyle = (typeof OVERLAY_STYLES)[number]
 // Its colour, for every style (OverlayDraw.swift OverlayTheme):
-//   peach      the first look: apricot strokes
 //   oxblood    the site's dark red (#731615), a light shade of it on a dark chat
 //   midnight   a near-black blue, a pale blue on a dark chat
 //   mono       black on a light chat, white on a dark one
-export const OVERLAY_TINTS = ['peach', 'oxblood', 'midnight', 'mono'] as const
+export const OVERLAY_TINTS = ['midnight', 'oxblood', 'mono'] as const
 export type OverlayTint = (typeof OVERLAY_TINTS)[number]
 export type OverlaySetting = { on: boolean; apps: Record<OverlayApp, boolean>; style: OverlayStyle; tint: OverlayTint }
-export const OVERLAY_DEFAULT: OverlaySetting = { on: false, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: 'thread', tint: 'peach' }
+export const OVERLAY_DEFAULT: OverlaySetting = { on: false, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: 'thread', tint: 'midnight' }
 export function parseOverlayStyle(v: unknown): OverlayStyle {
   const s = String(v ?? '').trim().toLowerCase()
   if ((OVERLAY_STYLES as readonly string[]).includes(s)) return s as OverlayStyle

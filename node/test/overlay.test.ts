@@ -220,9 +220,9 @@ describe('the setting', () => {
     const home = mkdtempSync(join(tmpdir(), 'waffles-overlay-set-'))
     expect(readOverlay(home)).toEqual(OVERLAY_DEFAULT)
     expect(OVERLAY_DEFAULT.on).toBe(false)
-    expect(parseOverlay('on', OVERLAY_DEFAULT)).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: S, tint: 'peach' })
-    expect(parseOverlay({ slack: false }, { ...OVERLAY_DEFAULT, on: true })).toEqual({ on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: S, tint: 'peach' })
-    expect(parseOverlay('whatsapp,-discord', OVERLAY_DEFAULT)).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: false, teams: true }, style: S, tint: 'peach' })
+    expect(parseOverlay('on', OVERLAY_DEFAULT)).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: S, tint: 'midnight' })
+    expect(parseOverlay({ slack: false }, { ...OVERLAY_DEFAULT, on: true })).toEqual({ on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: S, tint: 'midnight' })
+    expect(parseOverlay('whatsapp,-discord', OVERLAY_DEFAULT)).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: false, teams: true }, style: S, tint: 'midnight' })
     expect(() => parseOverlay('sometimes', OVERLAY_DEFAULT)).toThrow()
     writeOverlay(home, { on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: 'halo', tint: 'mono' })
     expect(readOverlay(home)).toEqual({ on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: 'halo', tint: 'mono' })
@@ -238,18 +238,22 @@ describe('the setting', () => {
     require('node:fs').writeFileSync(overlayFile(home), JSON.stringify({ on: true, apps: { whatsapp: true } }))
     expect(readOverlay(home).style).toBe('thread')
   })
-  test('tints: each one by name, nothing else; an old file without one reads as peach', () => {
-    expect([...OVERLAY_TINTS]).toEqual(['peach', 'oxblood', 'midnight', 'mono'])
+  test('tints: each one by name, nothing else; unknown and retired tints use midnight', () => {
+    expect([...OVERLAY_TINTS]).toEqual(['midnight', 'oxblood', 'mono'])
     for (const t of OVERLAY_TINTS) {
       expect(parseOverlayTint(` ${t.toUpperCase()} `)).toBe(t)
       expect(parseOverlay({ tint: t }, OVERLAY_DEFAULT).tint).toBe(t)
     }
-    expect(() => parseOverlayTint('yellow')).toThrow(/peach, oxblood, midnight, mono/)
+    expect(() => parseOverlayTint('yellow')).toThrow(/midnight, oxblood, mono/)
     // Turning it on or off keeps the tint.
-    expect(parseOverlay('off', { ...OVERLAY_DEFAULT, on: true, tint: 'midnight' }).tint).toBe('midnight')
+    expect(parseOverlay('off', { ...OVERLAY_DEFAULT, on: true, tint: 'oxblood' }).tint).toBe('oxblood')
     const home = mkdtempSync(join(tmpdir(), 'waffles-overlay-tint-'))
-    require('node:fs').writeFileSync(overlayFile(home), JSON.stringify({ on: true, style: 'ink', tint: 'glitter' }))
-    expect(readOverlay(home)).toMatchObject({ style: 'ink', tint: 'peach' })
+    for (const tint of [undefined, 'glitter', 'peach']) {
+      const original = JSON.stringify({ on: true, apps: { slack: false }, style: 'ink', tint })
+      require('node:fs').writeFileSync(overlayFile(home), original)
+      expect(readOverlay(home)).toMatchObject({ on: true, apps: { slack: false }, style: 'ink', tint: 'midnight' })
+      expect(readFileSync(overlayFile(home), 'utf8')).toBe(original)
+    }
   })
 })
 
@@ -384,7 +388,7 @@ describe('on a node, with a real exchange between two agents', () => {
     expect(existsSync(overlayFile(home))).toBe(false)
     const yes = (await node.call('settings', { action: 'change', changes: { overlay: 'on' }, confirm: true }, { person: false })) as any
     expect(yes.changed).toBe(true)
-    expect(JSON.parse(readFileSync(overlayFile(home), 'utf8'))).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: 'thread', tint: 'peach' })
+    expect(JSON.parse(readFileSync(overlayFile(home), 'utf8'))).toEqual({ on: true, apps: { whatsapp: true, slack: true, discord: true, teams: true }, style: 'thread', tint: 'midnight' })
     // The style changes at once, from the CLI or their AI, without a yes; a wrong name changes nothing.
     const st = (await node.call('settings', { action: 'change', changes: { overlayStyle: 'companion' } }, { person: false })) as any
     expect(st.changed).toBe(true)
@@ -398,14 +402,14 @@ describe('on a node, with a real exchange between two agents', () => {
     const tn = (await node.call('settings', { action: 'change', changes: { overlayTint: 'oxblood', overlayStyle: 'ink' } }, { person: false })) as any
     expect(tn.changed).toBe(true)
     expect(readOverlay(home)).toMatchObject({ on: true, style: 'ink', tint: 'oxblood' })
-    await expect(node.call('settings', { action: 'change', changes: { overlayTint: 'yellow' } }, { person: false })).rejects.toThrow(/peach, oxblood, midnight, mono/)
+    await expect(node.call('settings', { action: 'change', changes: { overlayTint: 'yellow' } }, { person: false })).rejects.toThrow(/midnight, oxblood, mono/)
     expect((await node.call('settings', { action: 'read' }, { person: false }) as any).settings.find((x: any) => x.key === 'overlayTint')).toMatchObject({ value: 'oxblood' })
-    await node.call('settings', { action: 'change', changes: { overlayStyle: 'thread', overlayTint: 'peach' } }, { person: false })
+    await node.call('settings', { action: 'change', changes: { overlayStyle: 'thread', overlayTint: 'midnight' } }, { person: false })
     const read = (await node.call('settings', { action: 'read' })) as any
     expect(read.settings.find((s: any) => s.key === 'overlay')).toMatchObject({ value: { on: true } })
     // Turning it off (or one app off) needs nobody's yes.
     const off = (await node.call('settings', { action: 'change', changes: { overlay: { slack: false } } }, { person: false })) as any
     expect(off.changed).toBe(true)
-    expect(readOverlay(home)).toEqual({ on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: 'thread', tint: 'peach' })
+    expect(readOverlay(home)).toEqual({ on: true, apps: { whatsapp: true, slack: false, discord: true, teams: true }, style: 'thread', tint: 'midnight' })
   })
 })

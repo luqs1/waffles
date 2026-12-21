@@ -90,10 +90,8 @@ final class OverlayPermissionController: NSObject, NSWindowDelegate {
       steps.leadingAnchor.constraint(equalTo: paper.content.leadingAnchor), steps.trailingAnchor.constraint(equalTo: paper.content.trailingAnchor),
     ])
 
-    let open = NSButton(title: "Open Privacy Settings", target: self, action: #selector(openSettings))
+    let open = PaperButton("Open Privacy Settings", target: self, action: #selector(openSettings), primary: true)
     open.keyEquivalent = "\r"
-    open.controlSize = .large
-    Brand.style(open, primary: true)
     let later = NSButton(title: "Not Now", target: self, action: #selector(notNow))
     later.controlSize = .large
     later.isBordered = false

@@ -325,10 +325,8 @@ final class PermissionController: NSObject, NSWindowDelegate {
       steps.leadingAnchor.constraint(equalTo: paper.content.leadingAnchor), steps.trailingAnchor.constraint(equalTo: paper.content.trailingAnchor),
     ])
 
-    let open = NSButton(title: "Open Privacy Settings", target: self, action: #selector(openSettings))
+    let open = PaperButton("Open Privacy Settings", target: self, action: #selector(openSettings), primary: true)
     open.keyEquivalent = "\r"
-    open.controlSize = .large
-    Brand.style(open, primary: true)
     let ask = PaperButton("Ask Each Time Instead", target: self, action: #selector(askEachTime))
     ask.toolTip = "macOS asks “Waffles would like to access data from other apps” now, and again each time Waffles starts."
     askButton = ask

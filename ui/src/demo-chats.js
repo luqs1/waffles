@@ -69,7 +69,7 @@ function source(network, list, user, now) {
   const chat = (c, i) => ({ id: c.id, kind: c.kind, title: c.title, transport: network, members: c.kind === 'dm' ? [user, other(c, i)] : [user, ...PEOPLE.map(pid)], sees: { [user]: true }, unread: { [user]: c.unread }, ...(network === 'whatsapp' ? { readThereOnly: true } : {}), ...(c.muted ? { muted: true } : {}), ...(c.archived ? { archived: true } : {}) })
   const messages = (c, i) => [3, 2, 1, 0].map((k) => ({ id: `${c.id}-m${k}`, chatId: c.id, from: c.mineAt && k === 1 ? user : c.kind === 'dm' ? other(c, i) : pid(PEOPLE[(i + k) % PEOPLE.length]), kind: 'text', text: LINES[(i * 3 + k) % LINES.length], ts: c.lastAt - k * 600_000, via: network, reactions: {} }))
   const users = Object.fromEntries([
-    ...PEOPLE.map((p, i) => [pid(p), { id: pid(p), name: p, bridge: network, status: 'bridged', color: ['#2B8A3E', '#1971C2', '#C2255C', '#E67700', '#7048E8', '#0B7285'][i] }]),
+    ...PEOPLE.map((p, i) => [pid(p), { id: pid(p), name: p, bridge: network, status: 'bridged', color: ['#2B8A3E', '#1971C2', '#C2255C', '#731615', '#7048E8', '#0B7285'][i] }]),
     ...chats.filter((c) => c.kind === 'dm' && !PEOPLE.includes(c.title)).map((c) => [`${c.id}-p`, { id: `${c.id}-p`, name: c.title, bridge: network, status: 'bridged', color: '#5F6B7A' }]),
   ])
   return { chats, chat, messages, users }

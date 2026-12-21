@@ -73,28 +73,25 @@ struct OverlayScene: Equatable {
 
 // ── Colours (Letter White, for a dark or a light chat) ──────────────────
 // `overlayTint` recolours every style: the ink (the glyph's letters, the words), the
-// accent (strokes, the glyph's bars, the live star) and the quieter words. peach is the
-// first look (apricot strokes); oxblood is the site's #731615; midnight a near-black blue;
+// accent (strokes, the glyph's bars, the live star) and the quieter words. Oxblood is the site's #731615; midnight a near-black blue;
 // mono black on a light chat and white on a dark one. On a dark chat each takes a light
 // shade of itself, so it reads over WhatsApp's dark wallpaper and both bubbles.
 
-enum OverlayTint: String, CaseIterable { case peach, oxblood, midnight, mono }
+enum OverlayTint: String, CaseIterable { case midnight, oxblood, mono }
 
 struct OverlayTheme: Equatable {
   let dark: Bool
-  var tint: OverlayTint = .peach
-  init(dark: Bool, tint: OverlayTint = .peach) { self.dark = dark; self.tint = tint }
+  var tint: OverlayTint = .midnight
+  init(dark: Bool, tint: OverlayTint = .midnight) { self.dark = dark; self.tint = tint }
   var ink: NSColor {
     switch tint {
-    case .peach: return dark ? Brand.rgb(0xFF, 0xD1, 0xAD) : Brand.oxblood
     case .oxblood: return dark ? Brand.rgb(0xF2, 0xB8, 0xB2) : Brand.oxblood
-    case .midnight: return dark ? Brand.rgb(0xCC, 0xD8, 0xF2) : Brand.rgb(0x14, 0x21, 0x3D)
+    case .midnight: return dark ? Brand.rgb(0xCC, 0xD8, 0xF2) : Brand.accent
     case .mono: return dark ? Brand.rgb(0xF5, 0xF5, 0xF5) : Brand.rgb(0x11, 0x11, 0x11)
     }
   }
   var accent: NSColor {
     switch tint {
-    case .peach: return Brand.accent
     case .oxblood: return dark ? Brand.rgb(0xEE, 0x94, 0x8C) : Brand.rgb(0x8E, 0x20, 0x1C)
     case .midnight: return dark ? Brand.rgb(0x93, 0xAA, 0xDB) : Brand.rgb(0x22, 0x35, 0x5E)
     case .mono: return dark ? NSColor.white : Brand.rgb(0x11, 0x11, 0x11)
@@ -102,14 +99,13 @@ struct OverlayTheme: Equatable {
   }
   var sub: NSColor {
     switch tint {
-    case .peach: return dark ? Brand.rgb(0xE2, 0xBF, 0xA6) : Brand.rgb(0x75, 0x49, 0x42)
     case .oxblood: return dark ? Brand.rgb(0xD3, 0xA5, 0xA0) : Brand.rgb(0x7A, 0x4A, 0x47)
     case .midnight: return dark ? Brand.rgb(0xA9, 0xB5, 0xCE) : Brand.rgb(0x4A, 0x56, 0x72)
     case .mono: return dark ? Brand.rgb(0xBD, 0xBD, 0xBD) : Brand.rgb(0x4D, 0x4D, 0x4D)
     }
   }
   // Under a stroke on a light chat, a faint edge so a pale stroke holds its line.
-  var edge: NSColor { tint == .peach ? Brand.oxblood : ink }
+  var edge: NSColor { ink }
   var paper: NSColor { dark ? Brand.rgb(0x29, 0x26, 0x24) : Brand.rgb(0xFF, 0xFD, 0xF9) }
   var popline: NSColor { dark ? Brand.rgb(0x52, 0x45, 0x3E) : Brand.rgb(0xE4, 0xD9, 0xCF) }
   var text: NSColor { dark ? Brand.rgb(0xF0, 0xF2, 0xF5) : Brand.rgb(0x11, 0x1B, 0x21) }
@@ -392,7 +388,7 @@ final class MarkLayer: CALayer {
   var fontSize: CGFloat { kind == .rest ? 12 : 14 }
   var italic: Bool { kind != .rest }
 
-  // `lead`: names before the words, in small sans with an apricot arrow (Thread, live).
+  // `lead`: names before the words, in small sans with a tinted arrow (Thread, live).
   func set(lead: (String, String?)?, text: String) {
     if let (a, b) = lead {
       let s = NSMutableAttributedString(string: a, attributes: [.font: Brand.text(12, .medium), .foregroundColor: theme.ink])
@@ -710,7 +706,7 @@ class StyleRenderer {
   }
 
   // ── Shared drawing helpers ──
-  // A round apricot stroke along `path` (art coordinates).
+  // A round tinted stroke along `path` (art coordinates).
   func stitch(_ path: CGPath, width: CGFloat, opacity: Float = 1) -> CAShapeLayer {
     let l = CAShapeLayer()
     l.frame = art.bounds
@@ -1081,7 +1077,7 @@ final class PopLayer: CALayer {
     x.frame = CGRect(x: width - pad - 20, y: 14, width: 15, height: 15)
     addSublayer(x)
     closeFrame = x.frame.insetBy(dx: -6, dy: -6)
-    // The steps, beside a fine apricot rule.
+    // The steps, beside a fine tinted rule.
     var y: CGFloat = 12 + 20 + 9
     let top = y
     for s in steps {

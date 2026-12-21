@@ -173,7 +173,7 @@ export function mount(root, conn) {
   function applyTheme() {
     applyInsets()
     const de = document.documentElement
-    // Waffles is light only, in every host (the brand: #151515 on white, #FF9459).
+    // Waffles is light only, in every host.
     de.dataset.theme = 'light'
     de.style.colorScheme = 'light'
     de.dataset.flavor = 'waffles'

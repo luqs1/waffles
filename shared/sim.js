@@ -31,7 +31,7 @@ export const BRIDGES = {
 }
 
 const PEOPLE = [
-  { id: 'luqmaan', name: 'Alex', handle: '@alex', agent: 'claude', harness: 'claude', color: '#E8590C' },
+  { id: 'luqmaan', name: 'Alex', handle: '@alex', agent: 'claude', harness: 'claude', color: '#101D38' },
   { id: 'finn', name: 'Finn', handle: '@finn', agent: 'opencode', harness: 'opencode', color: '#1C7ED6' },
   { id: 'tom', name: 'Tom', handle: '@tom', agent: 'pi', harness: 'pi', color: '#2F9E44' },
   { id: 'maya', name: 'Maya', handle: '@maya', agent: 'codex', harness: 'codex', color: '#AE3EC9' },
@@ -80,7 +80,7 @@ const BUSY_PEOPLE = [
   { id: 'sam', name: 'Sam', handle: '@sam', agent: 'codex', harness: 'codex', color: '#5C940D' },
   { id: 'matt', name: 'Matt', handle: '@matt_t', bridge: 'telegram', color: '#1971C2' },
   { id: 'ali', name: 'Ali', handle: 'Ali · Northwind', bridge: 'teams', color: '#7048E8' },
-  { id: 'jane', name: 'Jane', handle: 'jane@example.com', bridge: 'email', color: '#E67700' },
+  { id: 'jane', name: 'Jane', handle: 'jane@example.com', bridge: 'email', color: '#731615' },
   { id: 'ayesha', name: 'Ayesha', handle: '+44 7700 900456', bridge: 'whatsapp', color: '#C2255C' },
 ]
 const BUSY_CHATS = [

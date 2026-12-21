@@ -73,10 +73,9 @@ namespace Waffles {
   }
 
   sealed class WinOverlay : Form {
-    static readonly Color Peach = Color.FromArgb(0xFF, 0x94, 0x59);
-    static readonly Color Oxblood = Color.FromArgb(0x73, 0x16, 0x15);
-    static readonly Color InkDark = Color.FromArgb(0xFF, 0xD1, 0xAD);
-    static readonly Color SubLight = Color.FromArgb(0x75, 0x49, 0x42);
+    // The overlay can sit on either light or dark wallpaper. Outline the midnight marks in cream.
+    static readonly Color Midnight = Color.FromArgb(0x10, 0x1D, 0x38);
+    static readonly Color Cream = Color.FromArgb(0xFA, 0xF7, 0xEF);
     static readonly string[] Apps = { "whatsapp" };
 
     readonly LocalApi api;
@@ -237,18 +236,19 @@ namespace Waffles {
           path.AddLine(top, down);
           path.AddBezier(down, P(mx, 3), P(mx, 14), P(gutter ? 3 : 1, 14));
           var r = path.GetBounds(); r.Inflate(3, 3);
-          using (var brush = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.Transparent, Peach, LinearGradientMode.Vertical) {
-            InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(0, Peach), Color.FromArgb(107, Peach), Color.FromArgb(107, Peach) }, Positions = new[] { 0f, 0.34f, 1f } } })
+          using (var brush = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.Transparent, Midnight, LinearGradientMode.Vertical) {
+            InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(0, Midnight), Color.FromArgb(107, Midnight), Color.FromArgb(107, Midnight) }, Positions = new[] { 0f, 0.34f, 1f } } })
           using (var pen = new Pen(brush, 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
             var clip = gr.Clip;
             gr.SetClip(new RectangleF(r.X, r.Y, r.Width, r.Height * ease), CombineMode.Intersect);
+            using (var edge = new Pen(Color.FromArgb(90, Cream), 3f)) gr.DrawPath(edge, path);
             gr.DrawPath(pen, path);
             gr.Clip = clip;
           }
           if (s.State == "live") {
             // A brighter dash travels down the line (3.6 s).
             var ph = (float)((t % 3.6) / 3.6);
-            using (var pen = new Pen(Peach, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+            using (var pen = new Pen(Midnight, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
               var a = y0 + (len + 22) * ph; var bb = a + (len + 22) * 0.18f;
               var c2 = gr.Clip;
               gr.SetClip(new RectangleF(r.X, a, r.Width, bb - a), CombineMode.Intersect);
@@ -272,11 +272,13 @@ namespace Waffles {
           star.AddBezier(S(7, 0), S(2.3f, 0.3f), S(0.67f, 3.3f), S(0, 8));
           star.AddBezier(S(0, 8), S(-0.67f, 3.3f), S(-2.3f, 0.3f), S(-7, 0));
           star.AddBezier(S(-7, 0), S(-2.3f, -0.3f), S(-0.67f, -3.3f), S(0, -8));
-          using (var br = new SolidBrush(Color.FromArgb(op, Peach))) gr.FillPath(br, star);
+          using (var edge = new Pen(Color.FromArgb(op, Cream), 1.5f)) gr.DrawPath(edge, star);
+          using (var br = new SolidBrush(Color.FromArgb(op, Midnight))) gr.FillPath(br, star);
         }
       } else {
         var a = (int)(255 * Math.Max(0, Math.Min(1, (t - 0.5) / 0.3)));
-        using (var br = new SolidBrush(Color.FromArgb(a, Peach))) gr.FillEllipse(br, c.X - 2 * k, c.Y - 2 * k, 4 * k, 4 * k);
+        using (var edge = new Pen(Color.FromArgb(a, Cream), 1.5f)) gr.DrawEllipse(edge, c.X - 2 * k, c.Y - 2 * k, 4 * k, 4 * k);
+        using (var br = new SolidBrush(Color.FromArgb(a, Midnight))) gr.FillEllipse(br, c.X - 2 * k, c.Y - 2 * k, 4 * k, 4 * k);
       }
       // The words: beside the curl's end (under the bubble), the longest that fits.
       var start = resting ? new PointF(c.X + 8, c.Y) : P(gutter ? 9 : 8, 14);
@@ -289,7 +291,8 @@ namespace Waffles {
           if (sz.Width > maxW) continue;
           var x = mine ? start.X - sz.Width : start.X;
           var alpha = (int)(255 * Math.Max(0, Math.Min(1, (t - 0.4) / 0.4)));
-          using (var br = new SolidBrush(Color.FromArgb(alpha, SubLight))) gr.DrawString(text, font, br, x, start.Y - sz.Height / 2);
+          using (var bg = new SolidBrush(Color.FromArgb(alpha, Cream))) gr.FillRectangle(bg, x, start.Y - sz.Height / 2, sz.Width, sz.Height);
+          using (var br = new SolidBrush(Color.FromArgb(alpha, Midnight))) gr.DrawString(text, font, br, x, start.Y - sz.Height / 2);
           break;
         }
       }

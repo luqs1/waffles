@@ -513,11 +513,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       print(ok ? "wrote \(AppConfig.args[i + 2])" : "couldn't draw the guide")
       exit(ok ? 0 : 1)
     }
-    // `--render-overlay <thread|halo|companion|ink> <off|following|live|settled|suggestion|expanded> <dark|light> <png> [peach|oxblood|midnight|mono]`:
+    // `--render-overlay <thread|halo|companion|ink> <off|following|live|settled|suggestion|expanded> <dark|light> <png> [midnight|oxblood|mono]`:
     // the drawing over a pretend conversation, off screen.
     if let i = AppConfig.args.firstIndex(of: "--render-overlay"), AppConfig.args.count > i + 4 {
       let a = AppConfig.args
-      let ok = OverlayRender.png(style: OverlayStyleName(rawValue: a[i + 1]) ?? .thread, state: a[i + 2], dark: a[i + 3] != "light", tint: a.count > i + 5 ? OverlayTint(rawValue: a[i + 5]) ?? .peach : .peach, to: a[i + 4])
+      let ok = OverlayRender.png(style: OverlayStyleName(rawValue: a[i + 1]) ?? .thread, state: a[i + 2], dark: a[i + 3] != "light", tint: a.count > i + 5 ? OverlayTint(rawValue: a[i + 5]) ?? .midnight : .midnight, to: a[i + 4])
       print(ok ? "wrote \(a[i + 4])" : "couldn't draw it")
       exit(ok ? 0 : 1)
     }

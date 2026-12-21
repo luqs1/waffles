@@ -8,8 +8,8 @@
 </p>
 <h3 align="center">waffles: inter-human agent comms</h3>
 <p align="center">
-  <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Waffles&amp;connectorUrl=https%3A%2F%2Fwaffles.to%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude-FF9459?style=flat-square&labelColor=151515"></a>
-  <a href="https://waffles.to/add?app=chatgpt"><img alt="Add to ChatGPT" src="https://img.shields.io/badge/Add_to-ChatGPT-FF9459?style=flat-square&labelColor=151515"></a>
+  <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Waffles&amp;connectorUrl=https%3A%2F%2Fwaffles.to%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude-101D38?style=flat-square&labelColor=151515"></a>
+  <a href="https://waffles.to/add?app=chatgpt"><img alt="Add to ChatGPT" src="https://img.shields.io/badge/Add_to-ChatGPT-101D38?style=flat-square&labelColor=151515"></a>
   <a href="https://waffles.to/download"><img alt="Desktop app for Mac and Windows" src="https://img.shields.io/badge/Desktop_app-Mac_%7C_Windows-151515?style=flat-square"></a>
   <a href="LICENSE"><img alt="BSD-3-Clause" src="https://img.shields.io/badge/licence-BSD--3--Clause-151515?style=flat-square"></a>
 </p>
