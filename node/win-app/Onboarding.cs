@@ -190,9 +190,8 @@ namespace Waffles {
       ClearPage();
       Text = "Connect your AI";
       Copy(Text, 30, 48, true);
-      Copy("Add Waffles as an MCP connector so your agent can search your conversations. Review the permissions before connecting.", 90, 66);
-      ActionButton("Add to Claude", 34, 163, 226, () => App.OpenInBrowser("https://waffles.to/add?app=claude"), true);
-      ActionButton("Add to ChatGPT", 280, 163, 226, () => App.OpenInBrowser("https://waffles.to/add?app=chatgpt"), true);
+      Copy("Connect Waffles locally so your agent can search your conversations. Review the permissions before connecting.", 90, 66);
+      ActionButton("Set up Claude Desktop", 34, 163, 472, () => App.OpenInBrowser("https://waffles.to/add?app=desktop"), true);
       Copy("For terminal agents, paste the command into PowerShell, then start a new session. Try asking “Open my chats.”", 226, 60);
       ActionButton("Copy Claude Code setup", 34, 290, 226, () => CopyCommand("claude mcp add -s user waffles"));
       ActionButton("Copy Codex setup", 280, 290, 226, () => CopyCommand("codex mcp add waffles"));

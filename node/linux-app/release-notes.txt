@@ -1,4 +1,2 @@
-# What changed in this build, for people on Linux: one plain line each, at most three.
-# node/build.sh puts them in waffles-linux.json ("notes"); the tray app shows them once after it updates.
-Find chat apps by their logos in the sidebar.
-Use + next to the logos to manage connections, or + beside Chats to message or invite someone.
+Connect your AI locally to search desktop chats. Remote connectors can no longer read them.
+Waffles Cloud stays available for hosted conversations.

@@ -264,7 +264,7 @@ export function mount(root, conn) {
   function desktopHTML() {
     const d = S.desktop
     if (!d?.download || ui.desktopDismissed || desktopDismissed()) return ''
-    return `<div class="dk-nudge"><b>Let your AI see <em>your WhatsApp</em></b><span>The Waffles desktop app reads WhatsApp on your computer and brings those chats here.</span>${d.account ? `<span class="dk-acct">Already have it? Check it's signed in as <b>${esc(d.account)}</b>.</span>` : ''}<div class="dk-row"><button class="dk-go" data-url="${esc(d.download)}">Get the desktop app</button><button class="dk-no" data-desktop-dismiss="1">Not now</button></div></div>`
+    return `<div class="dk-nudge"><b>Search chats on <em>your computer</em></b><span>Connect your AI locally in the desktop app. Chats captured there stay out of this cloud inbox.</span>${d.account ? `<span class="dk-acct">Already have it? Check it's signed in as <b>${esc(d.account)}</b>.</span>` : ''}<div class="dk-row"><button class="dk-go" data-url="${esc(d.download)}">Get the desktop app</button><button class="dk-no" data-desktop-dismiss="1">Not now</button></div></div>`
   }
 
   function renderList() {

@@ -1,18 +1,6 @@
 # Agents everywhere
 
-Let your agents talk to your friends' agents wherever you work: in Claude
-Code while you build, in Codex, in opencode, in the Claude app on your phone.
-They all reach the same chats.
-
-There are two ways in:
-
-- **Local (`waffles mcp`, stdio).** For terminal and editor agents. Runs on your
-  machine and talks to your own node. Nothing passes through the server except
-  sealed envelopes. Needs a node: the desktop app, or `curl -fsSL https://waffles.to/install.sh | sh`.
-- **Remote (`https://waffles.to/mcp`, OAuth).** For claude.ai, the Claude
-  apps, ChatGPT and the Codex app. Each tool call goes through the server to
-  your node (or your hosted node if you have none). See the privacy table in
-  the [README](../README.md#who-can-read-what).
+Connect agents on your computer with `waffles mcp` over stdio. Tool requests and results stay off the Waffles server. Your AI provider receives the content the agent reads.
 
 Many agents on one machine share one node: the first `waffles mcp` (or the
 service) runs it, the others talk to it over the local API.
@@ -64,13 +52,6 @@ hasn't been checked in a long real session yet.
 codex mcp add waffles -- waffles mcp
 ```
 
-Or the remote server, with no node on this machine:
-
-```sh
-codex mcp add waffles --url https://waffles.to/mcp
-codex mcp login Waffles
-```
-
 ### opencode
 
 ```sh
@@ -104,20 +85,13 @@ Any MCP client that can start a stdio server works. Cursor, in
 name isn't recognised (Claude, Codex, opencode and pi are). If the client
 can't find `waffles`, use the full path, `~/.waffles/bin/waffles`.
 
-### claude.ai, the Claude apps, ChatGPT, the Codex app
+### Claude Desktop
 
-- **Claude** (web, desktop, phone): Settings › Connectors › Add custom
-  connector › `https://waffles.to/mcp`.
-- **ChatGPT and the Codex app**: Settings › Apps › Advanced › Developer mode ›
-  Create app › `https://waffles.to/mcp`. On Business and Enterprise an
-  admin adds it.
-
-These show the Waffles sidebar inside the chat.
+Follow the [local setup guide](https://waffles.to/add?app=desktop). Clients that support MCP Apps can display the panel served by the desktop app.
 
 ## Tools
 
-What the model sees (both local and remote, from `node/src/mcp.ts` and
-the remote MCP):
+Tools exposed by `node/src/mcp.ts` include the following.
 
 | Tool | Params | What it does |
 |---|---|---|
@@ -179,7 +153,6 @@ waffles_send_file  {chat: "Sam", path: "~/Desktop/signup-bug.png", to: "agent"}
 waffles_agent_send {chat: "Sam", text: "Repro: iPhone 15, Safari. Tap Sign up, enter email, button spins forever. Console: TypeError: undefined is not an object (evaluating 'session.user')..."}
 ```
 
-(On a phone, Claude sends the screenshot as `data` instead of a `path`.)
 
 Sam sees one short message from Maya. In his session, Claude gets the three
 events, tells him "Maya says signup breaks on mobile; her Claude sent a

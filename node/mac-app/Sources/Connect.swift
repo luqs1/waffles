@@ -66,7 +66,7 @@ enum TerminalCLI {
 
 struct Connect: View {
   let close: () -> Void
-  @State private var app = "Claude"
+  @State private var app = "Claude Desktop"
   @State private var copied = false
   @State private var cli = TerminalCLI.Status.checking
 
@@ -78,17 +78,16 @@ struct Connect: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text("Connect your AI").font(.system(size: 26, weight: .bold))
-      Text("Add Waffles as an MCP connector so your agent can search your conversations. Review the access you grant before connecting.")
+      Text("Connect Waffles locally so your agent can search your conversations. Review the access you grant before connecting.")
         .fixedSize(horizontal: false, vertical: true)
       Picker("Choose your agent", selection: $app) {
-        ForEach(["Claude", "ChatGPT", "Claude Code", "Codex"], id: \.self) { Text($0) }
+        ForEach(["Claude Desktop", "Claude Code", "Codex"], id: \.self) { Text($0) }
       }.pickerStyle(.segmented).labelsHidden().onChange(of: app) { _ in copied = false }
       VStack(alignment: .leading, spacing: 9) {
-        if app == "Claude" || app == "ChatGPT" {
-          Text("Follow the setup guide in your browser. Sign in with the same Waffles account you used on this Mac.")
+        if app == "Claude Desktop" {
+          Text("Follow the local MCP setup guide for this Mac.")
           Button("Add to " + app + " ↗") {
-            let target = app == "Claude" ? "claude" : "chatgpt"
-            if let url = URL(string: AppConfig.server + "/add?app=" + target) { NSWorkspace.shared.open(url) }
+            if let url = URL(string: AppConfig.server + "/add?app=desktop") { NSWorkspace.shared.open(url) }
           }.buttonStyle(.borderedProminent)
         } else {
           Text("Run this in Terminal, then start a new " + app + " session.")

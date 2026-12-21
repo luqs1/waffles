@@ -13,7 +13,7 @@
 // The server relays the boxes and never sees a word.
 //
 // Every RPC (state, sync, inbox, read, send, propose, approve…) lives in
-// `methods` below. The local HTTP API, the server's gateway and `waffles mcp` all
+// `methods` below. The local HTTP API and `waffles mcp`
 // call the same functions.
 
 import { normName, overlayView, readOverlay, type ChatLike } from './overlay'
@@ -700,17 +700,16 @@ export async function startNode(opts: NodeOpts) {
       case 'group':
         serial(async () => syncGroup(f.group))
         break
-      case 'rpc':
-        // The gateway: a chat host called /mcp as this person.
-        // A server that checks panel keys says so (gate) and whether this call
-        // carried one (person). One from before that vouches for nothing, so
-        // its calls go through as they always did (it hides app-only tools only).
-        void call(f.method, { ...(f.params || {}), ...(f.via?.harness && !f.params?.harness ? { harness: f.via.harness } : {}) },
-          f.via?.gate ? { person: f.via.person === true, panel: f.via.person === true } : { person: true }).then(
-          (result) => conn.send({ t: 'rpc_result', id: f.id, result }),
+      case 'rpc': {
+        // Only the in-process cloud runtime opts in. Desktop clients ignore all relay calls.
+        if (opts.agentRuntime?.hosted !== true || f.via?.gate !== 1) return
+        const person = f.via.person === true
+        void call(f.method, f.params || {}, { person, panel: person }).then(
+          result => conn.send({ t: 'rpc_result', id: f.id, result }),
           (e: Error) => conn.send({ t: 'rpc_result', id: f.id, error: e.message, code: (e as RpcError).code }),
         )
         break
+      }
       case 'error':
         log('server error:', f.code, f.message || '', f.to || '')
         break
@@ -2041,8 +2040,7 @@ export async function startNode(opts: NodeOpts) {
   // One way in for every caller. `waffles_inbox` and `inbox` are the same thing.
   // `from` says who is asking. Code in this process (tests, the CLI's own
   // node) is the person. Every door from outside says it explicitly: the
-  // local API (person only with the panel key), the server's gateway (person
-  // only when it checked a panel key).
+  // local API requires a panel key for person-only actions.
   // `panel`: the call came from a panel, which shows what it approves.
   async function call(method: string, params: Json = {}, from: CallFrom = { person: true }): Promise<unknown> {
     const name = String(method || '').replace(/^waffles_/, '') // prefixed tool names

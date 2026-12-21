@@ -1,7 +1,6 @@
 // Only the person approves a send, widens what is shared, or changes a tier
 // (src/panel.ts). The node refuses those to agents on every door: its local
-// API without the panel key, the server's gateway when the server did not
-// vouch for the person, and `waffles mcp`'s tools. Approval sends exactly the
+// API without the panel key and local MCP tools. Approval sends exactly the
 // proposal that was shown.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -202,32 +201,5 @@ describe('the local API (any program on this computer has the token)', () => {
     expect(once).toContain(`"panel":"${await panelKey()}"`)
     expect(await (await fetch(url)).text()).not.toContain('__WAFFLES__') // used up
     expect(await (await fetch(`${base}/?code=guess`)).text()).not.toContain('__WAFFLES__')
-  })
-})
-
-describe('the server gateway (rpc frames)', () => {
-  const dev = () => node.config.deviceId!
-  test('a server that checks keys and did not vouch: refused', async () => {
-    const p = await propose()
-    const r = await fake.rpc(dev(), 'approve', { id: p.id, shown: PROPOSAL }, { gate: 1, person: false })
-    expect(r.code).toBe('needs_person')
-    expect(r.error).toContain('Waffles panel')
-    expect((await fake.rpc(dev(), 'set_tier', { user: BOB.id, tier: 'close' }, { gate: 1, person: false })).code).toBe('needs_person')
-    expect((await fake.rpc(dev(), 'invite', { tier: 'close' }, { gate: 1, person: false })).code).toBe('needs_person')
-    // What agents may do still works.
-    expect((await fake.rpc(dev(), 'inbox', {}, { gate: 1, person: false })).result).toBeTruthy()
-  })
-
-  test('vouched for: needs the proposal as shown, then sends it', async () => {
-    const p = await propose()
-    expect((await fake.rpc(dev(), 'approve', { id: p.id }, { gate: 1, person: true })).code).toBe('needs_shown')
-    const r = await fake.rpc(dev(), 'approve', { id: p.id, shown: PROPOSAL }, { gate: 1, person: true })
-    expect(r.result?.message).toMatchObject({ text: 'the plan, as shown', approved: true })
-  })
-
-  test('a server from before panel keys (no gate): calls go through as before', async () => {
-    const p = await propose()
-    const r = await fake.rpc(dev(), 'approve', { id: p.id })
-    expect(r.result?.ok).toBe(true)
   })
 })

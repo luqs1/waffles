@@ -240,7 +240,7 @@ function Install-Waffles {
       default {
         Say 'To use it from Claude Code, run this once:'
         Say "  $ClaudeLine"
-        Say "Claude Desktop or claude.ai instead: $Base/add"
+        Say "Claude Desktop local setup: $Base/add"
       }
     }
     # Last: the tray app, so Waffles is there to see (service install starts it too;

@@ -221,8 +221,7 @@ A Waffles group counts as its least trusted member, as the owner has them
 - Never: `enrich` on a human message, "what's new" notes, documents, files.
 - Anything to the people in the group is a suggestion its owner taps.
 
-The person's own AI has the same free/busy: `waffles_free_busy` (local and
-remote MCP), with the tier rule in its description. The group tier's rule
+The person's own AI has the same free/busy: `waffles_free_busy` (local MCP), with the tier rule in its description. The group tier's rule
 for every agent now reads: asked about a day, free or busy that day (times
 only); anything else from the calendar needs the user.
 
@@ -269,8 +268,7 @@ only); anything else from the calendar needs the user.
 ## Setting it up from the person's own AI (`waffles_settings`)
 
 People install Waffles through their agent, so they set it up through it
-too. `waffles_settings` is on the local MCP (`waffles mcp`) and on the remote
-one (`/mcp`, proxied to the person's node, which enforces everything below);
+too. `waffles_settings` is on the local MCP (`waffles mcp`).
 `waffles settings` is the same from a shell (the installing agent uses it
 before the MCP tools appear in a new session). Code: `node/src/agent/settings.ts`.
 

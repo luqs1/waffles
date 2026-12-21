@@ -14,8 +14,8 @@ export function fakeServer() {
   const devices = new Map<string, Device>()
   const pending = new Map<string, { user: User; name: string; boxPub: string; signPub: string; polls: number; manual: boolean; approved: boolean }>()
   const mailbox = new Map<string, Item[]>()
+  const rpcResults: unknown[] = []
   const sockets = new Map<string, ServerWebSocket<{ deviceId: string }>>()
-  const rpcs = new Map<string, (r: any) => void>()
   const frames: string[] = [] // everything nodes sent us over the socket
   const logins: { user: User; manual: boolean }[] = [] // who the next `waffles login`s sign in as
   const tiers = new Map<string, string>() // `${owner}>${contact}` → tier (policy.ts); unset: the server's default
@@ -127,7 +127,7 @@ export function fakeServer() {
           }
           return
         }
-        if (f.t === 'rpc_result') rpcs.get(f.id)?.(f)
+        if (f.t === 'rpc_result') rpcResults.push(f)
       },
       close(ws) {
         sockets.delete(ws.data.deviceId)
@@ -156,19 +156,7 @@ export function fakeServer() {
     get pendingLogins() {
       return pending.size
     },
-    isOnline: (deviceId: string) => sockets.has(deviceId),
-    // The gateway: call a node's RPC over its socket, as /mcp would.
-    // `via` extra: { gate: 1, person } as a server that checks panel keys sends it.
-    rpc(deviceId: string, method: string, params: Record<string, unknown> = {}, via: Record<string, unknown> = {}): Promise<any> {
-      const id = `rpc${++n}`
-      const ws = sockets.get(deviceId)
-      if (!ws) return Promise.reject(new Error('node offline'))
-      return new Promise((resolve) => {
-        rpcs.set(id, resolve)
-        ws.send(JSON.stringify({ t: 'rpc', id, method, params, via: { client: 'test', harness: 'claude', ...via } }))
-      })
-    },
-    // A frame to every device of a user, as the server's hub.notify does.
+    isOnline: (deviceId: string) => sockets.has(deviceId), rpcResults,
     push(userId: string, frame: unknown) {
       for (const [id, ws] of sockets) if (devices.get(id)?.userId === userId) ws.send(JSON.stringify(frame))
     },

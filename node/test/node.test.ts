@@ -258,17 +258,14 @@ describe('agents and sees', () => {
   })
 })
 
-describe('the gateway', () => {
-  test('an rpc frame from the server is answered by the same handlers', async () => {
-    const res = await fake.rpc(alice.node.config.deviceId!, 'inbox')
-    expect(res.error).toBeUndefined()
-    expect(res.result.me.id).toBe(ALICE.id)
-    expect(res.result.chats.some((c: any) => c.chat === chatId)).toBe(true)
-    const prefixed = await fake.rpc(alice.node.config.deviceId!, 'waffles_sync', { since: 0 })
-    expect(prefixed.result.events.length).toBeGreaterThan(0)
-    const bad = await fake.rpc(alice.node.config.deviceId!, 'nope')
-    expect(bad.error).toContain('Unknown method')
-  })
+test('relay cannot invoke tools with legacy or privileged frames', async () => {
+  for (const via of [undefined, { gate: 1, person: true }]) {
+    fake.push(ALICE.id, { t: 'rpc', id: 'read', method: 'waffles_read', params: { chat: chatId }, via })
+    fake.push(ALICE.id, { t: 'rpc', id: 'write', method: 'set_sees', params: { chat: chatId, on: false }, via })
+  }
+  await Bun.sleep(100)
+  expect(fake.rpcResults).toEqual([])
+  expect((await alice.rpc('read', { chat: chatId })).messages).toBeDefined()
 })
 
 describe('the local API', () => {

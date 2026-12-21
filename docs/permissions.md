@@ -149,7 +149,7 @@ each turn sees and may do:
 
 ## Groups
 
-`waffles_invite {for: "group_chat", name}` (on the remote MCP) or `/groups/new` makes a group and its
+`/groups/new` makes a group and its
 link, `https://waffles.to/g/<code>`, with a "Send on WhatsApp" button.
 Whoever opens it signs in, lands in the group chat, and becomes a contact of
 every member at `group` tier (`acquaintance` in groups over 50), unless they

@@ -388,7 +388,7 @@ if [ "$OS" = Darwin ]; then
     *)
       say "To use it from Claude Code, run this once:"
       say "  $CLAUDE_LINE"
-      say "Claude Desktop or claude.ai instead: $BASE/add" ;;
+      say "Claude Desktop local setup: $BASE/add" ;;
   esac
   OTHERS="$(other_whatsapp 2>/dev/null || true)"
   if [ -n "$OTHERS" ]; then

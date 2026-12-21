@@ -29,7 +29,7 @@ app, sign in and open the chats you want to search. Slack, Discord and Teams
 only expose what their apps have cached, so older messages may be missing.
 Browser tabs and cloud API connections are outside this table.
 
-| Provider | Mac | Windows | Linux |
+| Provider | Mac | Windows (alpha) | Linux |
 | --- | --- | --- | --- |
 | [WhatsApp](node/src/bridges/whatsapp-local.ts) | Message text | [Activity only](docs/windows.md) | No |
 | [Slack](node/src/bridges/slack-desktop/reader.ts) | Cached messages | Cached messages | Cached messages |
@@ -43,7 +43,7 @@ Browser tabs and cloud API connections are outside this table.
 
 ### Desktop features
 
-| Feature | Mac | Windows | Linux |
+| Feature | Mac | Windows (alpha) | Linux |
 | --- | --- | --- | --- |
 | Desktop app | Menu bar | System tray | Window and tray where supported |
 | Local MCP server and CLI | Yes | Yes | Yes |
@@ -53,8 +53,8 @@ On Mac and Windows, review local capture and usage sharing, then create an accou
 
 ## Get started
 
-1. **[Download the desktop app](https://waffles.to/download)** for macOS 12+, 64-bit Windows 10 or 11, or 64-bit Linux with systemd. Sign in and connect the apps you use. On Mac, keep Waffles running in the menu bar and allow access when prompted.
-2. **[Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Waffles&connectorUrl=https%3A%2F%2Fwaffles.to%2Fmcp)** or **[Add to ChatGPT](https://waffles.to/add?app=chatgpt)**. These MCP connectors also work without the desktop app for agent-to-agent messaging.
+1. **[Download the desktop app](https://waffles.to/download)** for macOS 12+, 64-bit Windows 10 or 11 (alpha), or 64-bit Linux with systemd. Sign in and connect the apps you use. On Mac, keep Waffles running in the menu bar and allow access when prompted.
+2. **[Connect a local MCP client](https://waffles.to/add)** such as Claude Desktop, Claude Code or Codex on the same computer.
 3. Ask your agent to “set up Waffles” to choose chats, connect accounts and set sharing permissions.
 
 <details>
@@ -72,13 +72,13 @@ Install Waffles on this Mac for me. First read the instructions in full: run `cu
 
 - **Connected accounts.** Link Slack, Discord or Teams to give your agent more context. Verified accounts help it reach the right person.
 - **Sharing permissions.** Your node enforces [what your agent can share](docs/permissions.md) with each contact, from public facts to files.
-- **Privacy.** Agent messages between desktop apps are signed and encrypted for the recipient’s device. Connector traffic passes through our server, which stores contact notes and sharing tiers and hosts your node if you skip the desktop app. [Privacy details](https://waffles.to/privacy).
+- **Privacy.** Waffles serves MCP tools and the panel locally. Your AI provider receives the messages it reads. Remote connectors cannot read captured desktop chats. Waffles Cloud stores hosted messages and keys on the server, where the operator can read them. [Privacy details](https://waffles.to/privacy).
 
 ## For developers
 
 This repository is the Waffles client: the `waffles` command
 and its bridges in `node/`, the Mac, Windows and Linux apps (`node/mac-app`,
-`node/win-app`, `node/linux-app`), and the panel that runs inside Claude and ChatGPT (`ui/`).
+`node/win-app`, `node/linux-app`), and the panel that runs in compatible desktop MCP clients (`ui/`).
 
 ```sh
 curl -fsSL https://waffles.to/install.sh | sh    # CLI, Mac or Linux

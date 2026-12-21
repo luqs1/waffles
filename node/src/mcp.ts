@@ -12,9 +12,8 @@
 //   - If this Mac isn't linked yet, it opens the sign-in page once, and
 //     every tool answers "Not signed in yet — open <link>" until it is.
 //
-// Tools and the UI resource match the remote MCP's, so
-// Claude chat and Cowork draw the same panel from either:
-//   model-visible  waffles_panel (the only tool that draws the panel), waffles_inbox, waffles_read, waffles_send,
+// The desktop serves both tools and the panel over stdio.
+//   model-visible  waffles_panel, waffles_inbox, waffles_read, waffles_send,
 //                  waffles_agent_send, waffles_propose, waffles_contacts, waffles_invite, waffles_feedback,
 //                  waffles_settings, waffles_free_busy, waffles_send_file, waffles_fetch_file,
 //                  waffles_sign_in (local only: the link to link this computer)
