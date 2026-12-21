@@ -16,9 +16,9 @@ import { saveConfig } from '../src/paths'
 import { fakeGmail, type FakeGmail } from './fake-gmail'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
-delete process.env.YAP_GMAIL_CLIENT_ID
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
+delete process.env.WAFFLES_GMAIL_CLIENT_ID
 
 const ME = { address: 'me@gmail.com', name: 'Me' }
 const WORK = { address: 'me@work.example', name: 'Me' }
@@ -221,7 +221,7 @@ describe('the supervised check script', () => {
   test('signs in, syncs, prints counts only, then revokes and deletes', async () => {
     const g = fakeGmail(); seed(g)
     const p = Bun.spawn(['bun', join(import.meta.dir, '..', 'src', 'bridges', 'mail', 'gmail-check.ts'), '--days', '30'], {
-      env: { ...(process.env as Record<string, string>), YAP_GMAIL_CLIENT_ID: g.client.id, YAP_GMAIL_CLIENT_SECRET: g.client.secret, YAP_GMAIL_BASE: g.endpoints.api, YAP_NO_BROWSER: '1' },
+      env: { ...(process.env as Record<string, string>), WAFFLES_GMAIL_CLIENT_ID: g.client.id, WAFFLES_GMAIL_CLIENT_SECRET: g.client.secret, WAFFLES_GMAIL_BASE: g.endpoints.api, WAFFLES_NO_BROWSER: '1' },
       stdout: 'pipe', stderr: 'pipe',
     })
     const reader = (p.stdout as ReadableStream<Uint8Array>).getReader()

@@ -12,10 +12,10 @@ import { saveConfig } from '../../src/paths'
 import { bigWhatsApp } from '../big-wa'
 import { fakeServer } from '../fake-server'
 
-process.env.YAP_WA_DIR ||= join(tmpdir(), 'yap-bench-no-whatsapp')
-process.env.YAP_MAC_APP = 'none'
-process.env.YAP_NO_BROWSER = '1'
-delete process.env.YAP_SERVER
+process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'yap-bench-no-whatsapp')
+process.env.WAFFLES_MAC_APP = 'none'
+process.env.WAFFLES_NO_BROWSER = '1'
+delete process.env.WAFFLES_SERVER
 const N = Number(process.argv[2]) || 190_000
 const ME = '440000000000@s.whatsapp.net'
 const fake = fakeServer()

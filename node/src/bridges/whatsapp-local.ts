@@ -1,7 +1,8 @@
 // The local WhatsApp bridge: the WhatsApp Mac app is the client.
 //
 // Nothing is linked. WhatsApp for Mac already keeps every message in a
-// database on this Mac, and already knows how to send. So:
+// database on this Mac. We read it, and never send: people reply in WhatsApp
+// itself.
 //
 //   reading  we open its database read-only (never written to) and follow new
 //            rows: ChatStorage.sqlite in WhatsApp's group container, a Core
@@ -13,19 +14,11 @@
 //            and late captions; WhatsApp's own unread counts are mirrored.
 //            The database only changes while the WhatsApp app is running:
 //            when it isn't, the status says so.
-//   sending  the database can't send, so a small helper (yap-wa-ax,
-//            node/bridges/whatsapp-local) drives the WhatsApp window through
-//            the accessibility API: open the chat, check it is the right one,
-//            put the text in, press Send. We then wait for the new row to
-//            show up in the database and answer with its id. One send at a
-//            time.
 //
-// Chat ids are `wa:<jid>` and message ids `wa:<stanzaId>`, the same as the
-// linked-device bridge (./whatsapp.ts), so chats keep their identity.
+// Chat ids are `wa:<jid>` and message ids `wa:<stanzaId>`.
 //
 // What this Mac must allow: reading another app's data (Full Disk Access)
-// for the database, and Accessibility for the helper. `link` checks both and
-// says which is missing.
+// for the database. `link` checks it and says what is missing.
 
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
@@ -33,10 +26,11 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { writePrivate } from '../paths'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
+import type { ChatInfo } from './choice'
 
 export const WHATSAPP_APP_ID = 'net.whatsapp.WhatsApp'
-// WhatsApp's group container. YAP_WA_DIR points somewhere else (tests point it nowhere, so they never read real chats).
-export const defaultWhatsAppDataDir = (env = process.env) => env.YAP_WA_DIR || join(homedir(), 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared')
+// WhatsApp's group container. WAFFLES_WA_DIR points somewhere else (tests point it nowhere, so they never read real chats).
+export const defaultWhatsAppDataDir = (env = process.env) => env.WAFFLES_WA_DIR || join(homedir(), 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared')
 
 // Core Data counts seconds from 2001-01-01.
 const APPLE_EPOCH = 978307200
@@ -61,51 +55,24 @@ const DELETED = 14 // "this message was deleted"
 export const HISTORY_DAYS = 0
 // What the first import read before that, when it was left at its default.
 const OLD_DEFAULT_DAYS = 365
-
-export type HelperRequest = {
-  op: 'check' | 'send' | 'open'
-  prompt?: boolean // check: ask macOS to show the Accessibility prompt
-  kind?: 'dm' | 'group'
-  title?: string // the chat's name as WhatsApp shows it
-  self?: boolean // the "message yourself" chat
-  phone?: string // digits; DMs only: opened with whatsapp://send?phone=
-  uniqueTitle?: boolean // no other chat has this name
-  recent?: string[] // the chat's latest texts, newest first: what must be on screen
-  draft?: string // what the person had typed there and not sent: put back afterwards
-  text?: string
-}
-export type HelperResult = {
-  ok: boolean
-  code?: string
-  message?: string
-  trusted?: boolean
-  installed?: boolean
-  running?: boolean
-  locked?: boolean
-  version?: string
-  steps?: string[]
-  [k: string]: unknown
-}
+// The earliest builds (16 Dec 2026) read the last 30 days, 50 messages a chat,
+// 200 chats, and wrote down only the cursor: no `imported` record at all.
+const EARLY_DEFAULT = { days: 30, perChat: 50, chats: 200 }
 
 export type WhatsAppLocalOptions = {
   home: string
   log?: (...a: unknown[]) => void
   // WhatsApp's group container. Tests point this at a fixture.
   dataDir?: string
-  // Sending through the WhatsApp app. Off unless asked for (YAP_WA_SEND=1,
-  // or a helper given here): people answer in WhatsApp itself, and Waffles
-  // only reads. Read-only needs no Accessibility and no helper.
-  send?: boolean
-  // The send helper, as a command. Defaults to findHelper().
-  helper?: string[]
-  // Or the helper as a function (tests).
-  runHelper?: (req: HelperRequest) => Promise<HelperResult>
+  // Switch on by itself when WhatsApp's data is on this Mac and it was never
+  // set up (default true; tests turn it off).
+  autoLink?: boolean
   // The account, when it can't be read from WhatsApp's preferences (tests).
   account?: { jid: string; name?: string }
   pollMs?: number // how often to look at the database files
   // How much history an import brings in. 0 means no limit. Defaults: all
-  // of it, every chat, every message (YAP_WA_HISTORY_DAYS,
-  // YAP_WA_HISTORY_PER_CHAT and YAP_WA_HISTORY_CHATS change them, and so does
+  // of it, every chat, every message (WAFFLES_WA_HISTORY_DAYS,
+  // WAFFLES_WA_HISTORY_PER_CHAT and WAFFLES_WA_HISTORY_CHATS change them, and so does
   // `waffles whatsapp reimport --days N | --all`).
   historyDays?: number // only chats and messages this recent…
   historyPerChat?: number // …at most this many messages per chat…
@@ -115,27 +82,11 @@ export type WhatsAppLocalOptions = {
   refreshDays?: number // rows this recent are watched for edits and deletes (default 3)
   appRunning?: () => boolean | null // is the WhatsApp app running? (tests; default: ask the system)
   quietAfterMs?: number // app open but nothing written for this long (awake): say so (default 6 hours)
-  sendTimeoutMs?: number // how long to wait for a sent message to appear in the database
-  helperTimeoutMs?: number
+  now?: () => number // the clock, for mutes that run out (tests)
   // This process may not read WhatsApp's files (mac.ts: on a Mac only
-  // yapping.app's node does). The bridge then never touches them, not even
+  // Waffles.app's node does). The bridge then never touches them, not even
   // to look whether they exist, and says why in its status.
   blocked?: { code: string; message: string } | null
-}
-
-// Where yap-wa-ax lives: $YAP_WA_AX_BIN, or beside the running `waffles` binary
-// (~/.yapping/bin/yap-wa-ax once installed, or dist/yap-wa-ax-darwin-<arch>).
-export function findHelper(env = process.env): string[] | null {
-  if (env.YAP_WA_AX_BIN) return existsSync(env.YAP_WA_AX_BIN) ? [env.YAP_WA_AX_BIN] : null
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  const dirs = [dirname(process.execPath), join(import.meta.dir, '..', '..', 'dist')]
-  for (const dir of dirs) {
-    for (const name of ['yap-wa-ax', `yap-wa-ax-darwin-${arch}`]) {
-      const p = join(dir, name)
-      if (existsSync(p)) return [p]
-    }
-  }
-  return null
 }
 
 // A name as people should see it: without the invisible direction marks
@@ -148,8 +99,8 @@ const isNumber = (s: string) => /^\+?[\d\s().-]{6,}$/.test(s)
 // What to do when macOS won't let us read WhatsApp's files: which program to
 // let in, by its exact path (a bare binary never shows up in the list by itself).
 export function accessHint(exe = process.execPath, env = process.env): string {
-  // Started by yapping.app: the app is what System Settings lists, and it has its own walk-through.
-  if (env.YAP_APP) return 'Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.'
+  // Started by Waffles.app: the app is what System Settings lists, and it has its own walk-through.
+  if (env.WAFFLES_APP) return 'Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.'
   // Inside an app bundle, the thing to let in is the app.
   const app = /^(.*?\.app)\/Contents\//.exec(exe)?.[1]
   if (app) return `Open System Settings › Privacy & Security › Full Disk Access and switch on ${app.split('/').pop()!.replace(/\.app$/, '')} (if it isn't listed: click +, press ⌘⇧G, paste ${app}), then try again.`
@@ -167,7 +118,7 @@ type Bounds = { days: number; perChat: number; chats: number } // 0: no limit
 // first), how far into the first of them we are, and how much is in.
 // `before`/`taken`: how far into the chat at the head of the queue we are
 // (rows are read newest-written first, below `before`).
-type ImportState = { kind: 'first' | 'reimport'; days?: number; top: number; since: number | null; perChat: number; queue: number[]; before: number; taken: number; done: number; total: number; chats: number; startedAt: number }
+type ImportState = { kind: 'first' | 'reimport' | 'chats'; days?: number; top: number; since: number | null; perChat: number; queue: number[]; before: number; taken: number; done: number; total: number; chats: number; startedAt: number }
 type State = {
   enabled?: boolean
   cursor?: number // the newest row handed over (or deliberately left out); anything but a positive whole number means "import first"
@@ -178,6 +129,7 @@ type State = {
   pending?: Bounds | null // a reimport asked for and not yet planned
   bounds?: Bounds // what the last import was asked to cover
   imported?: { at: number; messages: number; chats: number; kind: string; days?: number } // days: what it covered (0: all); absent from builds before the default became everything
+  fullAt?: number // when an import with no limits last finished: all of history is here (a narrower reimport later keeps it)
 }
 type Row = {
   pk: number; opt: number | null; type: number; me: number; text: string | null; date: number; sid: string | null; caption: string | null
@@ -199,12 +151,29 @@ const CHAT_WHERE = `s.ZSESSIONTYPE IN (${DM}, ${GROUP}) AND IFNULL(s.ZREMOVED, 0
 const MSG_WHERE = `((m.ZMESSAGETYPE IN (${TEXT_TYPES}) AND m.ZTEXT IS NOT NULL AND m.ZTEXT != '') OR m.ZMESSAGETYPE IN (${Object.keys(MEDIA).join(', ')}))
   AND m.ZSTANZAID IS NOT NULL AND ${CHAT_WHERE}`
 
+type ChatStateRow = { jid: string; unread: number | null; archived: number | null }
+// One chat's row in WhatsApp's chat list, as Waffles shows it: the same
+// number, the same "marked as unread" dot (ZUNREADCOUNT below zero), nothing
+// for a chat WhatsApp shows as read. Muted (`mutedUntil`, Core Data seconds,
+// still ahead of `now`) and archived ride along so totals can leave them out.
+export function unreadState(r: { unread: number | null; archived: number | null }, mutedUntil: number | null, now: number): Omit<BridgedChatState, 'id'> {
+  const n = Number(r.unread) || 0
+  return {
+    unread: n > 0 ? n : 0,
+    archived: !!r.archived,
+    ...(n < 0 ? { marked: true } : {}),
+    ...(mutedUntil && mutedUntil > now ? { muted: true } : {}),
+    readThereOnly: true,
+  }
+}
+const stateKey = (s: BridgedChatState) => `${s.unread}|${s.archived ? 1 : 0}|${s.marked ? 1 : 0}|${s.muted ? 1 : 0}`
+
 const phoneOfJid = (jid: string) => (/^\d+@s\.whatsapp\.net$/.test(jid) ? jid.split('@')[0] : '')
 // WhatsApp trims what you type; compare what was asked with what was sent that way.
-const sameText = (a: string, b: string) => a.trim().replace(/\r\n/g, '\n') === b.trim().replace(/\r\n/g, '\n')
 
 export class WhatsAppLocalBridge implements Bridge {
   readonly network = 'whatsapp' as const
+  readonly source = 'personal' as const
   private dir: string
   private stateFile: string
   private dataDir: string
@@ -231,12 +200,11 @@ export class WhatsAppLocalBridge implements Bridge {
   private known = new Map<string, string>() // chat id → the unread/archived state we last handed over
   private noChatState = false
   private statusAt = 0
-  private sending = 0
-  private queue: Promise<unknown> = Promise.resolve()
   private lidTable: { at: number; map: Map<string, string> } | null = null // <id>@lid → phone digits
-  private ownSent = new Set<string>() // stanza ids we sent and already answered for
   private selfJids: Set<string> | null = null
   private names: { at: number; saved: Map<string, string>; chat: Map<string, string>; push: Map<string, string> } | null = null
+  private keep: (chatId: string) => boolean = () => true // the chats the person left connected (./choice.ts)
+  private chatList: { at: number; list: ChatInfo[] } | null = null
 
   constructor(private opts: WhatsAppLocalOptions) {
     this.dir = join(opts.home, 'bridges', 'whatsapp-local')
@@ -250,8 +218,8 @@ export class WhatsAppLocalBridge implements Bridge {
     this.st = opts.blocked
       ? { network: 'whatsapp', mode: 'local', readOnly: true, status: 'unlinked', account: null, accountName: null, connected: false, error: { code: opts.blocked.code, message: opts.blocked.message } }
       : this.state.enabled
-      ? { network: 'whatsapp', mode: 'local', readOnly: !this.canSend, status: 'linked', account: this.state.account ?? null, accountName: this.state.accountName ?? null, connected: false, importing: im ? { done: Math.min(im.done, im.total), total: im.total } : null }
-      : { network: 'whatsapp', mode: 'local', readOnly: !this.canSend, status: 'unlinked', account: null, accountName: null, connected: false }
+      ? { network: 'whatsapp', mode: 'local', readOnly: true, status: 'linked', account: this.state.account ?? null, accountName: this.state.accountName ?? null, connected: false, importing: im ? { done: Math.min(im.done, im.total), total: im.total } : null }
+      : { network: 'whatsapp', mode: 'local', readOnly: true, status: 'unlinked', account: null, accountName: null, connected: false }
   }
 
   // ── State on disk ───────────────────────────────────────────────────────
@@ -283,7 +251,20 @@ export class WhatsAppLocalBridge implements Bridge {
   // ── Status ──────────────────────────────────────────────────────────────
   current(): BridgeStatus {
     // `problem` and `import` say the same as `error.code` and `importing`, flat, for the Mac app's menu.
-    return { ...this.st, available: this.opts.blocked ? false : existsSync(this.dbPath), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}) }
+    return { ...this.st, available: this.opts.blocked ? false : existsSync(this.dbPath), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}), ...(this.st.status === 'linked' ? { history: this.history() } : {}) }
+  }
+  // How much of WhatsApp's history is here: all of it, or only part (and
+  // which part), so `waffles whatsapp status` can say so and how to get the rest.
+  private history(): { partial: boolean; days: number; perChat: number; chats: number } | null {
+    if (this.state.import || this.state.pending) return null // under way: `importing` says it
+    const im = this.state.imported
+    if (!im && !validCursor(this.state.cursor)) return null
+    const b = this.state.bounds
+    // Everything was read once (messages already here stay through a narrower reimport).
+    const all = { partial: false, days: 0, perChat: 0, chats: 0 }
+    if (this.state.fullAt || (im?.days === 0 && !b?.perChat && !b?.chats && !b?.days)) return all
+    const read = b ?? (im ? { days: im.days ?? OLD_DEFAULT_DAYS, perChat: 0, chats: 0 } : EARLY_DEFAULT)
+    return { partial: !!(read.days || read.perChat || read.chats), ...read }
   }
   async status(): Promise<BridgeStatus> {
     return this.current()
@@ -436,11 +417,16 @@ export class WhatsAppLocalBridge implements Bridge {
     return (this.names = { at: Date.now(), saved, chat, push })
   }
   private nameOf(db: Database, jid: string): string {
-    const n = this.loadNames(db)
     // The same person under their other id (lid ↔ phone).
     const phone = jid.endsWith('@lid') ? this.phoneOfLid(jid) : ''
     const ids = phone ? [jid, `${phone}@s.whatsapp.net`] : [jid]
-    for (const m of [n.saved, n.chat, n.push]) for (const id of ids) { const v = m.get(id); if (v) return v }
+    const find = (n: NonNullable<typeof this.names>) => { for (const m of [n.saved, n.chat, n.push]) for (const id of ids) { const v = m.get(id); if (v) return v } return '' }
+    const found = find(this.loadNames(db))
+    if (found) return found
+    // Someone new in a group: WhatsApp writes their push name with their first
+    // message, after the names were last read. Read them again (at most every
+    // 30 seconds), or they would keep showing as a number.
+    if (this.names && Date.now() - this.names.at > 30_000) { this.names = null; return find(this.loadNames(db)) }
     return ''
   }
 
@@ -524,7 +510,7 @@ export class WhatsAppLocalBridge implements Bridge {
   // Null when we can't tell (a fixture, or not a Mac). Asked every 15 seconds.
   private appRunning(): boolean | null {
     if (this.opts.appRunning) return this.opts.appRunning()
-    if (process.platform !== 'darwin' || this.opts.dataDir || process.env.YAP_WA_DIR) return null
+    if (process.platform !== 'darwin' || this.opts.dataDir || process.env.WAFFLES_WA_DIR) return null
     if (Date.now() - this.app.at < 15_000) return this.app.running
     let running: boolean | null = null
     try { running = Bun.spawnSync(['/usr/bin/pgrep', '-x', 'WhatsApp'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0 } catch {}
@@ -573,7 +559,7 @@ export class WhatsAppLocalBridge implements Bridge {
 
   private async look(force: boolean): Promise<number> {
     if (this.opts.blocked) return 0
-    if (this.st.status !== 'linked' || this.sending || this.stopped) return 0
+    if (this.st.status !== 'linked' || this.stopped) return 0
     const now = Date.now()
     const stamp = this.stamp()
     const changed = stamp !== this.lastStamp
@@ -618,9 +604,9 @@ export class WhatsAppLocalBridge implements Bridge {
     const pick = (...v: (number | null | undefined)[]) => { for (const x of v) if (x !== undefined && x !== null && Number.isFinite(x) && x >= 0) return Math.floor(x); return undefined }
     const p: Partial<Bounds> = this.state.pending || this.state.bounds || {}
     return {
-      days: pick(p.days, this.opts.historyDays, env('YAP_WA_HISTORY_DAYS')) ?? HISTORY_DAYS,
-      perChat: pick(p.perChat, this.opts.historyPerChat, env('YAP_WA_HISTORY_PER_CHAT')) ?? 0,
-      chats: pick(p.chats, this.opts.historyChats, env('YAP_WA_HISTORY_CHATS')) ?? 0,
+      days: pick(p.days, this.opts.historyDays, env('WAFFLES_WA_HISTORY_DAYS')) ?? HISTORY_DAYS,
+      perChat: pick(p.perChat, this.opts.historyPerChat, env('WAFFLES_WA_HISTORY_PER_CHAT')) ?? 0,
+      chats: pick(p.chats, this.opts.historyChats, env('WAFFLES_WA_HISTORY_CHATS')) ?? 0,
     }
   }
 
@@ -640,9 +626,10 @@ export class WhatsAppLocalBridge implements Bridge {
       return
     }
     const since = b.days ? Date.now() / 1000 - APPLE_EPOCH - b.days * 86400 : null
-    const sessions = db.query(
-      `SELECT s.Z_PK pk FROM ZWACHATSESSION s WHERE ${CHAT_WHERE} AND (?1 IS NULL OR s.ZLASTMESSAGEDATE >= ?1) ORDER BY s.ZLASTMESSAGEDATE DESC LIMIT ?2`,
-    ).all(since, b.chats || -1) as { pk: number }[]
+    // Chats the person switched off are left out (./choice.ts).
+    const sessions = (db.query(
+      `SELECT s.Z_PK pk, s.ZCONTACTJID jid, s.ZSESSIONTYPE stype FROM ZWACHATSESSION s WHERE ${CHAT_WHERE} AND (?1 IS NULL OR s.ZLASTMESSAGEDATE >= ?1) ORDER BY s.ZLASTMESSAGEDATE DESC LIMIT ?2`,
+    ).all(since, b.chats || -1) as { pk: number; jid: string; stype: number }[]).filter((x) => this.keep(waId(x.jid)))
     const want = new Set(sessions.map((s) => s.pk))
     const counts = db.query(
       `SELECT m.ZCHATSESSION s, COUNT(*) n FROM ZWAMESSAGE m JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
@@ -689,7 +676,7 @@ export class WhatsAppLocalBridge implements Bridge {
       if (rows.length < room || (im.perChat && taken >= im.perChat)) { queue.shift(); before = im.top + 1; taken = 0 }
     }
     const ids = new Set(messages.map((m) => m.chat.id))
-    const chats = [...this.chatStates(db)].filter(([id]) => ids.has(id)).map(([id, s]) => ({ id, ...s }))
+    const chats = [...this.chatStates(db).values()].filter((s) => ids.has(s.id))
     return { batch: { network: 'whatsapp', messages, history: true, chats }, next: { ...im, queue, before, taken, done: im.done + rowsRead } }
   }
 
@@ -701,7 +688,7 @@ export class WhatsAppLocalBridge implements Bridge {
     const size = Math.max(1, this.opts.batch ?? 1000)
     let logged = Date.now()
     let live = Date.now()
-    while (this.state.import && !this.stopped && this.st.status === 'linked' && !this.sending) {
+    while (this.state.import && !this.stopped && this.st.status === 'linked') {
       const im = this.state.import
       if (!im.queue.length) break
       const db = this.open()
@@ -721,7 +708,11 @@ export class WhatsAppLocalBridge implements Bridge {
     const im = this.state.import
     if (!im || im.queue.length) return // stopped part-way: it carries on next time
     const secs = ((Date.now() - im.startedAt) / 1000).toFixed(1)
-    this.saveState({ import: null, imported: { at: Date.now(), messages: im.done, chats: im.chats, kind: im.kind, days: im.days ?? OLD_DEFAULT_DAYS } })
+    const used = this.bounds()
+    const full = !used.days && !used.perChat && !used.chats && !im.days && !im.perChat
+    // A few chats just connected don't stand for the whole import.
+    const keepOld = im.kind === 'chats' && this.state.imported
+    this.saveState({ import: null, imported: keepOld ? this.state.imported : { at: Date.now(), messages: im.done, chats: im.chats, kind: im.kind, days: im.days ?? OLD_DEFAULT_DAYS }, ...(full && !keepOld ? { fullAt: Date.now() } : {}) })
     this.log(`whatsapp: ${im.kind === 'first' ? 'first import' : 'import'} done: ${im.done} messages from ${im.chats} chats in ${secs}s`)
     this.setStatus({ importing: null }, true)
     // The chats are all there now: bring every unread count in line.
@@ -742,7 +733,6 @@ export class WhatsAppLocalBridge implements Bridge {
       const rows = q.all(cursor) as Row[]
       const messages: BridgedMessage[] = []
       for (const r of rows) {
-        if (r.sid && this.ownSent.delete(r.sid)) continue // ours: send() already answered with it
         const m = this.toBridged(db, r, false)
         if (m) messages.push(m)
       }
@@ -794,19 +784,28 @@ export class WhatsAppLocalBridge implements Bridge {
     this.seen = next
   }
 
-  // WhatsApp's own word on each chat: how many unread, archived or not.
-  private chatStates(db: Database): Map<string, { unread: number; archived: boolean }> {
-    const out = new Map<string, { unread: number; archived: boolean }>()
+  // WhatsApp's own word on each chat, as its chat list shows it: how many
+  // unread (ZUNREADCOUNT; below zero is "marked as unread", a dot with no
+  // number), archived or not, muted or not (ZWACHATPUSHCONFIG.ZMUTEDUNTIL in
+  // the future; "Always" is a date far ahead). See unreadState().
+  private chatStates(db: Database): Map<string, BridgedChatState> {
+    const out = new Map<string, BridgedChatState>()
     if (this.noChatState) return out
+    let rows: ChatStateRow[]
     try {
-      for (const r of db.query(`SELECT s.ZCONTACTJID jid, s.ZUNREADCOUNT unread, s.ZARCHIVED archived FROM ZWACHATSESSION s WHERE ${CHAT_WHERE}`).all() as { jid: string; unread: number | null; archived: number | null }[]) {
-        // -1 is "marked as unread": count it as one.
-        out.set(waId(r.jid), { unread: r.unread ? (r.unread < 0 ? 1 : r.unread) : 0, archived: !!r.archived })
-      }
+      rows = db.query(`SELECT s.ZCONTACTJID jid, s.ZUNREADCOUNT unread, s.ZARCHIVED archived FROM ZWACHATSESSION s WHERE ${CHAT_WHERE}`).all() as ChatStateRow[]
     } catch (e) {
       this.noChatState = true
       this.log('whatsapp: unread counts are not readable here:', (e as Error).message)
+      return out
     }
+    // Mutes live in their own table, which older stores may not have: without it, nothing is muted.
+    const muted = new Map<string, number>()
+    try {
+      for (const r of db.query('SELECT ZJID jid, MAX(ZMUTEDUNTIL) until FROM ZWACHATPUSHCONFIG WHERE ZJID IS NOT NULL GROUP BY ZJID').all() as { jid: string; until: number | null }[]) if (r.until) muted.set(r.jid, r.until)
+    } catch {}
+    const now = (this.opts.now?.() ?? Date.now()) / 1000 - APPLE_EPOCH
+    for (const r of rows) out.set(waId(r.jid), { id: waId(r.jid), ...unreadState(r, muted.get(r.jid) ?? null, now) })
     return out
   }
 
@@ -815,13 +814,10 @@ export class WhatsAppLocalBridge implements Bridge {
   private syncChats(db: Database) {
     const now = this.chatStates(db)
     const chats: BridgedChatState[] = []
-    for (const [id, s] of now) {
-      const k = `${s.unread}|${s.archived ? 1 : 0}`
-      if (this.known.get(id) !== k) chats.push({ id, ...s })
-    }
+    for (const [id, s] of now) if (this.known.get(id) !== stateKey(s)) chats.push(s)
     if (!chats.length) return
     if (!this.deliver({ network: 'whatsapp', messages: [], chats })) return this.holdBack()
-    for (const c of chats) this.known.set(c.id, `${c.unread}|${c.archived ? 1 : 0}`)
+    for (const c of chats) this.known.set(c.id, stateKey(c))
   }
 
   // Read history again, on purpose: `waffles whatsapp reimport`. Without bounds,
@@ -850,7 +846,7 @@ export class WhatsAppLocalBridge implements Bridge {
     if (this.state.enabled) { this.widenOldDefault(); return this.run() }
     // Never set up here, and WhatsApp's messages are on this Mac: switch on
     // by itself (reading only). Unlinking remembers "off".
-    if (this.state.enabled === undefined && !this.opts.runHelper && existsSync(this.dbPath)) {
+    if (this.state.enabled === undefined && this.opts.autoLink !== false && existsSync(this.dbPath)) {
       this.link().catch((e) => this.log('whatsapp: not switched on:', (e as Error).message))
     }
   }
@@ -858,9 +854,21 @@ export class WhatsAppLocalBridge implements Bridge {
   // was never told otherwise: bring in the rest once, as the default is now
   // everything. What is already here stays; only older messages are new.
   // Someone who asked for less (`reimport --days N`) has bounds and is left be.
+  // The earliest builds (16 Dec) left no `imported` at all, only a cursor,
+  // after reading 30 days, 50 messages a chat: those widen the same way.
+  // Messages already here stay as they are (the node keeps one copy of each),
+  // and it runs in the background a batch at a time, like any import.
   private widenOldDefault() {
     const im = this.state.imported
-    if (!im || im.days !== undefined || this.state.bounds || this.state.pending || this.state.import) return
+    if (this.state.bounds || this.state.pending || this.state.import) return
+    if (!im && validCursor(this.state.cursor)) {
+      const b = this.bounds()
+      if (b.days !== 0 || b.perChat !== 0 || b.chats !== 0) return
+      this.log('whatsapp: the first import was from an early build (the last 30 days, 50 messages a chat); now reading the rest of the history')
+      this.saveState({ pending: { days: 0, perChat: 0, chats: 0 } })
+      return
+    }
+    if (!im || im.days !== undefined) return
     const b = this.bounds()
     if (b.days !== 0) return
     this.log('whatsapp: the first import read the last year (the old default); now reading the rest of the history')
@@ -878,41 +886,10 @@ export class WhatsAppLocalBridge implements Bridge {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.running?.catch(() => {})
-    await this.queue.catch(() => {})
   }
 
-  // ── The helper ──────────────────────────────────────────────────────────
-  private async helper(req: HelperRequest): Promise<HelperResult> {
-    if (this.opts.runHelper) return this.opts.runHelper(req)
-    const cmd = this.opts.helper || findHelper()
-    if (!cmd) return { ok: false, code: 'wa_helper_missing', message: "The part of Waffles that sends through WhatsApp isn't installed. Update Waffles (run the installer again), then try again." }
-    const ms = this.opts.helperTimeoutMs ?? 45_000
-    let proc: ReturnType<typeof Bun.spawn>
-    try {
-      proc = Bun.spawn(cmd, { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
-    } catch (e) {
-      return { ok: false, code: 'wa_helper_failed', message: `Couldn't start the WhatsApp helper: ${(e as Error).message}` }
-    }
-    const stdin = proc.stdin as import('bun').FileSink
-    stdin.write(JSON.stringify(req) + '\n')
-    stdin.end()
-    const killer = setTimeout(() => proc.kill('SIGKILL'), ms)
-    try {
-      const [out, err] = await Promise.all([new Response(proc.stdout as ReadableStream).text(), new Response(proc.stderr as ReadableStream).text(), proc.exited])
-      if (err.trim()) this.log(`whatsapp helper: ${err.trim().slice(0, 400)}`)
-      const line = out.trim().split('\n').filter(Boolean).pop() || ''
-      try { return JSON.parse(line) as HelperResult } catch {}
-      return { ok: false, code: 'wa_helper_failed', message: proc.signalCode ? "WhatsApp didn't respond in time." : 'The WhatsApp helper stopped without an answer.' }
-    } finally { clearTimeout(killer) }
-  }
-
-  // ── The Bridge contract ─────────────────────────────────────────────────
-  private get canSend(): boolean {
-    return this.opts.send ?? (!!this.opts.helper || !!this.opts.runHelper || process.env.YAP_WA_SEND === '1')
-  }
-
-  // Nothing to scan: check that we can read (and send, if sending is on), then switch on.
-  async link(_opts: { phone?: string } = {}) {
+  // Nothing to scan: check that we can read, then switch on.
+  async link() {
     if (this.st.status === 'linked') {
       this.run()
       return { status: 'linked', account: this.st.account ?? null, accountName: this.st.accountName ?? null }
@@ -923,13 +900,6 @@ export class WhatsAppLocalBridge implements Bridge {
       try { db.query('SELECT MAX(Z_PK) top FROM ZWAMESSAGE').get() } catch (e) {
         throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's messages on this Mac (${this.dbPath}: ${(e as Error).message}). ${accessHint()}`)
       } finally { db.close() }
-      // 2. Only when sending is on: the helper may drive WhatsApp (Accessibility). Asking shows the system prompt once.
-      const c: HelperResult = this.canSend ? await this.helper({ op: 'check', prompt: true }) : { ok: true }
-      if (c.code === 'wa_helper_missing' || c.code === 'wa_helper_failed') throw new BridgeError(c.code, c.message || 'The WhatsApp helper is missing.')
-      if (c.installed === false) throw new BridgeError('wa_not_installed', "WhatsApp for Mac isn't installed. Get it from the App Store, sign in on it, then try again.")
-      if (c.trusted === false) {
-        throw new BridgeError('wa_accessibility', 'To send through WhatsApp, Waffles needs Accessibility. Open System Settings › Privacy & Security › Accessibility, switch Waffles (yap) on, then try again.')
-      }
     } catch (e) {
       const err = e instanceof BridgeError ? e : new BridgeError('wa_link_failed', (e as Error).message)
       this.st = { ...this.st, error: { code: err.code, message: err.message } }
@@ -962,86 +932,82 @@ export class WhatsAppLocalBridge implements Bridge {
     this.setStatus({ status: 'unlinked', account: null, accountName: null, connected: false, error: null, importing: null, stalled: null, waiting: null, reason: 'unlinked' }, this.st.status !== 'unlinked')
   }
 
-  // One at a time: the helper is using the one WhatsApp window.
-  send(chatId: string, text: string, _opts: { replyTo?: string } = {}): Promise<{ id: string; ts: number }> {
-    const run = this.queue.catch(() => {}).then(() => this.sendNow(chatId, text))
-    this.queue = run.catch(() => {})
-    return run
-  }
+  // ── Choosing chats (./choice.ts) ────────────────────────────────────────
+  setChatFilter(keep: (chatId: string) => boolean) { this.keep = keep }
 
-  private async sendNow(chatId: string, text: string): Promise<{ id: string; ts: number }> {
-    if (!chatId.startsWith(WA)) throw new BridgeError('bad_request', 'Not a WhatsApp chat.')
-    if (this.st.status !== 'linked') throw new BridgeError('not_linked', "WhatsApp isn't connected on this Mac. Connect it from the + menu.")
-    if (!text.trim()) throw new BridgeError('bad_request', 'Nothing to send.')
-    if (!this.canSend) throw new BridgeError('wa_read_only', 'Waffles only reads WhatsApp here. Reply in WhatsApp itself.')
-    const jid = chatId.slice(WA.length)
-    this.sending++
-    try {
-      const target = this.lookup(jid)
-      if (!target.name && !target.phone) throw new BridgeError('wa_cant_find_chat', "Waffles can't tell which WhatsApp chat that is (it has no name or number).")
-
-      const r = await this.helper({ ...target.request, op: 'send', text })
-      if (!r.ok) {
-        this.log(`whatsapp: send failed: ${r.code}: ${r.message}${r.steps ? ` [${r.steps.join(' > ')}]` : ''}`)
-        throw new BridgeError(r.code || 'wa_send_failed', r.message || "WhatsApp didn't send that.")
-      }
-
-      // Sent only when WhatsApp's own database says so.
-      const sent = await this.awaitSent(target.pk, target.before, text)
-      if (!sent) {
-        throw new BridgeError('wa_send_unconfirmed', "WhatsApp was told to send that, but the message hasn't shown up as sent. Look at the chat in WhatsApp before sending it again.")
-      }
-      this.ownSent.add(sent.sid)
-      if (this.ownSent.size > 200) this.ownSent.delete(this.ownSent.values().next().value as string)
-      return { id: waId(sent.sid), ts: sent.ts }
-    } finally {
-      this.sending--
-      // Anything that arrived while we were busy.
-      queueMicrotask(() => void this.poll(true))
-    }
-  }
-
-  // The row WhatsApp writes when it sends: ours, in that chat, the same words, newer than `before`.
-  private async awaitSent(session: number, before: number, text: string): Promise<{ sid: string; ts: number } | null> {
-    const end = Date.now() + (this.opts.sendTimeoutMs ?? 15_000)
-    for (;;) {
-      try {
-        const db = this.open()
-        try {
-          const rows = db.query('SELECT ZSTANZAID sid, ZTEXT text, ZMESSAGEDATE date FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND ZISFROMME = 1 AND Z_PK > ? ORDER BY Z_PK').all(session, before) as { sid: string | null; text: string | null; date: number }[]
-          const hit = rows.find((r) => r.sid && r.text != null && sameText(r.text, text))
-          if (hit) return { sid: hit.sid!, ts: Math.round((hit.date + APPLE_EPOCH) * 1000) }
-        } finally { db.close() }
-      } catch (e) { this.log('whatsapp: checking the sent message:', (e as Error).message) }
-      if (Date.now() >= end) return null
-      await Bun.sleep(150)
-    }
-  }
-
-  // Who a chat is, as WhatsApp's database has it, and what the helper needs
-  // to find it and be sure of it.
-  private lookup(jid: string) {
+  // Every chat in WhatsApp's chat list (one-to-one and groups): how many
+  // people, its latest message, the owner's own latest message there, muted,
+  // archived. Read-only, and kept for 10 seconds (the picker asks as the person types).
+  chats(): ChatInfo[] {
+    if (this.opts.blocked || this.st.status !== 'linked') return []
+    if (this.chatList && Date.now() - this.chatList.at < 10_000) return this.chatList.list
     const db = this.open()
     try {
-      const s = db.query(`SELECT Z_PK pk, ZPARTNERNAME name, ZSESSIONTYPE stype, ZSAVEDINPUT saved FROM ZWACHATSESSION WHERE ZCONTACTJID = ? AND ZSESSIONTYPE IN (${DM}, ${GROUP}) AND IFNULL(ZREMOVED, 0) = 0 ORDER BY ZLASTMESSAGEDATE DESC LIMIT 1`).get(jid) as { pk: number; name: string | null; stype: number; saved: string | null } | null
-      if (!s) throw new BridgeError('no_chat', "That chat isn't in WhatsApp on this Mac any more.")
-      const name = String(s.name || '').replace(/\u200e/g, '').trim()
-      const same = (db.query(`SELECT COUNT(*) n FROM ZWACHATSESSION WHERE ZPARTNERNAME = ? AND IFNULL(ZREMOVED, 0) = 0`).get(s.name) as { n: number }).n
-      const recent = (db.query(`SELECT ZTEXT t FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND ZMESSAGETYPE IN (${TEXT_TYPES}) AND ZTEXT IS NOT NULL AND ZTEXT != '' ORDER BY ZMESSAGEDATE DESC, Z_PK DESC LIMIT 6`).all(s.pk) as { t: string }[]).map((r) => r.t)
-      const before = (db.query('SELECT MAX(Z_PK) top FROM ZWAMESSAGE').get() as { top: number | null }).top || 0
-      // An unsent draft is kept as JSON: {"text": …}.
-      let draft = ''
-      try { draft = String(JSON.parse(s.saved || '{}').text || '') } catch {}
-      const kind: 'dm' | 'group' = s.stype === GROUP ? 'group' : 'dm'
-      const phone = kind === 'dm' ? this.phoneOf(jid) : ''
-      const request: Omit<HelperRequest, 'op'> = { kind, title: name, self: this.ownJids().has(jid), ...(phone ? { phone } : {}), uniqueTitle: same <= 1, recent, ...(draft ? { draft } : {}) }
-      return { pk: s.pk, name, phone, before, request }
+      const rows = db.query(`SELECT s.Z_PK pk, s.ZCONTACTJID jid, s.ZPARTNERNAME name, s.ZSESSIONTYPE stype, s.ZLASTMESSAGEDATE last, s.ZARCHIVED archived FROM ZWACHATSESSION s WHERE ${CHAT_WHERE} AND s.ZLASTMESSAGEDATE IS NOT NULL`).all() as { pk: number; jid: string; name: string | null; stype: number; last: number | null; archived: number | null }[]
+      const count = (sql: string) => { const m = new Map<number, number>(); try { for (const r of db.query(sql).all() as { s: number; n: number }[]) m.set(r.s, r.n) } catch {} return m }
+      const members = count('SELECT ZCHATSESSION s, COUNT(*) n FROM ZWAGROUPMEMBER GROUP BY 1')
+      const mine = count('SELECT ZCHATSESSION s, MAX(ZMESSAGEDATE) n FROM ZWAMESSAGE WHERE ZISFROMME = 1 GROUP BY 1')
+      const states = this.chatStates(db)
+      const ms = (t: number | null | undefined) => (t ? Math.round((t + APPLE_EPOCH) * 1000) : undefined)
+      const list = rows.map((r): ChatInfo => {
+        const st = states.get(waId(r.jid))
+        const group = r.stype === GROUP
+        const shown = cleanName(r.name)
+        const phone = this.phoneOf(r.jid)
+        const title = group ? shown || 'WhatsApp group' : ((!shown || isNumber(shown)) && this.nameOf(db, r.jid)) || shown || (phone ? `+${phone}` : 'WhatsApp')
+        return {
+          id: waId(r.jid), kind: group ? 'group' : 'dm', title,
+          ...(group && members.has(r.pk) ? { members: members.get(r.pk)! + 1 } : {}),
+          ...(ms(r.last) ? { lastAt: ms(r.last) } : {}),
+          ...(ms(mine.get(r.pk)) ? { mineAt: ms(mine.get(r.pk)) } : {}),
+          ...(st?.muted ? { muted: true } : {}),
+          ...(r.archived ? { archived: true } : {}),
+        }
+      })
+      this.chatList = { at: Date.now(), list }
+      return list
     } finally { db.close() }
   }
 
-  // For checks: open a chat in WhatsApp and verify it, sending nothing.
-  async openChat(chatId: string): Promise<HelperResult> {
-    return this.helper({ ...this.lookup(chatId.slice(WA.length)).request, op: 'open' })
+  // Bring in the history of chats just connected, within the same bounds as
+  // the rest (all of it, by default). Added to an import under way, or an
+  // import of their own. New rows come in through readNew as always.
+  async importChats(ids: string[]): Promise<{ total: number }> {
+    if (this.opts.blocked) throw new BridgeError(this.opts.blocked.code, this.opts.blocked.message)
+    if (this.st.status !== 'linked') throw new BridgeError('not_linked', "WhatsApp isn't connected on this Mac.")
+    this.chatList = null
+    const jids = ids.filter((id) => id.startsWith(WA)).map((id) => id.slice(WA.length))
+    if (!jids.length) return { total: 0 }
+    await this.running?.catch(() => {})
+    const db = this.open()
+    let total = 0
+    try {
+      const top = validCursor(this.state.cursor) ? this.state.cursor! : ((db.query('SELECT MAX(Z_PK) top FROM ZWAMESSAGE').get() as { top: number | null }).top || 0)
+      if (!top) return { total: 0 }
+      const b = this.bounds()
+      const since = b.days ? Date.now() / 1000 - APPLE_EPOCH - b.days * 86400 : null
+      const marks = jids.map(() => '?').join(',')
+      const sessions = db.query(`SELECT s.Z_PK pk FROM ZWACHATSESSION s WHERE ${CHAT_WHERE} AND s.ZCONTACTJID IN (${marks}) ORDER BY s.ZLASTMESSAGEDATE DESC`).all(...jids) as { pk: number }[]
+      const im = this.state.import
+      const queue = sessions.map((x) => x.pk).filter((pk) => !im?.queue.includes(pk))
+      if (!queue.length) return { total: 0 }
+      const counts = db.query(
+        `SELECT m.ZCHATSESSION s, COUNT(*) n FROM ZWAMESSAGE m JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+         WHERE m.ZCHATSESSION IN (${queue.map(() => '?').join(',')}) AND m.Z_PK <= ? AND (? IS NULL OR m.ZMESSAGEDATE >= ?) AND ${MSG_WHERE} GROUP BY 1`,
+      ).all(...queue, im ? im.top : top, im ? im.since : since, im ? im.since : since) as { s: number; n: number }[]
+      const per = im ? im.perChat : b.perChat
+      for (const c of counts) total += per ? Math.min(c.n, per) : c.n
+      const has = new Set(counts.filter((c) => c.n > 0).map((c) => c.s))
+      const add = queue.filter((pk) => has.has(pk))
+      if (!add.length) return { total: 0 }
+      if (im) this.saveState({ import: { ...im, queue: [...im.queue, ...add], total: im.total + total, chats: im.chats + add.length } })
+      else this.saveState({ import: { kind: 'chats', days: b.days, top, since, perChat: b.perChat, queue: add, before: 0, taken: 0, done: 0, total, chats: add.length, startedAt: Date.now() } })
+      const now = this.state.import!
+      this.log(`whatsapp: bringing in ${total} messages from ${add.length} chat${add.length === 1 ? '' : 's'} just connected`)
+      this.setStatus({ importing: { done: Math.min(now.done, now.total), total: now.total } }, true)
+    } finally { db.close() }
+    void this.poll(true)
+    return { total }
   }
 }
 

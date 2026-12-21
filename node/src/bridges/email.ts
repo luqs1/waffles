@@ -56,21 +56,22 @@ export type EmailOptions = {
   ownAddresses?: string[] // the owner's addresses, beside those the readers find
   appRunning?: () => boolean | null // tests
   pollMs?: number
-  historyDays?: number // 0: no limit (YAP_MAIL_HISTORY_DAYS)
-  historyPerThread?: number // most recent messages of each thread (default 50; YAP_MAIL_HISTORY_PER_THREAD)
-  historyThreads?: number // the most recent threads only (default: all; YAP_MAIL_HISTORY_THREADS)
+  historyDays?: number // 0: no limit (WAFFLES_MAIL_HISTORY_DAYS)
+  historyPerThread?: number // most recent messages of each thread (default 50; WAFFLES_MAIL_HISTORY_PER_THREAD)
+  historyThreads?: number // the most recent threads only (default: all; WAFFLES_MAIL_HISTORY_THREADS)
   batch?: number // messages per batch handed over (default 200: each can be a file read)
   yieldMs?: number
   refreshDays?: number // threads this recent have their unread/archived state kept in step (default 14)
   maxChars?: number // words kept from one message (default 8000)
   // Why this process may not read other apps' data (mac.ts: on a Mac only
-  // yapping.app's node does). Apple Mail is not read while set; readers that
+  // Waffles.app's node does). Apple Mail is not read while set; readers that
   // fetch from the network (Gmail) are not other apps' data and still work.
   blocked?: { code: string; message: string } | null
 }
 
 export class EmailBridge implements Bridge {
   readonly network = 'email' as const
+  readonly source = 'professional' as const // how connecting it looks (./choice.ts)
   readonly readers: MailReader[]
   private dir: string
   private stateFile: string
@@ -104,7 +105,7 @@ export class EmailBridge implements Bridge {
   }
 
   // Apple Mail's folder, for the relationships code (it reads that index directly).
-  // Only where this process may read it (available() is false on a Mac for a node that isn't yapping.app's).
+  // Only where this process may read it (available() is false on a Mac for a node that isn't Waffles.app's).
   get mailDir(): string | undefined { const r = this.readers.find((r) => r.id === 'apple-mail'); return r?.available() ? r.dir : undefined }
 
   // ── State ───────────────────────────────────────────────────────────────
@@ -360,9 +361,9 @@ export class EmailBridge implements Bridge {
     const pick = (...v: (number | null | undefined)[]) => { for (const x of v) if (x !== undefined && x !== null && Number.isFinite(x) && x >= 0) return Math.floor(x); return undefined }
     const p: Partial<Bounds> = this.state.pending || this.state.bounds || {}
     return {
-      days: pick(p.days, this.opts.historyDays, env('YAP_MAIL_HISTORY_DAYS')) ?? HISTORY_DAYS,
-      perThread: pick(p.perThread, this.opts.historyPerThread, env('YAP_MAIL_HISTORY_PER_THREAD')) ?? 50,
-      threads: pick(p.threads, this.opts.historyThreads, env('YAP_MAIL_HISTORY_THREADS')) ?? 0,
+      days: pick(p.days, this.opts.historyDays, env('WAFFLES_MAIL_HISTORY_DAYS')) ?? HISTORY_DAYS,
+      perThread: pick(p.perThread, this.opts.historyPerThread, env('WAFFLES_MAIL_HISTORY_PER_THREAD')) ?? 50,
+      threads: pick(p.threads, this.opts.historyThreads, env('WAFFLES_MAIL_HISTORY_THREADS')) ?? 0,
     }
   }
 
@@ -592,10 +593,6 @@ export class EmailBridge implements Bridge {
     this.lastStamp = ''
     this.known.clear(); this.kinds.clear(); this.keys.clear()
     this.setStatus({ status: 'unlinked', account: null, accounts: undefined, connected: false, error: null, importing: null, stalled: null, waiting: null, reason: 'unlinked' }, true)
-  }
-
-  async send(): Promise<{ id: string; ts: number }> {
-    throw new MailError('email_read_only', 'Waffles only reads email. Reply in your mail app.')
   }
 }
 

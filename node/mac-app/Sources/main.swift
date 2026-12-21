@@ -1,18 +1,20 @@
-// Waffles.app (was yapping.app): the node with a face.
+// Waffles.app: the node with a face.
 //
 // The app is what runs all the time. It starts at login (a launchd agent
-// that runs this executable with --background), keeps the node (`yap`, beside
+// that runs this executable with --background), keeps the node (`waffles`, beside
 // this executable) running as its child, sits in the menu bar, and has a
 // window with every chat in it. Because the node is the app's child, macOS
-// shows one name for all of it: yapping.
+// shows one name for all of it: Waffles.
 //
-//   yapping                 open the window
-//   yapping --background    no window: menu bar only (how login starts it)
-//   yapping --probe         print whether yapping has Full Disk Access (never raises a prompt), and exit
-//   yapping --background --self-check   print the menu while running, paused and resumed, then quit
-//   yapping --check-update <path to a yapping.app>   would the updater accept it? (for build.sh)
-//   yapping --snapshot <url> <png> [w h]             render a page in the window and save a picture
-//   yapping --snapshot-guide choose|blocked|every <png>   the Full Disk Access walk-through, as a picture
+// The executable (Contents/MacOS/<CFBundleExecutable>; build.sh names it):
+//   <app>                 open the window
+//   <app> --background    no window: menu bar only (how login starts it)
+//   <app> --probe         print whether the app has Full Disk Access (never raises a prompt), and exit
+//   <app> --background --self-check   print the menu while running, paused and resumed, then quit
+//   <app> --check-update <path to a Waffles.app>   would the updater accept it? (for build.sh)
+//   <app> --snapshot <url> <png> [w h]             render a page in the window and save a picture
+//   <app> --snapshot-guide choose|blocked|every <png>   the Full Disk Access walk-through, as a picture
+//   <app> --show-guide choose|blocked|every|files   the walk-through on screen, nothing else (files: the macOS 27 route)
 
 import AppKit
 
@@ -31,7 +33,13 @@ if let i = AppConfig.args.firstIndex(of: "--check-update"), AppConfig.args.count
 }
 
 // In the wrong place, or under the old name? Move, then hand over (Install.swift).
-if !ShellWindow.offscreen && !AppConfig.args.contains("--self-check") { Install.settle() }
+if !ShellWindow.offscreen && !ShellWindow.guideOnly && !AppConfig.args.contains("--self-check") {
+  // Off the old name first (Rename.swift): the old app stops, then the home
+  // moves (AppConfig.home asks the node) and the settings come across.
+  Rename.stopOldApp()
+  Rename.carrySettings(bundleId: AppConfig.bundleId, home: AppConfig.home)
+  Install.settle()
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem!
@@ -39,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let updater = Updater()
   private var permissions: PermissionController!
   private var main: MainWindowController?
+  private var overlay: OverlayController?
+  private let overlayPermission = OverlayPermissionController()
   private var lockFD: Int32 = -1
   private var quitFromMenu = false
   private var permissionShownOnce = false
@@ -55,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationWillFinishLaunching(_ notification: Notification) {
     NSApp.appearance = NSAppearance(named: .aqua) // light only, like the brand
     // One app per home. A second launch hands over to the first and leaves.
-    if ShellWindow.offscreen { _ = NSApp.setActivationPolicy(.accessory); return }
+    if ShellWindow.offscreen || ShellWindow.guideOnly { _ = NSApp.setActivationPolicy(.accessory); return }
     try? FileManager.default.createDirectory(atPath: AppConfig.home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     lockFD = open(AppConfig.home + "/app.lock", O_CREAT | O_RDWR, 0o600)
     if lockFD < 0 || flock(lockFD, LOCK_EX | LOCK_NB) != 0 {
@@ -66,7 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if !ShellWindow.offscreen {
+    if !ShellWindow.offscreen && !ShellWindow.guideOnly {
+      // Was this start an update? Then keep a note to show once (UpdateNote.swift). Before our own start line.
+      UpdateNote.recordLaunch()
       // One line per start, for whoever reads app.log: which copy, and whether macOS lets it read other apps' data.
       AppConfig.log("Waffles \(AppConfig.version) (\(AppConfig.build)) started from \(Bundle.main.bundlePath)\(AppConfig.startedByLaunchd ? " by launchd" : ""); Full Disk Access: \(Permissions.hasFullDiskAccess().map { $0 ? "on" : "off" } ?? "can't tell on this macOS")")
     }
@@ -83,8 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       })
     // On macOS 15–26 the node doesn't touch WhatsApp until the person has
     // chosen how (Permissions.swift); after that it reads as usual.
-    node.extraEnv = { Permissions.shouldHold(fullDiskAccess: Permissions.hasFullDiskAccess()) ? ["YAP_WA_HOLD": "1"] : [:] }
-    if ShellWindow.offscreen { return takePictures() }
+    node.extraEnv = { Permissions.shouldHold(fullDiskAccess: Permissions.hasFullDiskAccess()) ? ["WAFFLES_WA_HOLD": "1"] : [:] }
+    if ShellWindow.offscreen || ShellWindow.guideOnly { return takePictures() }
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     statusItem.button?.image = Brand.menuBarIcon()
     statusItem.button?.toolTip = "Waffles"
@@ -98,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     updater.onChange = { [weak self] in self?.refresh() }
     updater.mayRestartQuietly = { [weak self] in !(self?.main?.isVisible ?? false) }
     updater.willRelaunch = { [weak self] in self?.node.shutdown() }
+    updater.showUpdating = { [weak self] version, renamed in
+      guard let m = self?.main, m.isVisible else { return false }
+      m.showUpdating(version, renamed: renamed)
+      return true
+    }
 
     // launchd, the installer and `kill` say SIGTERM: quit properly, taking the node with us.
     for sig in [SIGTERM, SIGINT] {
@@ -119,6 +136,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     node.start()
     updater.start()
+    // The strip beside WhatsApp, Slack and Discord (Overlay.swift): off unless the person turned it on.
+    let o = OverlayController(node: node)
+    o.wantsAccessibility = { [weak self] in self?.overlayPermission.show() }
+    o.start()
+    overlay = o
     if AppConfig.args.contains("--self-check") { return selfCheck() }
     if !AppConfig.background || UserDefaults.standard.bool(forKey: "showWindowOnce") {
       UserDefaults.standard.removeObject(forKey: "showWindowOnce")
@@ -173,11 +195,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if main == nil {
       let m = MainWindowController()
       m.onResume = { [weak self] in self?.node.resume() }
-      m.onVisibility = { [weak self] visible in if !visible { self?.updater.applyIfQuiet() } }
+      m.onVisibility = { [weak self] visible in
+        guard !visible else { return }
+        // The note was in front of them: that was its one showing.
+        if self?.main?.noteShown == true { UpdateNote.markSeen(); self?.main?.hideNote() }
+        self?.updater.applyIfQuiet()
+      }
       main = m
     }
     main?.update(node: node)
     main?.show()
+    if let n = UpdateNote.current, let m = main, !m.noteShown, !ShellWindow.offscreen {
+      m.showNote(n) { UpdateNote.markSeen() }
+    }
   }
 
   @objc func reloadWindow() {
@@ -198,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var whatsappReading: Bool { (node.whatsapp?["status"] as? String) == "linked" }
 
   private func refresh() {
+    if case .failed = updater.phase { main?.endUpdating() }
     main?.update(node: node)
     statusItem.button?.image = Brand.menuBarIcon(hollowDot: node.state != .running)
     statusItem.button?.appearsDisabled = node.state == .paused
@@ -239,53 +270,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  private func statusLines() -> [String] {
-    var out: [String] = []
+  // The one line at the top of the menu: what is wrong and needs them, if
+  // anything, else "Connected". Sources that are fine are not listed.
+  private func statusLine() -> String {
     switch node.state {
-    case .paused: out.append("Paused: nothing is being read")
-    case .missing: out.append("The node is missing from the app")
-    case .starting: out.append("Starting…")
-    case .running:
-      if let u = node.user, let name = u["name"] as? String {
-        out.append("Signed in as \(name)")
-        out.append(node.health?.connected == true ? "Connected" : "Not connected to the server yet")
-      } else {
-        out.append("Not signed in yet")
-      }
-      if permissions.need == .blocked {
-        out.append("WhatsApp: macOS won't let Waffles read it")
-      } else if permissions.need == .choose || whatsappProblem == "wa_needs_access" {
-        out.append("WhatsApp: waiting for you to let Waffles read it")
-      } else if let w = node.whatsapp {
-        switch w["status"] as? String {
-        case "linked":
-          // Import progress, when the node reports it.
-          if let p = w["import"] as? [String: Any], let done = p["done"] as? Int, let total = p["total"] as? Int, total > 0, done < total {
-            out.append("WhatsApp: bringing in all history, \(done) of \(total)")
-          } else if (w["stalled"] as? [String: Any])?["code"] as? String == "wa_app_closed" {
-            out.append("WhatsApp: open WhatsApp so new messages come in")
-          } else if whatsappProblem == "wa_read_failed" {
-            out.append("WhatsApp: couldn't be read just now")
-          } else {
-            out.append("WhatsApp: reading from this Mac")
-          }
-        default:
-          switch whatsappProblem {
-          case "wa_not_installed": out.append("WhatsApp: the Mac app isn't installed")
-          case "wa_not_signed_in": out.append("WhatsApp: open it and sign in")
-          default: out.append("WhatsApp: not switched on")
-          }
-        }
-      }
-      out.append(contentsOf: otherSourceLines())
-      if let a = agentLine() { out.append(a) }
-      if node.external { out.append("Running outside the app (an older install)") }
+    case .paused: return "Paused: nothing is being read"
+    case .missing: return "The node is missing from the app"
+    case .starting: return "Starting…"
+    case .running: break
     }
-    return out
+    guard node.user != nil else { return "Not signed in yet" }
+    if node.external { return "Running outside the app (an older install)" }
+    if let w = whatsappLine() { return w }
+    if let o = otherSourceLines().first { return o }
+    if let a = agent, a["on"] as? Bool == true, a["problem"] is String { return "Agent: needs Claude Code or Codex signed in" }
+    return node.health?.connected == true ? "Connected" : "Not connected to the server yet"
   }
 
-  // Slack, Teams and email, once the person has connected them: one line each
-  // (the node's `status` lists the bridges that are on). Off ones say nothing.
+  // WhatsApp, only when it needs them (or is still bringing in history).
+  private func whatsappLine() -> String? {
+    if permissions.need == .blocked { return "WhatsApp: macOS won't let Waffles read it" }
+    if permissions.need == .choose || whatsappProblem == "wa_needs_access" { return "WhatsApp: waiting for you to let Waffles read it" }
+    guard let w = node.whatsapp else { return nil }
+    if w["status"] as? String == "linked" {
+      if let p = w["import"] as? [String: Any], let done = p["done"] as? Int, let total = p["total"] as? Int, total > 0, done < total {
+        return "WhatsApp: bringing in all history, \(done) of \(total)"
+      }
+      if (w["stalled"] as? [String: Any])?["code"] as? String == "wa_app_closed" { return "WhatsApp: open WhatsApp so new messages come in" }
+      if whatsappProblem == "wa_read_failed" { return "WhatsApp: couldn't be read just now" }
+      return nil
+    }
+    switch whatsappProblem {
+    case "wa_not_installed": return "WhatsApp: the Mac app isn't installed"
+    case "wa_not_signed_in": return "WhatsApp: open it and sign in"
+    default: return nil // not switched on: their choice, nothing to say
+    }
+  }
+
+  // Slack, Teams and email, once the person has connected them: a line for each
+  // one that needs them (the node's `status` lists the bridges that are on).
+  // Fine ones and off ones say nothing.
   private func otherSourceLines() -> [String] {
     guard let bridges = node.status?["bridges"] as? [String: Any] else { return [] }
     var out: [String] = []
@@ -298,76 +322,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         out.append("\(name): open \(key == "email" ? "Mail" : name) so new messages come in")
       } else if stalled != nil || b["error"] is [String: Any] {
         out.append("\(name): couldn't be read just now")
-      } else {
-        out.append("\(name): reading (read-only)")
       }
     }
     return out
   }
 
-  // The always-on agent (node `agent` / `yap agent`): one line, from the node's status.
+  // The always-on agent (node `agent` / `waffles agent`), from the node's status.
   private var agent: [String: Any]? { node.status?["agent"] as? [String: Any] }
-  private func agentLine() -> String? {
-    guard let a = agent else { return nil }
-    guard a["on"] as? Bool == true else { return "Agent: off" }
-    if a["problem"] is String { return "Agent: needs Claude Code installed" }
-    let t = a["today"] as? [String: Any] ?? [:]
-    let turns = t["turns"] as? Int ?? 0, cap = t["turnsPerDay"] as? Int ?? 0
-    if let over = a["over"] as? String { return "Agent: resting till tomorrow (\(over))" }
-    if a["working"] is String { return "Agent: working · \(turns) of \(cap) turns today" }
-    if (a["quiet"] as? [String: Any])?["now"] as? Bool == true { return "Agent: quiet hours · \(turns) of \(cap) turns today" }
-    return "Agent: on · \(turns) of \(cap) turns today"
-  }
 
   // ── Menu bar ────────────────────────────────────────────────────────────
 
+  // Kept short: one status line, the few things people use, and the rest
+  // under Settings.
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    func add(_ title: String, _ action: Selector?, key: String = "", enabled: Bool = true, on: Bool = false) {
+    @discardableResult
+    func add(_ title: String, _ action: Selector?, key: String = "", enabled: Bool = true, on: Bool = false, to m: NSMenu? = nil) -> NSMenuItem {
       let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
       i.target = self
       i.isEnabled = enabled && action != nil
       i.state = on ? .on : .off
-      menu.addItem(i)
+      (m ?? menu).addItem(i)
+      return i
     }
-    for line in statusLines() { add(line, nil) }
-    menu.addItem(.separator())
-    add("Open Waffles", #selector(showWindow), key: "o")
+    add(statusLine(), nil)
+    // Just updated: one row, the first time the menu opens; it opens the window's note (UpdateNote.swift).
+    if !(main?.noteShown ?? false), UpdateNote.takeMenuRow() { add("Updated: see what changed", #selector(showWindow)) }
+    if case .ready(let v) = updater.phase { add("Restart to Update to \(v)", #selector(installUpdate)) }
     switch permissions.need {
     case .blocked, .choose: add("Let Waffles Read WhatsApp…", #selector(showPermission))
     case .everyLaunch: add("Stop macOS Asking Every Time…", #selector(showPermission))
     case .none: break
     }
+    menu.addItem(.separator())
+    add("Open Waffles", #selector(showWindow), key: "o")
     if let a = agent, node.state == .running {
-      menu.addItem(.separator())
       let digest = a["digest"] as? Int ?? 0
       if digest > 0 { add("Your Agent Picked Up \(digest) Thing\(digest == 1 ? "" : "s")…", #selector(showWindow)) }
       add("Always-On Agent", #selector(toggleAgent), on: a["on"] as? Bool == true)
     }
-    menu.addItem(.separator())
     if node.state == .paused {
       add("Resume", #selector(togglePause))
     } else {
       add("Pause", #selector(togglePause), enabled: !node.external)
     }
-    add("Start at Login", #selector(toggleLogin), on: FileManager.default.fileExists(atPath: AppConfig.servicePlist))
-    menu.addItem(.separator())
-    switch updater.phase {
-    case .ready(let v): add("Restart to Update to \(v)", #selector(installUpdate))
-    case .downloading(let v): add("Downloading Waffles \(v)…", nil)
-    case .checking: add("Looking for updates…", nil)
-    case .upToDate: add("Waffles \(AppConfig.version) is up to date", #selector(checkUpdate))
-    case .failed(let why):
-      add(why, nil)
-      add("Check for Updates…", #selector(checkUpdate))
-    case .idle: add("Check for Updates…", #selector(checkUpdate))
+
+    // Settings: what people rarely need.
+    let more = NSMenu()
+    more.autoenablesItems = false
+    if node.state == .running, let name = node.user?["name"] as? String { add("Signed in as \(name)", nil, to: more) }
+    add("Start at Login", #selector(toggleLogin), on: FileManager.default.fileExists(atPath: AppConfig.servicePlist), to: more)
+    add("Update Automatically", #selector(toggleAuto), on: updater.automatic, to: more)
+    if let o = overlay {
+      add("Waffles Beside Chat Apps", #selector(toggleOverlay), on: o.setting.on, to: more)
+      if o.setting.on {
+        for a in ChatApp.allCases {
+          let i = add(a.name, #selector(toggleOverlayApp(_:)), on: o.setting.apps[a] == true, to: more)
+          i.indentationLevel = 1
+          i.representedObject = a.rawValue
+        }
+      }
     }
-    add("Update Automatically", #selector(toggleAuto), on: updater.automatic)
+    more.addItem(.separator())
+    add("Waffles \(AppConfig.version) (\(AppConfig.build))", nil, to: more)
+    let updated = UpdateNote.updatedLine
+    switch updater.phase {
+    case .ready: if let updated { add(updated, nil, to: more) }
+    case .downloading(let v): add("Downloading Waffles \(v)…", nil, to: more)
+    case .checking: add("Looking for updates…", nil, to: more)
+    case .upToDate: add(updated.map { "Up to date · \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Up to date", nil, to: more)
+    case .failed(let why): add(why, nil, to: more)
+    case .idle: if let updated { add(updated, nil, to: more) }
+    }
+    switch updater.phase {
+    case .ready, .downloading, .checking: break
+    default: add("Check for Updates…", #selector(checkUpdate), to: more)
+    }
+    add("About Waffles", #selector(showAbout), to: more)
+    let settings = add("Settings", nil)
+    settings.submenu = more
+    settings.isEnabled = true
+
     menu.addItem(.separator())
     add("Quit Waffles", #selector(quit), key: "q")
   }
 
+  // About: the version and the build, and when (and from what) it last updated.
+  @objc private func showAbout() {
+    NSApp.activate(ignoringOtherApps: true)
+    NSApp.orderFrontStandardAboutPanel(options: [
+      .applicationVersion: AppConfig.version,
+      .version: "build \(AppConfig.build)",
+      .credits: UpdateNote.aboutCredits(),
+    ])
+  }
+
   @objc private func showPermission() { permissions.show() }
+  @objc private func toggleOverlay() {
+    guard let o = overlay else { return }
+    var s = o.setting
+    s.on.toggle()
+    o.set(s)
+  }
+  @objc private func toggleOverlayApp(_ item: NSMenuItem) {
+    guard let o = overlay, let a = (item.representedObject as? String).flatMap(ChatApp.init(rawValue:)) else { return }
+    var s = o.setting
+    s.apps[a] = !(s.apps[a] ?? true)
+    o.set(s)
+  }
   // The kill switch, from the menu: the node stops any turn in flight at once.
   @objc private func toggleAgent() {
     guard let base = node.health?.base else { return }
@@ -383,17 +445,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.terminate(nil)
   }
 
-  // Start at login is the launchd agent `yap service install` writes. From
-  // here it only writes or removes the file (YAP_SERVICE_QUIET): loading it
+  // Start at login is the launchd agent `waffles service install` writes. From
+  // here it only writes or removes the file (WAFFLES_SERVICE_QUIET): loading it
   // now would start a second copy of us, and unloading it would stop this one.
   @objc private func toggleLogin() {
     let on = FileManager.default.fileExists(atPath: AppConfig.servicePlist)
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: AppConfig.yapBinary)
+    p.executableURL = URL(fileURLWithPath: AppConfig.nodeBinary)
     p.arguments = ["service", on ? "uninstall" : "install"]
     var env = AppConfig.env
-    env["YAP_HOME"] = AppConfig.home
-    env["YAP_SERVICE_QUIET"] = "1"
+    env["WAFFLES_HOME"] = AppConfig.home
+    env["WAFFLES_SERVICE_QUIET"] = "1"
     p.environment = env
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
@@ -419,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return i
     }
     sub("Waffles", [
-      item("About Waffles", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+      item("About Waffles", #selector(showAbout), target: self),
       item("Check for Updates…", #selector(checkUpdate), target: self),
       .separator(),
       item("Hide Waffles", #selector(NSApplication.hide(_:)), "h"),
@@ -455,6 +517,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       print(ok ? "wrote \(AppConfig.args[i + 2])" : "couldn't draw the guide")
       exit(ok ? 0 : 1)
     }
+    // `--render-overlay <thread|halo|companion|ink> <off|following|live|settled|suggestion|expanded> <dark|light> <png> [peach|oxblood|midnight|mono]`:
+    // the drawing over a pretend conversation, off screen.
+    if let i = AppConfig.args.firstIndex(of: "--render-overlay"), AppConfig.args.count > i + 4 {
+      let a = AppConfig.args
+      let ok = OverlayRender.png(style: OverlayStyleName(rawValue: a[i + 1]) ?? .thread, state: a[i + 2], dark: a[i + 3] != "light", tint: a.count > i + 5 ? OverlayTint(rawValue: a[i + 5]) ?? .peach : .peach, to: a[i + 4])
+      print(ok ? "wrote \(a[i + 4])" : "couldn't draw it")
+      exit(ok ? 0 : 1)
+    }
+    // `--overlay-selftest`: every style through every state, checked off screen.
+    if AppConfig.args.contains("--overlay-selftest") { exit(OverlaySelfTest.run() ? 0 : 1) }
+    // `--render-overlay-guide <png>`: the overlay's Accessibility window, drawn off screen.
+    if let i = AppConfig.args.firstIndex(of: "--render-overlay-guide"), AppConfig.args.count > i + 1 {
+      let ok = overlayPermission.renderPNG(to: AppConfig.args[i + 1])
+      print(ok ? "wrote \(AppConfig.args[i + 1])" : "couldn't draw the guide")
+      exit(ok ? 0 : 1)
+    }
+    // `--show-guide choose|blocked|every|files`: the walk-through in a window on screen, as it opens for
+    // someone (files: the macOS 27 Files & Folders route, on any macOS). For pictures taken from outside, in a VM.
+    if let i = AppConfig.args.firstIndex(of: "--show-guide"), AppConfig.args.count > i + 1 {
+      let kind = AppConfig.args[i + 1]
+      if kind == "files" { Permissions.routeForPicture = .filesAndFolders }
+      permissions.showForSnapshot(kind == "blocked" || kind == "files" ? .blocked : kind == "choose" ? .choose : .everyLaunch)
+      permissions.show()
+    }
     if let i = AppConfig.args.firstIndex(of: "--snapshot-guide"), AppConfig.args.count > i + 2 {
       let kind = AppConfig.args[i + 1]
       permissions.showForSnapshot(kind == "blocked" ? .blocked : kind == "choose" ? .choose : .everyLaunch)
@@ -462,14 +548,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  // `yapping --background --self-check`: start as usual, print what the menu
+  // `<app> --background --self-check`: start as usual, print what the menu
   // says once the node is up, pause, print, resume, print, quit. For build.sh
   // and for checking a build without clicking anything.
   private func selfCheck() {
     func dump(_ label: String) {
       menuNeedsUpdate(statusItem.menu!)
       print("── \(label)")
-      for i in statusItem.menu!.items { print(i.isSeparatorItem ? "   ────" : "   \(i.state == .on ? "✓" : " ") \(i.title)\(i.isEnabled ? "" : "   (info)")") }
+      func list(_ m: NSMenu, _ pad: String) {
+        for i in m.items {
+          print(i.isSeparatorItem ? "\(pad)────" : "\(pad)\(i.state == .on ? "✓" : " ") \(i.title)\(i.isEnabled ? "" : "   (info)")\(i.submenu != nil ? " ▸" : "")")
+          if let sub = i.submenu { list(sub, pad + "    ") }
+        }
+      }
+      list(statusItem.menu!, "   ")
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
       dump("running")

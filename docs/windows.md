@@ -9,48 +9,48 @@ Status, 2026-12-17. Everything below was checked in a throwaway Windows 11 VM (E
 
 ## Pieces
 
-- **The node.** `bun build --target=bun-windows-x64`. Run `sh node/build.sh windows` to get `dist/yap-windows-x64.exe`. If the .NET SDK is installed, the same command also builds the tray app (`dist/yapping-windows-app.zip`) and writes `dist/yapping-windows.json` (version, plus a SHA-256 for each file).
-- **The tray app** (`node/win-app`, about 300 lines of C#). It is `yapping.exe`, built for .NET Framework 4.8 (part of every Windows 10 and 11) with WinForms and WebView2 (the runtime ships with Windows 11). Nothing extra has to be installed. Any OS with the .NET SDK can build it (`EnableWindowsTargeting`).
-  - It runs `yap.exe daemon` as its child, with the window hidden and output appended to `daemon.log`. If the node stops, it restarts it after 2 s, doubling up to 30 s.
+- **The node.** `bun build --target=bun-windows-x64`. Run `sh node/build.sh windows` to get `dist/waffles-windows-x64.exe`. If the .NET SDK is installed, the same command also builds the tray app (`dist/waffles-windows-app.zip`) and writes `dist/waffles-windows.json` (version, plus a SHA-256 for each file).
+- **The tray app** (`node/win-app`, about 300 lines of C#). It is `WafflesApp.exe`, built for .NET Framework 4.8 (part of every Windows 10 and 11) with WinForms and WebView2 (the runtime ships with Windows 11). Nothing extra has to be installed. Any OS with the .NET SDK can build it (`EnableWindowsTargeting`).
+  - It runs `waffles.exe daemon` as its child, with the window hidden and output appended to `daemon.log`. If the node stops, it restarts it after 2 s, doubling up to 30 s.
   - It passes the node the settings saved in `service.json`.
   - It has a tray icon whose menu shows sign-in, connection and WhatsApp status, plus Open, Start at login and Quit.
   - Its window shows the node's own page in WebView2. Links to other sites open in the browser.
-  - One copy runs per `YAP_HOME`. Opening it again shows the window of the copy already running.
+  - One copy runs per `WAFFLES_HOME`. Opening it again shows the window of the copy already running.
   - It writes its pid to `app.json`, so `waffles service stop` and `waffles service uninstall` can find it.
   - Windows 11 puts new tray icons behind the ^ overflow arrow until the user pins them.
 - **Start at login** (`waffles service install|uninstall|restart|stop`). This is a value under `HKCU\…\CurrentVersion\Run`, which needs no administrator. It appears in Task Manager › Startup apps.
-  - With the tray app beside `yap.exe`, the value is `yapping.exe --background`.
-  - Without it, the value is `yapd.exe supervise --home <home>`.
-    - `yapd.exe` is `yap.exe` with the PE Subsystem field set to GUI, which is the only thing `--windows-hide-console` changes. `waffles service install` makes it on the user's machine, so only one file is downloaded.
+  - With the tray app beside `waffles.exe`, the value is `WafflesApp.exe --background`.
+  - Without it, the value is `wafflesd.exe supervise --home <home>`.
+    - `wafflesd.exe` is `waffles.exe` with the PE Subsystem field set to GUI, which is the only thing `--windows-hide-console` changes. `waffles service install` makes it on the user's machine, so only one file is downloaded.
     - `node/src/supervise.ts` restarts the node when it stops (at most once every 10 s) and writes `daemon.log`, rotated at 10 MB.
-  - `YAP_SERVICE_QUIET=1` only writes or removes the value. The app's "Start at login" switch uses this.
+  - `WAFFLES_SERVICE_QUIET=1` only writes or removes the value. The app's "Start at login" switch uses this.
 - **Stopping and replacing.** Stopping means ending the app or supervisor first, then the node. A program that is running can't be overwritten, but it can be renamed, so updates move the old copy aside as `*.old`. This matters because Claude Code's `waffles mcp` may be running.
 - **Installer** (`node/install.ps1`, served at `/install.ps1`).
   - Run it with `irm …/install.ps1 | iex`. Options can also be passed as switches when it is run as a script block.
   - The sequence:
     1. Check the SHA-256.
     2. Stop the running copy.
-    3. Put `yap.exe` and the app into `%USERPROFILE%\.yapping\bin`.
+    3. Put `waffles.exe` and the app into `%USERPROFILE%\.waffles\bin`.
     4. Add that folder to the user's PATH.
     5. Sign in.
     6. Start.
-    7. Run `claude mcp add -s user waffles <path>\yap.exe mcp`.
+    7. Run `claude mcp add -s user waffles <path>\waffles.exe mcp`.
   - It has `-DryRun` and `-Uninstall`; uninstalling keeps keys and messages.
   - It works in Windows PowerShell 5.1 and in PowerShell 7.
-- **Privacy of files.** Windows has no mode bits. `%USERPROFILE%\.yapping` inherits the profile's access list (the user, SYSTEM, Administrators).
+- **Privacy of files.** Windows has no mode bits. `%USERPROFILE%\.waffles` inherits the profile's access list (the user, SYSTEM, Administrators).
 
 ## Checked in the Windows 11 VM
 
 | Check | Result |
 |---|---|
 | `install.ps1` for real (local download server, no sign-in) | installs; update stops the running app and node and replaces them; uninstall removes the Run value, processes, files, the PATH entry and the Claude Code entry, and keeps the data |
-| Logon (reboot, auto-logon), filmed from the VM's display at ~0.6 s intervals | no console window, with the tray app or with `yapd.exe`; the node runs in the desktop session with the saved settings |
-| Run value / Startup apps | `Win32_StartupCommand` lists "yapping"; the app's quiet switch removes and restores it without stopping anything |
+| Logon (reboot, auto-logon), filmed from the VM's display at ~0.6 s intervals | no console window, with the tray app or with `wafflesd.exe`; the node runs in the desktop session with the saved settings |
+| Run value / Startup apps | `Win32_StartupCommand` lists "Waffles"; the app's quiet switch removes and restores it without stopping anything |
 | The tray app's window | shows the sidebar (WebView2 Runtime 159) |
-| Defender (real-time on; a custom scan of the install folder) | no detections for the unsigned `yap.exe` or `yapping.exe` |
-| SmartScreen | files that `install.ps1` downloads carry no Mark of the Web, so no prompt. The same `yapping.exe` downloaded by a browser (Zone.Identifier set) and double-clicked gives "Windows protected your PC" → More info → Run anyway, until it is signed |
+| Defender (real-time on; a custom scan of the install folder) | no detections for the unsigned `waffles.exe` or `WafflesApp.exe` |
+| SmartScreen | files that `install.ps1` downloads carry no Mark of the Web, so no prompt. The same `WafflesApp.exe` downloaded by a browser (Zone.Identifier set) and double-clicked gives "Windows protected your PC" → More info → Run anyway, until it is signed |
 | Claude Code (native installer, no sign-in), then the installer again | "Claude Code: added"; `claude mcp list` → `Waffles … √ Connected` |
-| Node test suite on Windows | all files pass. Two exceptions: `chromium-idb` (its fixture archive carries macOS `._` entries; reported to the lib's owner), and `whatsapp-local`, which passes when run directly but crawls when its large stderr goes through a PowerShell 5.1 pipe (harness only). The `waffles service` round trip through the registry passes (`YAP_TEST_WINDOWS_SERVICE=1`) |
+| Node test suite on Windows | all files pass. Two exceptions: `chromium-idb` (its fixture archive carries macOS `._` entries; reported to the lib's owner), and `whatsapp-local`, which passes when run directly but crawls when its large stderr goes through a PowerShell 5.1 pipe (harness only). The `waffles service` round trip through the registry passes (`WAFFLES_TEST_WINDOWS_SERVICE=1`) |
 | Reading a WebView2 IndexedDB while WebView2 writes to it (the tray app's own WebView2, on a page writing 500 rows/s) | 14 reads in 40 s from another process: 0 errors, 0 damage, each read saw new rows, the app was unaffected while LevelDB compacted. `stat` sees the log grow live, so the reader's change detection works |
 
 ## WhatsApp: activity only
@@ -109,14 +109,14 @@ The owner asked for this so he can decide knowingly. Nothing here is built.
 
   ```sh
   export WINEPREFIX=/tmp/yapwin/prefix WINEDEBUG=-all WINEPATH='Z:\tmp\yapwin\bun-windows-x64'
-  cd node && wine bun.exe test test/windows.test.ts        # YAP_TEST_WINDOWS_SERVICE=1 adds the registry round trip
+  cd node && wine bun.exe test test/windows.test.ts        # WAFFLES_TEST_WINDOWS_SERVICE=1 adds the registry round trip
   ```
 
   The registry, `tasklist`, process ends and the PE subsystem behave the same under Wine. SmartScreen, Defender, Startup apps and WebView2 don't; for those use a VM. PowerShell doesn't run under Wine.
 
 ## Still to do
 
-- Publish: copy `yap-windows-x64.exe`, `yapping-windows-app.zip` and then `yapping-windows.json` to `$YAP_DATA/dl/`, and deploy the `/install.ps1` route and the "this computer" link-page wording.
+- Publish: copy `waffles-windows-x64.exe`, `waffles-windows-app.zip` and then `waffles-windows.json` to `$WAFFLES_DATA/dl/`, and deploy the `/install.ps1` route and the "this computer" link-page wording.
 - Code signing (Azure Trusted Signing, or an OV certificate), so a browser download doesn't get the SmartScreen prompt.
 - Tray app polish: updates, a first-run hint to pin the icon, a designed icon (the current one is drawn in code).
 - WhatsApp text: the owner's decision (above).

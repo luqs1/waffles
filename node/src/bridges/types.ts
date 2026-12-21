@@ -4,28 +4,29 @@
 // A bridge carries one outside network's chats into the node. It turns that
 // network's messages into ordinary Waffles messages on chats whose
 // `transport` is the network's name, and sends our replies back out. The
-// WhatsApp bridge (./whatsapp.ts) is a whatsmeow (Go) sidecar the node
-// starts and talks to over stdio; on a Mac with WhatsApp installed, the local
-// bridge (./whatsapp-local.ts) reads the WhatsApp app's own database and
-// sends through the app instead. Email (./email.ts) reads mail apps' stores
+// WhatsApp bridge on a Mac (./whatsapp-local.ts) reads the WhatsApp app's
+// own database; on Windows (./whatsapp-windows.ts), WhatsApp for Windows'
+// IndexedDB. Discord (./discord-local.ts) reads the
+// Discord app's own HTTP cache, read-only. Email (./email.ts) reads mail apps' stores
 // the same way (Apple Mail first): every account, threads as chats, read-only.
 // This file is the contract they all meet.
 
-export type Network = 'whatsapp' | 'slack' | 'teams' | 'email'
+import type { ChatInfo, SourceKind } from './choice'
+
+export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord'
 
 // One of the owner's own mail accounts, as an email bridge sees it.
 export type MailAccount = { id: string; address: string | null; addresses: string[]; kind: 'gmail' | 'exchange' | 'imap' | 'local'; on: boolean; messages?: number }
 
 export type BridgeStatus = {
   network: Network
-  // 'unlinked' until the person scans the QR code, 'linking' while the
-  // sidecar waits for the scan, 'linked' once messages flow.
+  // 'unlinked' until the person connects it, 'linking' while a sign-in on
+  // the web is under way (Teams), 'linked' once messages flow.
   status: 'unlinked' | 'linking' | 'linked'
-  // How this bridge connects. 'local' uses the WhatsApp app already on this
-  // Mac: nothing to scan, and no linked device. Absent means a linked device.
+  // How this bridge connects. 'local' uses the app already on this computer.
   // 'app' (Slack): a Slack app the person created in their own workspace.
   // 'graph' (Teams): Microsoft Graph with the person's own sign-in.
-  mode?: 'local' | 'device' | 'app' | 'graph'
+  mode?: 'local' | 'app' | 'graph'
   account?: string | null // e.g. the WhatsApp phone number, once linked
   accountName?: string | null // the name on that account, if known
   connected?: boolean // linked and online right now
@@ -41,6 +42,7 @@ export type BridgeStatus = {
   lastChangeAt?: number | null // when the network last gave us anything (ms)
   waiting?: string | null // linked, but holding back, and why (e.g. 'not signed in yet')
   imported?: { at: number; messages: number; chats: number } | null // the last history import that finished
+  history?: { partial: boolean; days: number; perChat: number; chats: number } | null // how much history is here (0: no limit); partial: not all of it
   problem?: string | null // error.code again, flat (e.g. 'wa_db_unreadable'); null when all is well
   import?: { done: number; total: number } | null // the same as `importing`
   available?: boolean // a 'local' bridge: the app's data is on this Mac, so it can be switched on
@@ -51,6 +53,8 @@ export type BridgeStatus = {
   // Windows encrypts them). Each message's text says what kind it is ("[Photo]").
   activityOnly?: boolean
   note?: string | null // a standing line about this bridge, for the status and the UI
+  // Discord: what the app's cache holds, by kind of chat (counts only).
+  cache?: { chats: number; messages: number; dms: number; groups: number; channels: number; named: number; fetchedAt: number | null }
 }
 
 // A person on the other network, as the node keeps them:
@@ -75,7 +79,12 @@ export type BridgedMessage = {
 
 // What the network itself says about a chat: its own unread count (so a chat
 // read on the phone is read here too), and whether it is archived there.
-export type BridgedChatState = { id: string; unread: number; archived?: boolean }
+// `marked`: "marked as unread" there, with no unread messages (WhatsApp shows
+// a dot, not a number). `muted`: muted there; its count still shows on the chat
+// but stays out of totals. `readThereOnly`: the count is the network's alone and
+// only clears when the chat is read there (Waffles can't mark a WhatsApp chat
+// read), so opening it in Waffles leaves it as it is.
+export type BridgedChatState = { id: string; unread: number; archived?: boolean; marked?: boolean; muted?: boolean; readThereOnly?: boolean }
 
 // A bridge that follows a store (the local WhatsApp bridge) hands things over
 // in batches. The node answers whether it took the batch: `false` means "not
@@ -98,12 +107,8 @@ export interface Bridge {
   status(): Promise<BridgeStatus>
   // The last known status, without asking the sidecar (for `state`).
   current?(): BridgeStatus
-  // Start linking. Returns the raw QR payload the sidebar draws, or
-  // {status:'linked'} if it already is. With `phone`, pairs by phone number
-  // instead: returns the 8-character `pairCode` the person types into
-  // WhatsApp on that phone (no second screen needed). A 'local' bridge has
-  // nothing to scan: it checks access and answers {status:'linked'}, or
-  // throws an error that says what to switch on.
+  // Start linking. A 'local' bridge checks access and answers
+  // {status:'linked'}, or throws an error that says what to switch on.
   //
   // Slack: with `token` (the person's own app's user token, xoxp-…) and
   // optionally `appToken` (xapp-…, for real time), checks them with Slack and
@@ -115,11 +120,9 @@ export interface Bridge {
   // person is done there.
   //
   // Email: `accounts` picks which of the owner's mail accounts to read (all by default).
-  link(opts?: { phone?: string; token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[] }): Promise<{ qr?: string; pairCode?: string; phone?: string; url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
+  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[] }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
   // `team` (Slack): only that workspace.
   unlink(opts?: { team?: string }): Promise<void>
-  // Send the owner's message into a bridged chat.
-  send(chatId: string, text: string, opts?: { replyTo?: string }): Promise<{ id: string; ts: number }>
   // Called for every inbound message; returns an unsubscribe function.
   onMessage(fn: (m: BridgedMessage) => void): () => void
   // Batches instead of single messages (see BridgeBatch). A node that listens
@@ -129,6 +132,17 @@ export interface Bridge {
   onStatus?(fn: (s: BridgeStatus) => void): () => void
   // Read history again, on purpose. Bounds default to the first import's.
   reimport?(opts?: { days?: number | null; perChat?: number | null; chats?: number | null }): Promise<{ total: number }>
+  // Personal (WhatsApp, Discord) or professional (Slack, Teams, email): how
+  // connecting it looks (./choice.ts). Personal shows what comes in, with
+  // every chat switchable; professional connects silently.
+  readonly source?: SourceKind
+  // Every chat the person can choose from, with what the picker shows.
+  // Optional: the node learns chats from what passes through.
+  chats?(): Promise<ChatInfo[]> | ChatInfo[]
+  // Skip what the person switched off before reading it (an import plan).
+  setChatFilter?(keep: (chatId: string) => boolean): void
+  // Bring these chats' history in (just connected again).
+  importChats?(ids: string[]): Promise<{ total: number }>
   // Begin work if there is a session already; stop everything.
   start?(): void
   stop?(): Promise<void>

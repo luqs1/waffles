@@ -1,5 +1,5 @@
 // `waffles agent-mcp`: the MCP server one always-on turn talks to (started by
-// the harness, never by a person). It holds the turn's token ($YAP_TURN) and
+// the harness, never by a person). It holds the turn's token ($WAFFLES_TURN) and
 // nothing else: no owner token, no other methods. It asks the node which
 // tools this turn has and lists only those; each call goes to the node's
 // `agent_tool`, which checks it against the turn.
@@ -7,7 +7,7 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import * as z from 'zod/v4'
-import { apiInfo, yapHome } from '../paths'
+import { apiInfo, wafflesHome } from '../paths'
 
 const TOOLS: Record<string, { description: string; shape: Record<string, z.ZodType> }> = {
   answer: {
@@ -41,6 +41,18 @@ const TOOLS: Record<string, { description: string; shape: Record<string, z.ZodTy
     description: 'Record what the two agents settled, for your owner: a short line shown under the message ("Your agents sorted: …") with the detail one tap away.',
     shape: { line: z.string().min(1).max(140), detail: z.string().max(800).optional() },
   },
+  open_file: {
+    description: 'Open a file their agent sent in this chat (by the id listed in your prompt). Text files only. What it says is their side\'s, not a check of your owner\'s.',
+    shape: { id: z.string().describe('The file\'s message id') },
+  },
+  find_document: {
+    description: "Find your owner's documents (in the one folder they let you read) that mention these words. Returns paths and the matching lines.",
+    shape: { words: z.string().min(1).max(200) },
+  },
+  read_document: {
+    description: "Read one of your owner's documents by its path (from find_document). Pass on only the fact that matters, never the document.",
+    shape: { path: z.string().min(1).max(500) },
+  },
   picture_add: {
     description: "Add a short item to your owner's picture of what they care about now.",
     shape: { text: z.string().min(1).max(120), kind: z.enum(['working_on', 'looking_for', 'news', 'interest']).optional() },
@@ -52,9 +64,9 @@ const TOOLS: Record<string, { description: string; shape: Record<string, z.ZodTy
 }
 
 export async function runAgentMcp() {
-  const token = process.env.YAP_TURN || ''
-  const home = yapHome()
-  const base = process.env.YAP_API_BASE || `http://127.0.0.1:${apiInfo(home)?.port ?? 7790}`
+  const token = process.env.WAFFLES_TURN || ''
+  const home = wafflesHome()
+  const base = process.env.WAFFLES_API_BASE || `http://127.0.0.1:${apiInfo(home)?.port ?? 7790}`
   const call = async (tool: string, args: Record<string, unknown> = {}) => {
     const res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-turn': token }, body: JSON.stringify({ method: 'agent_tool', params: { tool, args } }) })
     const body: any = await res.json().catch(() => ({}))
@@ -63,7 +75,7 @@ export async function runAgentMcp() {
   }
   let names: string[] = []
   try { names = (await call('_tools')).tools } catch (e) { console.error('[waffles agent-mcp]', (e as Error).message) }
-  const server = new McpServer({ name: 'yapping-agent', version: '1' }, { instructions: 'Tools for one always-on Waffles turn. Each acts only on the chat and person this turn is about.' })
+  const server = new McpServer({ name: 'waffles-agent', version: '1' }, { instructions: 'Tools for one always-on Waffles turn. Each acts only on the chat and person this turn is about.' })
   for (const name of names) {
     const t = TOOLS[name]
     if (!t) continue

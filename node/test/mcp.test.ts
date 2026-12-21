@@ -14,17 +14,17 @@ import { startNode, type YapNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
-delete process.env.YAP_API
-delete process.env.YAP_KEEP_RUNNING
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
+delete process.env.WAFFLES_API
+delete process.env.WAFFLES_KEEP_RUNNING
 
 const ALICE = { id: 'u_alice', name: 'Alice' }
 const BOB = { id: 'u_bob', name: 'Bob' }
 const CAROL = { id: 'u_carol', name: 'Carol' }
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
 const APP_ONLY = ['waffles_sync', 'waffles_messages', 'waffles_approve', 'waffles_dismiss', 'waffles_set_sees', 'waffles_react', 'waffles_mark_read', 'waffles_bridge', 'waffles_send_own', 'waffles_create_chat', 'waffles_send_file_own', 'waffles_file_data', 'waffles_set_tier', 'waffles_tier_suggestion', 'waffles_digest', 'waffles_agent_audit', 'waffles_agent_share']
-const MODEL = ['waffles_inbox', 'waffles_read', 'waffles_send', 'waffles_propose', 'waffles_sign_in', 'waffles_contacts', 'waffles_invite', 'waffles_send_file', 'waffles_fetch_file', 'waffles_agent_send', 'waffles_person', 'waffles_feedback']
+const MODEL = ['waffles_panel', 'waffles_inbox', 'waffles_read', 'waffles_send', 'waffles_propose', 'waffles_sign_in', 'waffles_contacts', 'waffles_invite', 'waffles_send_file', 'waffles_fetch_file', 'waffles_agent_send', 'waffles_feedback', 'waffles_settings', 'waffles_free_busy']
 
 let fake: FakeServer
 const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-ui-')), 'sidebar.html')
@@ -70,7 +70,7 @@ async function mcp(home: string, port: number) {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [CLI, 'mcp'],
-    env: { ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port), YAP_UI: uiFile, YAP_NO_BROWSER: '1', YAP_AGENT: 'claude' },
+    env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_UI: uiFile, WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude' },
     stderr: 'pipe',
   })
   let stderr = ''
@@ -78,8 +78,17 @@ async function mcp(home: string, port: number) {
   const client = new Client({ name: 'claude-ai', version: 'test' })
   await client.connect(transport)
   cleanups.push(() => client.close().catch(() => {}))
-  const call = async (name: string, args: Record<string, unknown> = {}) => (await client.callTool({ name, arguments: args })) as any
-  return { client, call, stderr: () => stderr }
+  // The sidebar's own tools carry the panel key, as the real panel does: read
+  // from the UI resource, renewed from each result's _meta.
+  let panel = ''
+  const panelKey = async () => panel || (panel = String(((await client.readResource({ uri: 'ui://waffles/panel' })).contents[0] as any).text.match(/__WAFFLES_PANEL__="([^"]+)"/)?.[1] || ''))
+  const bare = async (name: string, args: Record<string, unknown> = {}) => (await client.callTool({ name, arguments: args })) as any
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await bare(name, APP_ONLY.includes(name) ? { ...args, panel: await panelKey() } : args)
+    if (r?._meta?.['waffles/panel']) panel = r._meta['waffles/panel']
+    return r
+  }
+  return { client, call, bare, stderr: () => stderr }
 }
 
 beforeAll(() => {
@@ -92,7 +101,62 @@ afterAll(async () => {
   fake.stop()
 })
 
-describe('yap mcp', () => {
+describe('waffles mcp', () => {
+  test('the model cannot do what only the person may: app-only tools need the panel key, which only the UI resource carries', async () => {
+    await linked(ALICE, 'alice-for-carol') // someone for Carol to talk to
+    const home = await linked(CAROL, 'carol-mac')
+    const node: YapNode = await startNode({ home, bridges: { whatsapp: false } })
+    const port = freePort()
+    const api = startApi({ node, token: localToken(home), port, home })
+    cleanups.push(async () => { api.stop(); await node.stop() })
+    await until(() => node.connected, 'Carol connected')
+    const m = await mcp(home, port)
+    // A chat the model may see, and a proposal in it.
+    const sent: any = await node.call('send', { chat: ALICE.id, text: 'hi Alice' })
+    const chat = sent.message.chatId
+    await node.call('set_sees', { chat, on: true })
+    const proposal = { label: 'Send Alice the doc?', action: 'Send', payload: { kind: 'text', text: 'the doc' } }
+    const p = sc(await m.call('waffles_propose', { chat, ...proposal }))
+
+    // Straight from the model (no key): every app-only tool says the panel is the person's, and nothing happens.
+    for (const [name, args] of [
+      ['waffles_approve', { id: p.id, shown: proposal }], ['waffles_dismiss', { id: p.id }], ['waffles_set_tier', { user: ALICE.id, tier: 'close' }],
+      ['waffles_agent_share', { user: ALICE.id, level: 'auto' }], ['waffles_set_sees', { chat, on: true }], ['waffles_sync', { since: 0 }], ['waffles_messages', { chat }],
+      ['waffles_send_own', { chat, text: 'unmarked' }], ['waffles_bridge', { op: 'link', network: 'whatsapp' }],
+    ] as const) {
+      const r = await m.bare(name, args as any)
+      expect({ name, error: !!r.isError, code: r.structuredContent?.error?.code }).toEqual({ name, error: true, code: 'needs_person' })
+      expect(r.content[0].text).toContain('Waffles panel')
+    }
+    // A made-up or stolen-looking key is no key.
+    expect((await m.bare('waffles_approve', { id: p.id, shown: proposal, panel: 'wpk1.abc.def.ghi' })).structuredContent.error.code).toBe('needs_person')
+    expect((node.store.assist(p.id) as any).state).toBe('ready')
+    expect(((await node.call('read', { chat }, { person: false })) as any).messages.map((x: any) => x.text)).not.toContain('the doc')
+
+    // Invites: the model's link is at the default tier at most.
+    const close = await m.call('waffles_invite', { tier: 'close' })
+    expect(close.isError).toBe(true)
+    expect(close.content[0].text).toContain('only the person')
+    expect((await m.call('waffles_invite', { tier: 'team' })).isError).toBeFalsy()
+
+    // The key: in the UI resource; never in a tool description, a model tool's answer, or stderr.
+    const html = String(((await m.client.readResource({ uri: 'ui://waffles/panel' })).contents[0] as any).text)
+    const key = html.match(/__WAFFLES_PANEL__="([^"]+)"/)?.[1]
+    expect(key).toMatch(/^wpk1\./)
+    const { tools } = await m.client.listTools()
+    expect(JSON.stringify(tools)).not.toContain('wpk1.')
+    for (const name of ['waffles_inbox', 'waffles_read', 'waffles_contacts']) {
+      const r = await m.call(name, { chat })
+      expect(JSON.stringify(r)).not.toContain('wpk1.')
+    }
+    // With the key (the panel): the person's call, the shown proposal goes out, and a fresh key comes back in _meta only.
+    const ok = await m.call('waffles_approve', { id: p.id, shown: proposal })
+    expect(sc(ok).message).toMatchObject({ text: 'the doc', approved: true })
+    expect(ok._meta['waffles/panel']).toMatch(/^wpk1\./)
+    expect(JSON.stringify(ok.content) + JSON.stringify(ok.structuredContent)).not.toContain('wpk1.')
+    expect(m.stderr()).not.toContain('wpk1.')
+  }, 20000)
+
   test('proxies to a node that is already running', async () => {
     const home = await linked(ALICE, 'alice-mac')
     const node: YapNode = await startNode({ home })
@@ -127,6 +191,16 @@ describe('yap mcp', () => {
     expect(health).toMatchObject({ ok: true, signedIn: true })
     await until(async () => (await fetch(`http://127.0.0.1:${port}/health`).then((x) => x.json())).connected, 'connected to the server')
 
+    // One person is waffles_contacts with `who`; the old names (waffles_person, yap_*) are gone.
+    expect(tools.find((t) => t.name === 'waffles_person')).toBeUndefined()
+    const viaNew = await m.call('waffles_contacts', { who: 'nobody-here' })
+    expect(sc(viaNew).found).toBe(0)
+    for (const old of ['waffles_person', 'yap_inbox']) expect(await m.call(old, {}).then((r: any) => !!r.isError, (e: Error) => /not found/.test(e.message))).toBe(true)
+    // No model-visible description or the instructions name the panel tool except its own; no em dashes anywhere.
+    for (const t of tools) if (t.name !== 'waffles_panel') expect(t.description).not.toContain('waffles_panel')
+    expect(m.client.getInstructions()).not.toContain('waffles_panel')
+    expect(JSON.stringify(tools) + m.client.getInstructions()).not.toContain('\u2014')
+
     // A message from Alice reaches Bob's in-process node, seen through waffles_sync.
     const alice = await linked(ALICE, 'alice-laptop')
     const an = await startNode({ home: alice })
@@ -145,7 +219,7 @@ describe('yap mcp', () => {
     await m.call('waffles_set_sees', { chat, on: true })
     const p = await m.call('waffles_propose', { chat, label: 'Wave back?', action: 'Send', payload: { kind: 'text', text: '👋' } })
     expect(p.isError).toBeFalsy()
-    const sent = await m.call('waffles_approve', { id: sc(p).id })
+    const sent = await m.call('waffles_approve', { id: sc(p).id, shown: { label: 'Wave back?', action: 'Send', payload: { kind: 'text', text: '👋' } } })
     expect(sc(sent).message).toMatchObject({ text: '👋', assistedBy: 'claude' })
 
     // The model's tools answer once, as JSON text; the sidebar's keep structuredContent too.
@@ -178,7 +252,7 @@ describe('yap mcp', () => {
     // It took the next port and wrote it down for others.
     const { port: got } = JSON.parse(await Bun.file(join(home, 'api.json')).text())
     expect(got).toBeGreaterThan(port)
-    expect(await (await fetch(`http://127.0.0.1:${got}/health`)).json()).toMatchObject({ app: 'yapping', ok: true })
+    expect(await (await fetch(`http://127.0.0.1:${got}/health`)).json()).toMatchObject({ app: 'waffles', ok: true })
 
     // A second `waffles mcp` (say, Claude Code's) finds it and shares it.
     const second = await mcp(home, port)
@@ -193,20 +267,31 @@ describe('yap mcp', () => {
     const m = await mcp(home, freePort())
     const { tools } = await m.client.listTools()
     const byName = Object.fromEntries(tools.map((t) => [t.name, t as any]))
+    // One tool draws the panel, at a URI with the bundle's hash; no other model-visible tool draws one.
+    const uri = byName.waffles_panel._meta.ui.resourceUri
+    expect(uri).toMatch(/^ui:\/\/waffles\/panel-[0-9a-f]{12}$/)
+    expect(byName.waffles_panel._meta['openai/outputTemplate']).toBe(uri)
+    expect(tools.filter((t: any) => (t._meta?.ui?.visibility ?? ['model', 'app']).includes('model') && (t._meta?.ui?.resourceUri || t._meta?.['ui/resourceUri'] || t._meta?.['openai/outputTemplate'])).map((t) => t.name)).toEqual(['waffles_panel'])
     for (const n of APP_ONLY) {
       expect(byName[n]._meta.ui.visibility).toEqual(['app'])
-      expect(byName[n]._meta.ui.resourceUri).toBe('ui://yapping/sidebar')
+      expect(byName[n]._meta.ui.resourceUri).toBe(uri)
     }
     for (const n of MODEL) expect(byName[n]._meta?.ui?.visibility ?? ['model']).toContain('model')
-    expect(byName.waffles_inbox._meta.ui.resourceUri).toBe('ui://yapping/sidebar')
+    expect(byName.waffles_inbox._meta.ui.resourceUri).toBeUndefined()
     expect(byName.waffles_send.description).toContain('280 characters at most')
 
     const { resources } = await m.client.listResources()
-    const res = resources.find((r) => r.uri === 'ui://yapping/sidebar') as any
+    const res = resources.find((r) => r.uri === uri) as any
     expect(res).toBeTruthy()
     expect(res.mimeType).toBe('text/html;profile=mcp-app')
-    const read = await m.client.readResource({ uri: 'ui://yapping/sidebar' })
+    const read = await m.client.readResource({ uri })
     const c = read.contents[0] as any
+    // The unversioned URI and earlier hashes still read, and get the current panel.
+    for (const old of ['ui://waffles/panel', 'ui://waffles/panel-0123456789ab']) {
+      const o = (await m.client.readResource({ uri: old })).contents[0] as any
+      expect(o.uri).toBe(old)
+      expect(o.text).toContain('SIDEBAR-MARKER')
+    }
     expect(c.mimeType).toBe('text/html;profile=mcp-app')
     expect(c.text).toContain('SIDEBAR-MARKER')
     expect(c._meta.ui.csp.connectDomains).toEqual([fake.url])

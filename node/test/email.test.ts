@@ -17,8 +17,8 @@ import { saveConfig } from '../src/paths'
 import { fakeMail, type FakeMail } from './fake-mail'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const GMAIL = 'AAAA1111-0000-4000-8000-000000000001'
 const WORK = 'BBBB2222-0000-4000-8000-000000000002'
@@ -216,8 +216,8 @@ describe('the bridge', () => {
     await until(() => got.chats.get(dinner)?.archived === true, 'archived')
   })
 
-  test('send is refused: read-only', async () => {
-    await expect(b.send()).rejects.toMatchObject({ code: 'email_read_only' })
+  test('read-only: the bridge has no way to send', async () => {
+    expect((b as any).send).toBeUndefined()
   })
 })
 

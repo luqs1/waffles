@@ -1,5 +1,5 @@
 {
-  "displayName": "yapping",
+  "displayName": "Waffles",
   "description": "Reads your Microsoft Teams chats and channels on your own computer, so your AI assistant has the context. Read-only: replies stay in Teams.",
   "signInAudience": "AzureADMultipleOrgs",
   "isFallbackPublicClient": true,
@@ -56,9 +56,9 @@
     }
   ],
   "info": {
-    "marketingUrl": "https://TODO-yapping-domain/",
-    "privacyStatementUrl": "https://TODO-yapping-domain/privacy",
-    "termsOfServiceUrl": "https://TODO-yapping-domain/terms",
-    "supportUrl": "https://TODO-yapping-domain/support"
+    "marketingUrl": "https://waffles.to/",
+    "privacyStatementUrl": "https://waffles.to/privacy",
+    "termsOfServiceUrl": "https://waffles.to/terms",
+    "supportUrl": "https://waffles.to/support"
   }
 }

@@ -15,9 +15,9 @@ import { forModel, ok } from '../src/mcp'
 import { bigWhatsApp } from './big-wa'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
-delete process.env.YAP_WA_MODE
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
+delete process.env.WAFFLES_WA_MODE
 
 const ME = '440000000000@s.whatsapp.net'
 const size = (v: unknown) => JSON.stringify(v).length
@@ -57,7 +57,7 @@ describe('a big account', () => {
     // went without a turn, and the slowest `status` call, are measured throughout.
     let last = performance.now()
     const lag = setInterval(() => { const n = performance.now(); maxLag = Math.max(maxLag, n - last - 10); last = n }, 10)
-    node = await startNode({ home, log: (...a) => logs.push(a.join(' ')), bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Me' }, send: false, pollMs: 25, historyDays: 0 } } } })
+    node = await startNode({ home, log: (...a) => logs.push(a.join(' ')), bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Me' }, pollMs: 25, historyDays: 0 } } } })
     const probe = setInterval(async () => {
       const t = performance.now()
       const s = await rpc('status').catch(() => null)
@@ -130,7 +130,7 @@ describe('a big account', () => {
     expect(named.chats.length).toBeGreaterThan(0)
     expect(named.chats.every((c: any) => /group 1/i.test(c.title))).toBe(true)
 
-    expect((await rpc('inbox', { network: 'yapping' })).chats).toEqual([])
+    expect((await rpc('inbox', { network: 'waffles' })).chats).toEqual([])
     expect((await rpc('inbox', { network: 'whatsapp', limit: 5 })).chats.length).toBe(5)
 
     const cut = ts[9]

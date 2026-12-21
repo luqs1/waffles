@@ -1,5 +1,5 @@
 // The local WhatsApp bridge against a pretend WhatsApp (test/fake-wa-local.ts):
-// a fixture database with WhatsApp's columns, and a stand-in send helper.
+// a fixture database with WhatsApp's columns.
 // Nothing here opens the real database or touches the real app.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -15,11 +15,11 @@ import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
-delete process.env.YAP_WA_BIN
-delete process.env.YAP_WA_MODE
-delete process.env.YAP_WA_AX_BIN
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
+delete process.env.WAFFLES_WA_BIN
+delete process.env.WAFFLES_WA_MODE
+delete process.env.WAFFLES_WA_AX_BIN
 
 const ME = '447700900000@s.whatsapp.net'
 const MY_LID = '111111111111111@lid'
@@ -53,7 +53,6 @@ function seed(wa: FakeWhatsApp) {
   wa.lidOf('333333333333333@lid', '447700900333')
   wa.member(GROUP, '333333333333333@lid', 'Priya')
   wa.member(GROUP, '447700900444@s.whatsapp.net', null, 'Tom')
-  for (const [jid, title] of [[MUM, 'Mum'], [SAM, 'Sam Okafor'], [GROUP, 'Book club'], [MY_LID, 'You']]) wa.helper.jidByTitle.set(title, jid)
 
   const t = Date.now() - 2 * DAY
   wa.message('447700900999@s.whatsapp.net', 'long ago', { ts: Date.now() - 90 * DAY })
@@ -71,12 +70,11 @@ function seed(wa: FakeWhatsApp) {
 }
 
 describe('which bridge runs', () => {
-  test('a Mac gets the local bridge; the sidecar only when asked; elsewhere the sidecar', () => {
+  test('a Mac gets the local bridge; elsewhere none (no linked device)', () => {
     expect(whatsappMode({}, {}, 'darwin')).toBe('local')
-    expect(whatsappMode({}, {}, 'linux')).toBe('device')
-    expect(whatsappMode({}, { YAP_WA_MODE: 'device' }, 'darwin')).toBe('device')
-    expect(whatsappMode({ command: ['yap-wa'] }, {}, 'darwin')).toBe('device')
-    expect(whatsappMode({ mode: 'device' }, {}, 'darwin')).toBe('device')
+    expect(whatsappMode({}, {}, 'linux')).toBeNull()
+    expect(whatsappMode({}, { WAFFLES_WA_MODE: 'device' }, 'linux')).toBeNull()
+    expect(createBridges({ home: '/nonexistent', platform: 'linux', whatsapp: {} }).has('whatsapp')).toBe(false)
     expect(whatsappMode({ mode: 'local' }, {}, 'linux')).toBe('local')
     expect(whatsappMode({ local: {} }, {}, 'linux')).toBe('local')
     const home = mkdtempSync(join(tmpdir(), 'yap-wal-pick-'))
@@ -92,7 +90,7 @@ describe('the bridge by itself', () => {
   let home: string
   let bridge: WhatsAppLocalBridge
   const got: BridgedMessage[] = []
-  const make = (extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home, dataDir: wa.dir, runHelper: (r) => wa.helper.run(r), account: { jid: ME, name: 'Alice' }, pollMs: 20, sendTimeoutMs: 600, ...extra })
+  const make = (extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home, dataDir: wa.dir, autoLink: false, account: { jid: ME, name: 'Alice' }, pollMs: 20, ...extra })
 
   beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), 'yap-wal-'))
@@ -108,22 +106,13 @@ describe('the bridge by itself', () => {
     await Bun.sleep(80)
     expect(got).toEqual([])
     expect(await bridge.status()).toMatchObject({ status: 'unlinked', mode: 'local', account: null })
-    expect(wa.helper.requests).toEqual([])
-    await expect(bridge.send(`wa:${MUM}`, 'hi')).rejects.toMatchObject({ code: 'not_linked' })
+    expect((bridge as any).send).toBeUndefined() // read-only: there is no way to send into WhatsApp
   })
 
-  test('link says what is missing: no WhatsApp, no Accessibility', async () => {
+  test('link says what is missing: no WhatsApp', async () => {
     const none = make({ dataDir: join(home, 'missing') })
     await expect(none.link()).rejects.toMatchObject({ code: 'wa_not_installed' })
-    wa.helper.trusted = false
-    await expect(bridge.link()).rejects.toMatchObject({ code: 'wa_accessibility', message: expect.stringContaining('Accessibility') })
     expect((await bridge.status()).status).toBe('unlinked')
-    wa.helper.trusted = true
-    wa.helper.installed = false
-    await expect(bridge.link()).rejects.toMatchObject({ code: 'wa_not_installed' })
-    wa.helper.installed = true
-    const noHelper = new WhatsAppLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-wal-nh-')), dataDir: wa.dir, helper: ['/nonexistent/yap-wa-ax'], account: { jid: ME } })
-    await expect(noHelper.link()).rejects.toMatchObject({ code: 'wa_helper_failed' })
     expect(got).toEqual([])
   })
 
@@ -131,7 +120,6 @@ describe('the bridge by itself', () => {
     const r = await bridge.link()
     expect(r).toMatchObject({ status: 'linked', account: '+447700900000', accountName: 'Alice' })
     expect((r as any).qr).toBeUndefined()
-    expect(wa.helper.requests.at(-1)).toMatchObject({ op: 'check', prompt: true })
     expect(await bridge.status()).toMatchObject({ status: 'linked', account: '+447700900000', connected: true })
     expect((await bridge.status()).warning).toBeUndefined()
   })
@@ -161,7 +149,7 @@ describe('the bridge by itself', () => {
 
   test('the first import keeps to its limits', async () => {
     const h2 = mkdtempSync(join(tmpdir(), 'yap-wal-lim-'))
-    const b2 = new WhatsAppLocalBridge({ home: h2, dataDir: wa.dir, runHelper: (r) => wa.helper.run(r), account: { jid: ME }, historyPerChat: 1, historyChats: 2, pollMs: 20 })
+    const b2 = new WhatsAppLocalBridge({ home: h2, dataDir: wa.dir, autoLink: false, account: { jid: ME }, historyPerChat: 1, historyChats: 2, pollMs: 20 })
     const seen: BridgedMessage[] = []
     b2.onMessage((m) => seen.push(m))
     await b2.link()
@@ -170,7 +158,7 @@ describe('the bridge by itself', () => {
     expect(seen.map((m) => m.text)).toEqual(['dune', 'hey'])
     await b2.stop()
     // And to a number of days: the chat from 90 days ago is outside the last 30.
-    const b3 = new WhatsAppLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-wal-lim-')), dataDir: wa.dir, account: { jid: ME }, send: false, historyDays: 30, pollMs: 20 })
+    const b3 = new WhatsAppLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-wal-lim-')), dataDir: wa.dir, account: { jid: ME }, historyDays: 30, pollMs: 20 })
     const seen3: BridgedMessage[] = []
     b3.onMessage((m) => seen3.push(m))
     await b3.link()
@@ -189,87 +177,6 @@ describe('the bridge by itself', () => {
     await until(() => got.length >= 3, 'new messages')
     await Bun.sleep(80)
     expect(got.map((m) => [m.chat.id, m.text, !!m.history])).toEqual([[`wa:${MUM}`, 'bring cake', false], [`wa:${GROUP}`, 'ok dune it is', false], [`wa:${MUM}`, '[Photo]', false]])
-  })
-
-  test('send: the helper is told which chat and how to be sure; the answer is the row WhatsApp wrote', async () => {
-    got.length = 0
-    const r = await bridge.send(`wa:${MUM}`, 'on my way')
-    expect(r.id).toMatch(/^wa:3EB0FAKE/)
-    expect(Math.abs(r.ts - Date.now())).toBeLessThan(3000)
-    expect(wa.helper.requests.at(-1)).toEqual({ op: 'send', kind: 'dm', title: 'Mum', self: false, phone: '447700900111', uniqueTitle: true, recent: ['bring cake', 'look https://example.com', 'yes!', 'are you coming sunday?'], text: 'on my way' })
-    const row = wa.db.query('SELECT ZSTANZAID sid FROM ZWAMESSAGE ORDER BY Z_PK DESC LIMIT 1').get() as { sid: string }
-    expect(r.id).toBe(`wa:${row.sid}`)
-    // Our own send is not handed back as a new arrival.
-    await Bun.sleep(120)
-    expect(got).toEqual([])
-  })
-
-  test('send to a lid chat uses its phone number; to a group, its name; to yourself, says so', async () => {
-    await bridge.send(`wa:${SAM}`, 'yo')
-    expect(wa.helper.requests.at(-1)).toMatchObject({ op: 'send', kind: 'dm', title: 'Sam Okafor', phone: '447700900222', self: false })
-    await bridge.send(`wa:${GROUP}`, 'see you all there')
-    const g = wa.helper.requests.at(-1)!
-    expect(g).toMatchObject({ op: 'send', kind: 'group', title: 'Book club', uniqueTitle: true })
-    expect(g.phone).toBeUndefined()
-    await bridge.send(`wa:${MY_LID}`, 'note to self')
-    expect(wa.helper.requests.at(-1)).toMatchObject({ kind: 'dm', self: true, phone: '447700900000' })
-  })
-
-  test('a draft sitting in the chat is passed along to be put back; a shared name is flagged', async () => {
-    wa.chat('447700900555@s.whatsapp.net', 'Mum', 0, { draft: 'half a thought' })
-    wa.helper.jidByTitle.set('Mum', '447700900555@s.whatsapp.net')
-    await bridge.send('wa:447700900555@s.whatsapp.net', 'hello other mum')
-    expect(wa.helper.requests.at(-1)).toMatchObject({ title: 'Mum', uniqueTitle: false, draft: 'half a thought', recent: [] })
-    wa.helper.jidByTitle.set('Mum', MUM)
-  })
-
-  test('sends go one at a time', async () => {
-    wa.helper.maxActive = 0
-    wa.helper.delayMs = 60
-    const all = await Promise.all([bridge.send(`wa:${MUM}`, 'one'), bridge.send(`wa:${GROUP}`, 'two'), bridge.send(`wa:${MUM}`, 'three')])
-    wa.helper.delayMs = 20
-    expect(wa.helper.maxActive).toBe(1)
-    expect(new Set(all.map((r) => r.id)).size).toBe(3)
-    expect(wa.helper.requests.slice(-3).map((r) => r.text)).toEqual(['one', 'two', 'three'])
-  })
-
-  test('the helper refusing is the error the person sees; nothing is claimed sent', async () => {
-    const n = (wa.db.query('SELECT COUNT(*) n FROM ZWAMESSAGE').get() as { n: number }).n
-    wa.helper.fail = { code: 'wa_wrong_chat', message: 'The chat open in WhatsApp isn’t “Mum”. Nothing was sent.' }
-    await expect(bridge.send(`wa:${MUM}`, 'nope')).rejects.toMatchObject({ code: 'wa_wrong_chat', message: expect.stringContaining('Nothing was sent') })
-    wa.helper.fail = { code: 'wa_mac_locked', message: 'This Mac is locked.' }
-    await expect(bridge.send(`wa:${MUM}`, 'nope')).rejects.toMatchObject({ code: 'wa_mac_locked' })
-    wa.helper.fail = { code: 'wa_accessibility', message: 'needs Accessibility' }
-    await expect(bridge.send(`wa:${MUM}`, 'nope')).rejects.toMatchObject({ code: 'wa_accessibility' })
-    wa.helper.fail = null
-    expect((wa.db.query('SELECT COUNT(*) n FROM ZWAMESSAGE').get() as { n: number }).n).toBe(n)
-  })
-
-  test('Send pressed but no row in the database: a clear timeout, not a made-up id', async () => {
-    wa.helper.writes = false
-    await expect(bridge.send(`wa:${MUM}`, 'into the void')).rejects.toMatchObject({ code: 'wa_send_unconfirmed' })
-    wa.helper.writes = true
-  })
-
-  test('only the same words in the same chat count as sent', async () => {
-    // Something else of ours lands in another chat, and other words in this one, while we wait.
-    wa.helper.writes = false
-    const p = bridge.send(`wa:${MUM}`, 'exactly this')
-    await Bun.sleep(60)
-    wa.message(GROUP, 'exactly this', { fromMe: true })
-    wa.message(MUM, 'something else', { fromMe: true })
-    wa.message(MUM, 'exactly this', { fromMe: false })
-    await expect(p).rejects.toMatchObject({ code: 'wa_send_unconfirmed' })
-    wa.helper.writes = true
-  })
-
-  test('chats that are gone, or not WhatsApp, are refused before the helper runs', async () => {
-    const n = wa.helper.requests.length
-    await expect(bridge.send('wa:447700900888@s.whatsapp.net', 'hi')).rejects.toMatchObject({ code: 'no_chat' })
-    await expect(bridge.send('wa:nobody@s.whatsapp.net', 'hi')).rejects.toMatchObject({ code: 'no_chat' })
-    await expect(bridge.send('dm:u_a:u_b', 'hi')).rejects.toMatchObject({ code: 'bad_request' })
-    await expect(bridge.send(`wa:${MUM}`, '   ')).rejects.toMatchObject({ code: 'bad_request' })
-    expect(wa.helper.requests.length).toBe(n)
   })
 
   test('a restart picks up where it was: nothing twice, nothing missed', async () => {
@@ -330,7 +237,7 @@ describe('through the node', () => {
     saveConfig(home, { server: fake.url, deviceName: 'alice-mac' })
     fake.expectLogin({ id: 'u_alice', name: 'Alice' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
-    node = await startNode({ home, readingMs: 50, bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, runHelper: (r) => wa.helper.run(r), account: { jid: ME, name: 'Alice' }, pollMs: 20, sendTimeoutMs: 600 } } } })
+    node = await startNode({ home, readingMs: 50, bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, autoLink: false, account: { jid: ME, name: 'Alice' }, pollMs: 20 } } } })
     await until(() => node.connected, 'node to connect')
   })
   afterAll(async () => {
@@ -348,12 +255,7 @@ describe('through the node', () => {
     expect(st.warning).toBeUndefined()
   })
 
-  test('a failed link carries the fix; a good one is linked at once', async () => {
-    wa.helper.trusted = false
-    const err = await rpc('bridge', { op: 'link', network: 'whatsapp' }).catch((e) => e)
-    expect(err).toMatchObject({ code: 'wa_accessibility' })
-    expect(err.message).toContain('Privacy & Security')
-    wa.helper.trusted = true
+  test('linking needs no code: it is linked at once', async () => {
     const r = await rpc('bridge', { op: 'link', network: 'whatsapp' })
     expect(r).toMatchObject({ network: 'whatsapp', status: 'linked', account: '+447700900000' })
     expect(r.warning).toBeUndefined()
@@ -418,24 +320,14 @@ describe('through the node', () => {
     expect(chatOf(await rpc('state'), `wa:${MUM}`).unread.u_alice).toBe(0)
   })
 
-  test('send goes out through WhatsApp and is kept once, with the id WhatsApp gave it', async () => {
+  test('nothing is sent into WhatsApp: the chat is a read-only copy, for people and for agents', async () => {
     const framesBefore = fake.frames.filter((f) => f.includes('"env"')).length
-    const r = await rpc('send', { chat: `wa:${MUM}`, text: 'calling in 5' })
-    expect(r.message).toMatchObject({ chatId: `wa:${MUM}`, text: 'calling in 5', via: 'whatsapp', from: 'u_alice' })
-    expect(r.message.id).toMatch(/^wa:3EB0FAKE/)
-    expect(wa.helper.requests.at(-1)).toMatchObject({ op: 'send', title: 'Mum', phone: '447700900111', text: 'calling in 5' })
-    // The poller sees the same row a moment later: still one message.
-    await Bun.sleep(150)
+    await expect(rpc('send', { chat: `wa:${MUM}`, text: 'calling in 5' })).rejects.toMatchObject({ code: 'wa_read_only', message: expect.stringContaining('Reply in WhatsApp itself') })
+    await expect(rpc('send', { chat: `wa:${MUM}`, text: 'calling in 5', agent: true })).rejects.toMatchObject({ code: 'wa_read_only' })
+    await expect(rpc('propose', { chat: `wa:${MUM}`, label: 'Tell Mum?', payload: { kind: 'text', text: 'calling in 5' } })).rejects.toMatchObject({ code: 'read_only' })
     const s = await rpc('state')
-    expect(s.messages[`wa:${MUM}`].filter((m: any) => m.text === 'calling in 5').length).toBe(1)
-    expect(s.messages[`wa:${MUM}`].at(-1)).toMatchObject({ id: r.message.id, text: 'calling in 5' })
-    expect(fake.frames.filter((f) => f.includes('"env"')).length).toBe(framesBefore) // never over our network
-  })
-
-  test('a send WhatsApp refused reaches the caller as that error', async () => {
-    wa.helper.fail = { code: 'wa_wrong_chat', message: 'The chat open in WhatsApp isn’t “Mum”. Nothing was sent.' }
-    await expect(rpc('send', { chat: `wa:${MUM}`, text: 'nope' })).rejects.toMatchObject({ code: 'wa_wrong_chat' })
-    wa.helper.fail = null
+    expect(s.messages[`wa:${MUM}`].some((m: any) => m.text === 'calling in 5')).toBe(false)
+    expect(fake.frames.filter((f) => f.includes('"env"')).length).toBe(framesBefore)
   })
 
   test('unlink turns it off', async () => {
@@ -454,7 +346,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     writeFileSync(join(h, 'bridges', 'whatsapp-local', 'state.json'), typeof s === 'string' ? s : JSON.stringify(s))
   }
   const fresh = () => mkdtempSync(join(tmpdir(), 'yap-wal-x-'))
-  const make = (h: string, extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home: h, dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1, ...extra })
+  const make = (h: string, extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home: h, dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, ...extra })
 
   beforeAll(() => {
     home = fresh()
@@ -555,7 +447,7 @@ describe('nothing is lost, skipped or imported twice', () => {
 
   test('an import says how far it is, and a restart carries on from there', async () => {
     const { h, w } = own()
-    const make = (hh: string, extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home: hh, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1, ...extra })
+    const make = (hh: string, extra: Record<string, unknown> = {}) => new WhatsAppLocalBridge({ home: hh, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, ...extra })
     const logs: string[] = []
     const seen: string[] = []
     const progress: { done: number; total: number }[] = []
@@ -593,7 +485,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     const { h, w } = own()
     w.chat('447700900777@s.whatsapp.net', 'School friend')
     w.message('447700900777@s.whatsapp.net', 'three years ago', { ts: Date.now() - 1100 * DAY })
-    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1 })
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
     const got: string[] = []
     b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
     await b.link()
@@ -612,7 +504,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     w.chat('447700900777@s.whatsapp.net', 'School friend')
     w.message('447700900777@s.whatsapp.net', 'three years ago', { ts: Date.now() - 1100 * DAY })
     // As a build before this one did it: the last 365 days, and no `days` in `imported`.
-    let b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1, historyDays: 365 })
+    let b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, historyDays: 365 })
     await b.link()
     await until(() => b.current().imported, 'the old first import')
     await b.stop()
@@ -623,7 +515,7 @@ describe('nothing is lost, skipped or imported twice', () => {
 
     const logs: string[] = []
     const got: string[] = []
-    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1, log: (...a: unknown[]) => logs.push(a.join(' ')) })
+    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, log: (...a: unknown[]) => logs.push(a.join(' ')) })
     b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
     b.start()
     await until(() => got.includes('three years ago'), 'the older history')
@@ -635,7 +527,7 @@ describe('nothing is lost, skipped or imported twice', () => {
 
     // Once: a restart doesn't read it all again.
     const again: string[] = []
-    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1 })
+    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
     b.onBatch((batch) => { for (const m of batch.messages) again.push(m.text!) })
     b.start()
     await Bun.sleep(150)
@@ -644,11 +536,93 @@ describe('nothing is lost, skipped or imported twice', () => {
     w.close()
   })
 
+  // The 16 Dec build: 30 days, 50 a chat, 200 chats, and state.json was only
+  // {enabled, linkedAt, cursor}: no `imported`, so the widening above never ran.
+  const earlyBuild = async (h: string, w: FakeWhatsApp) => {
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, historyDays: 30, historyPerChat: 2, historyChats: 200 })
+    const got: string[] = []
+    b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
+    await b.link()
+    await until(() => b.current().imported, 'the early first import')
+    await b.stop()
+    const st = stateOf(h)
+    writeState(h, { enabled: true, linkedAt: st.linkedAt, cursor: st.cursor })
+    return got
+  }
+
+  test('an install from the 16 Dec build (no import record, only a cursor) says it is partial, then widens itself once', async () => {
+    const { h, w } = own()
+    w.chat('447700900777@s.whatsapp.net', 'School friend')
+    w.message('447700900777@s.whatsapp.net', 'three years ago', { ts: Date.now() - 1100 * DAY })
+    const first = await earlyBuild(h, w)
+    expect(first).not.toContain('three years ago')
+    expect(first).not.toContain('long ago')
+    const before = stateOf(h).cursor
+    // What status says about such an install, before it starts.
+    const idle = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' } })
+    expect(idle.current().history).toEqual({ partial: true, days: 30, perChat: 50, chats: 200 })
+
+    const logs: string[] = []
+    const got: string[] = []
+    let b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, log: (...a: unknown[]) => logs.push(a.join(' ')) })
+    b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
+    const t0 = Date.now()
+    b.start()
+    expect(Date.now() - t0).toBeLessThan(50) // start() doesn't wait for it
+    await until(() => got.includes('three years ago') && got.includes('long ago'), 'the older history')
+    await until(() => !b.current().importing && b.current().imported, 'the import to finish')
+    expect(logs.some((l) => /early build/.test(l))).toBe(true)
+    expect(stateOf(h).cursor).toBe(before)
+    expect(stateOf(h).imported).toMatchObject({ kind: 'reimport', days: 0 })
+    expect(b.current().history).toEqual({ partial: false, days: 0, perChat: 0, chats: 0 })
+    await b.stop()
+
+    // Once: a restart doesn't read it all again.
+    const again: string[] = []
+    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
+    b.onBatch((batch) => { for (const m of batch.messages) again.push(m.text!) })
+    b.start()
+    await Bun.sleep(150)
+    expect(again).toEqual([])
+    await b.stop()
+    w.close()
+  })
+
+  test('an early-build install where the environment asks for less is left be, and status says how to get the rest', async () => {
+    const { h, w } = own()
+    await earlyBuild(h, w)
+    const got: string[] = []
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, historyDays: 7 })
+    b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
+    b.start()
+    await Bun.sleep(150)
+    expect(got).toEqual([])
+    expect(b.current().history).toEqual({ partial: true, days: 30, perChat: 50, chats: 200 })
+    await b.stop()
+    w.close()
+  })
+
+  test('status: partial only until everything was read once; a narrower reimport later keeps it whole', async () => {
+    const { h, w } = own()
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, historyDays: 30 })
+    await b.link()
+    await until(() => b.current().imported, 'a 30-day first import')
+    expect(b.current().history).toMatchObject({ partial: true, days: 30 })
+    await b.reimport({ days: null })
+    await until(() => !b.current().importing && b.current().history && !b.current().history!.partial, 'the full reimport')
+    expect(stateOf(h).fullAt).toBeGreaterThan(0)
+    await b.reimport({ days: 7 })
+    await until(() => !b.current().importing && b.current().history, 'the narrower reimport')
+    expect(b.current().history?.partial).toBe(false)
+    await b.stop()
+    w.close()
+  })
+
   test('someone who asked for less keeps it: no widening', async () => {
     const { h, w } = own()
     w.chat('447700900777@s.whatsapp.net', 'School friend')
     w.message('447700900777@s.whatsapp.net', 'three years ago', { ts: Date.now() - 1100 * DAY })
-    let b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1 })
+    let b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
     await b.link()
     await until(() => b.current().imported, 'the first import')
     await b.reimport({ days: 30 })
@@ -658,7 +632,7 @@ describe('nothing is lost, skipped or imported twice', () => {
     delete st.imported.days // even looking like an old build's
     writeState(h, st)
     const got: string[] = []
-    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1 })
+    b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
     b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
     b.start()
     await Bun.sleep(150)
@@ -670,7 +644,7 @@ describe('nothing is lost, skipped or imported twice', () => {
 
   test('reimport reads again on purpose, with new bounds, and keeps them', async () => {
     const { h, w } = own()
-    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20, yieldMs: 1, historyDays: 30 })
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: w.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1, historyDays: 30 })
     const got: string[] = []
     b.onBatch((batch) => { for (const m of batch.messages) got.push(m.text!) })
     await b.link()
@@ -707,19 +681,19 @@ describe('nothing is lost, skipped or imported twice', () => {
     const dir = join(fresh(), 'wa')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'ChatStorage.sqlite'), 'this is not a database')
-    const b = new WhatsAppLocalBridge({ home: fresh(), dataDir: dir, account: { jid: ME }, send: false })
+    const b = new WhatsAppLocalBridge({ home: fresh(), dataDir: dir, account: { jid: ME } })
     const err = await b.link().catch((e) => e)
     expect(err).toMatchObject({ code: 'wa_db_unreadable' })
     expect(err.message).toContain('Full Disk Access')
     expect(err.message).toContain(process.execPath)
     expect(err.message).toContain(join(dir, 'ChatStorage.sqlite'))
-    expect(accessHint('/Users/x/.yapping/bin/yap', {})).toContain('paste /Users/x/.yapping/bin/yap')
+    expect(accessHint('/Users/x/.waffles/bin/waffles', {})).toContain('paste /Users/x/.waffles/bin/waffles')
     expect(b.current()).toMatchObject({ status: 'unlinked', problem: 'wa_db_unreadable', error: { code: 'wa_db_unreadable' } })
     // Started by the Mac app: its name, and no path to type.
-    expect(accessHint('/x/yap', { YAP_APP: '/Applications/yapping.app' })).toBe('Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.')
+    expect(accessHint('/x/yap', { WAFFLES_APP: '/Applications/Waffles.app' })).toBe('Open System Settings › Privacy & Security › Full Disk Access and switch Waffles on, then try again.')
     // Running from inside an app bundle: the app is what System Settings lists.
-    expect(accessHint('/Applications/yapping.app/Contents/MacOS/yap', {})).toContain('switch on yapping') // the app's own name (codemod:keep)
-    expect(accessHint('/Applications/yapping.app/Contents/MacOS/yap', {})).toContain('paste /Applications/yapping.app)')
+    expect(accessHint('/Applications/Waffles.app/Contents/MacOS/waffles', {})).toContain('switch on Waffles') // the app's own name
+    expect(accessHint('/Applications/Waffles.app/Contents/MacOS/waffles', {})).toContain('paste /Applications/Waffles.app)')
   })
 })
 
@@ -732,7 +706,7 @@ describe('signing in after the node has started', () => {
     saveConfig(home, { server: fake.url, deviceName: 'new-mac' })
     const logs: string[] = []
     // The install order that lost the first import: the node starts first, signed out.
-    const node = await startNode({ home, loginPollMs: 20, log: (...a) => logs.push(a.join(' ')), bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20 } } } })
+    const node = await startNode({ home, loginPollMs: 20, log: (...a) => logs.push(a.join(' ')), bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20 } } } })
     const statePath = join(home, 'bridges', 'whatsapp-local', 'state.json')
     try {
       await Bun.sleep(200)
@@ -756,6 +730,75 @@ describe('signing in after the node has started', () => {
   })
 })
 
+describe('names', () => {
+  test('a new group member whose push name arrives with their first message is named, not shown as a number', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'yap-wal-names-'))
+    const wa = fakeWhatsApp(join(home, 'wa'))
+    seed(wa)
+    wa.pushName('447700900111@s.whatsapp.net', 'Mum') // the table exists from the start
+    let clock = Date.now()
+    const realNow = Date.now
+    const got: BridgedMessage[] = []
+    const b = new WhatsAppLocalBridge({ home, dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20, yieldMs: 1 })
+    b.onBatch((batch) => { got.push(...batch.messages) })
+    try {
+      await b.link()
+      await until(() => b.current().imported, 'the first import')
+      // A minute later, someone new speaks in the group; their push name lands with the message.
+      clock = realNow() + 60_000
+      Date.now = () => clock
+      const NEW = '447700900555@s.whatsapp.net'
+      wa.member(GROUP, NEW, null)
+      wa.pushName(NEW, 'Nadia New')
+      wa.message(GROUP, 'hi all', { from: NEW, ts: realNow() })
+      const m = await until(() => got.find((x) => x.text === 'hi all'), 'the new message')
+      expect(m.sender?.name).toBe('Nadia New')
+    } finally {
+      Date.now = realNow
+      await b.stop()
+      wa.close()
+    }
+  })
+})
+
+describe('an install from the 16 Dec build, through a running node', () => {
+  test('widens once after the update, keeps one copy of every message, and the node answers meanwhile', async () => {
+    const fake = fakeServer()
+    const home = mkdtempSync(join(tmpdir(), 'yap-wal-early-'))
+    const wa = fakeWhatsApp(join(home, 'wa'))
+    seed(wa)
+    for (let i = 0; i < 30; i++) wa.message(MUM, `older ${i}`, { ts: Date.now() - (40 + i) * DAY })
+    saveConfig(home, { server: fake.url, deviceName: 'early-mac' })
+    fake.expectLogin({ id: 'u_alice', name: 'Alice' })
+    await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
+    const local = { dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20 }
+    // The early build: 30 days, a few a chat.
+    let node = await startNode({ home, bridges: { whatsapp: { mode: 'local', local: { ...local, historyDays: 30, historyPerChat: 2 } } } })
+    const statePath = join(home, 'bridges', 'whatsapp-local', 'state.json')
+    try {
+      await node.bridges.get('whatsapp')!.link()
+      await until(() => (node.bridges.get('whatsapp')!.current!() as any).imported, 'the early import')
+      const early = node.store.countsFor('wa:').messages
+      await node.stop()
+      const st = JSON.parse(readFileSync(statePath, 'utf8'))
+      writeFileSync(statePath, JSON.stringify({ enabled: true, linkedAt: st.linkedAt, cursor: st.cursor }))
+      // The update: same home, today's defaults.
+      node = await startNode({ home, bridges: { whatsapp: { mode: 'local', local } } })
+      expect(await node.call('state')).toBeTruthy() // answers straight away
+      await until(() => (node.bridges.get('whatsapp')!.current!() as any).history?.partial === false, 'the widened import', 15000)
+      const all = node.store.countsFor('wa:').messages
+      expect(all).toBeGreaterThan(early)
+      expect(all).toBe(8 + 30) // seed's eight messages in imported chats, plus the thirty older ones: each once
+      const mum = node.store.messages(`wa:${MUM}`).map((m) => m.text)
+      expect(new Set(mum).size).toBe(mum.length)
+    } finally {
+      await node.stop().catch(() => {})
+      fake.stop()
+      wa.close()
+    }
+  }, 30_000)
+})
+
 describe('one message in many chats', () => {
   test('a broadcast (the same id in every recipient\'s chat) is kept in each of them, once', async () => {
     const fake = fakeServer()
@@ -767,7 +810,7 @@ describe('one message in many chats', () => {
     saveConfig(home, { server: fake.url, deviceName: 'bc-mac' })
     fake.expectLogin({ id: 'u_alice', name: 'Alice' })
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
-    const opts = { home, bridges: { whatsapp: { mode: 'local' as const, local: { dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, send: false, pollMs: 20 } } } }
+    const opts = { home, bridges: { whatsapp: { mode: 'local' as const, local: { dataDir: wa.dir, account: { jid: ME, name: 'Alice' }, pollMs: 20 } } } }
     let node = await startNode(opts)
     try {
       await node.bridges.get('whatsapp')!.link()

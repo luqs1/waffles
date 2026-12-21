@@ -68,7 +68,7 @@ describe('reading the cache format', () => {
     expect(slackDesktopDirs(env, 'darwin')[1]).toContain(join('Containers', 'com.tinyspeck.slackmacgap'))
     expect(slackDesktopDirs({ APPDATA: 'C:\\Users\\a\\AppData\\Roaming' } as NodeJS.ProcessEnv, 'win32')[0]).toContain('Slack')
     expect(slackDesktopDirs({ XDG_CONFIG_HOME: '/x' } as NodeJS.ProcessEnv, 'linux')[0]).toBe(join('/x', 'Slack'))
-    expect(findSlackDesktop({ YAP_SLACK_DESKTOP_DIR: '/nowhere' } as NodeJS.ProcessEnv)).toBeNull()
+    expect(findSlackDesktop({ WAFFLES_SLACK_DESKTOP_DIR: '/nowhere' } as NodeJS.ProcessEnv)).toBeNull()
   })
 })
 
@@ -266,14 +266,14 @@ describe('the local route through the node', () => {
 })
 
 describe('the App Store build', () => {
-  test('its protected folder is read only where the Mac allows it (yapping.app); elsewhere the app route is offered', async () => {
+  test('its protected folder is read only where the Mac allows it (Waffles.app); elsewhere the app route is offered', async () => {
     const root = mkdtempSync(join(tmpdir(), 'yap-sdc-'))
     const dir = join(root, 'Library', 'Containers', 'com.tinyspeck.slackmacgap', 'Data', 'Library', 'Application Support', 'Slack')
     const d = fakeDesktopState()
     seed(d)
     writeSlackDesktop(dir, d.state)
-    const was = process.env.YAP_SLACK_DESKTOP_DIR
-    process.env.YAP_SLACK_DESKTOP_DIR = dir
+    const was = process.env.WAFFLES_SLACK_DESKTOP_DIR
+    process.env.WAFFLES_SLACK_DESKTOP_DIR = dir
     try {
       const blocked = new SlackBridge({ home: mkdtempSync(join(tmpdir(), 'yap-sdc-h-')), blocked: { code: 'wa_needs_app', message: 'x' } })
       expect(blocked.current().available).toBe(false)
@@ -283,8 +283,8 @@ describe('the App Store build', () => {
       expect((await app.link()).status).toBe('linked')
       await app.stop()
     } finally {
-      if (was === undefined) delete process.env.YAP_SLACK_DESKTOP_DIR
-      else process.env.YAP_SLACK_DESKTOP_DIR = was
+      if (was === undefined) delete process.env.WAFFLES_SLACK_DESKTOP_DIR
+      else process.env.WAFFLES_SLACK_DESKTOP_DIR = was
     }
   })
 })

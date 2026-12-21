@@ -1,5 +1,5 @@
 // A new `waffles mcp` (local MCP) answered by an older node, one from before
-// waffles_person and waffles_feedback existed: the tools say what to do, not
+// the person lookup and waffles_feedback existed: the tools say what to do, not
 // "Unknown method".
 
 import { describe, expect, test } from 'bun:test'
@@ -25,9 +25,9 @@ describe('new local MCP, old node', () => {
     return { items: [], showing: 0, total: 0 }
   }
 
-  test('waffles_person and waffles_feedback say the app on this computer is older, and what to do', async () => {
+  test('waffles_contacts with who and waffles_feedback say the app on this computer is older, and what to do', async () => {
     const call = await connect(oldNode)
-    for (const [tool, args, what] of [['waffles_person', { who: 'Priya' }, 'Looking people up'], ['waffles_feedback', { text: 'hi' }, 'Sending feedback']] as const) {
+    for (const [tool, args, what] of [['waffles_contacts', { who: 'Priya' }, 'Looking people up'], ['waffles_feedback', { text: 'hi' }, 'Sending feedback']] as const) {
       const r = await call(tool, args)
       expect(r.isError).toBe(true)
       const text = r.content[0].text
@@ -42,7 +42,7 @@ describe('new local MCP, old node', () => {
 
   test('other errors from a current node pass through unchanged', async () => {
     const call = await connect(async () => { const e: any = new Error('Who? Pass part of a name.'); e.code = 'bad_request'; throw e })
-    const r = await call('waffles_person', { who: 'x' })
+    const r = await call('waffles_contacts', { who: 'x' })
     expect(r.content[0].text).toBe('Who? Pass part of a name.')
   })
 })

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Waffles.exe (was yapping.exe): the Windows tray app. .NET Framework 4.8 (part of every
+  <!-- WafflesApp.exe: the Windows tray app. .NET Framework 4.8 (part of every
        Windows 10 and 11), so nothing else to install; WebView2 for the window
        (the runtime ships with Windows 11 and current Windows 10).
        Builds anywhere the .NET SDK runs: sh build.sh -->
@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AssemblyName>WafflesApp</AssemblyName>
-    <RootNamespace>Yapping</RootNamespace>
+    <RootNamespace>Waffles</RootNamespace>
     <PlatformTarget>x64</PlatformTarget>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -28,6 +28,9 @@
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+    <Reference Include="WindowsBase" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />

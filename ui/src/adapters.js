@@ -1,3 +1,4 @@
+import { machineWord } from './sources.js'
 // One adapter interface, three backends.
 //
 //   const yap = await connect()
@@ -17,7 +18,7 @@
 // connect({ onWaiting }) keeps retrying the first load while Waffles is
 // signed out or unreachable, calling onWaiting(err, { openLink }) each time,
 // so a sign-in finishing elsewhere just makes the sidebar appear.
-import { createStore, unwrap } from './store.js'
+import { createStore, normDesktop, unwrap } from './store.js'
 
 const params = new URLSearchParams(location.search)
 
@@ -48,6 +49,27 @@ async function firstLoad(load, onWaiting, extra = {}) {
   }
 }
 
+// Approving sends exactly what the person was shown: the proposal as this
+// panel has it goes along, and the node refuses if it changed since.
+export function withShown(state, method, p = {}) {
+  if (method !== 'approve' || p.shown !== undefined) return p
+  const a = state?.assists?.[p.id ?? p.assistId]
+  return a?.proposal ? { ...p, shown: a.proposal } : p
+}
+
+// The panel key (node/src/panel.ts): handed to this page in the UI resource
+// (window.__WAFFLES_PANEL__) and renewed in app-only tools' result _meta.
+// It goes with every tool call the panel makes; the model never sees it.
+export const PANEL_META = 'waffles/panel'
+export function panelKeeper(first = typeof window !== 'undefined' ? window.__WAFFLES_PANEL__ : undefined) {
+  let key = typeof first === 'string' ? first : undefined
+  return {
+    get key() { return key },
+    args(a = {}) { return key ? { ...a, panel: key } : a },
+    take(r) { const k = r?._meta?.[PANEL_META]; if (typeof k === 'string' && k) key = k },
+  }
+}
+
 function base(kind, store, extra = {}) {
   const hostSubs = new Set()
   const api = {
@@ -71,7 +93,7 @@ export async function connectDemo({ onWaiting } = {}) {
   const store = createStore()
   const agent = agentFrom(params.get('agent')) || 'claude'
   const user = params.get('user') || 'luqmaan'
-  const sim = createSim({ speed: Number(params.get('speed')) || 1 })
+  const sim = createSim({ speed: Number(params.get('speed')) || 1, busy: params.get('busy') === '1' })
   sim.connect(user, agent === 'chatgpt' ? 'codex' : agent)
 
   // ?signedout=1 / ?offline=1: the waiting screens (signs in after ?in= seconds).
@@ -91,8 +113,13 @@ export async function connectDemo({ onWaiting } = {}) {
   // you start one (create_chat), like on a real node.
   const fresh = params.get('fresh') === '1'
   const shown = new Set()
+  // ?chats=new|existing: WhatsApp (personal) and Slack (professional) with made-up chats to choose from (demo-chats.js).
+  const gmode = ['new', 'existing'].includes(params.get('chats')) ? params.get('chats') : null
+  const gb = gmode ? (await import('./demo-chats.js')).demoChatsBackend({ user, linked: gmode === 'existing' }) : null
+  const bridges = { whatsapp: gmode ? { status: gmode === 'existing' ? 'linked' : 'unlinked', mode: 'local', available: true, readOnly: true, chats: gb.summary('whatsapp'), ...(gmode === 'existing' ? { account: '+44 7700 900456' } : {}) } : { status: 'unlinked', mode: 'local', available: true, readOnly: true }, slack: gmode ? { status: 'linked', mode: 'local', account: 'Northwind', chats: gb.summary('slack') } : { status: 'unlinked' } }
   const snap = () => {
-    const s = sim.snapshot(user)
+    const s0 = sim.snapshot(user)
+    const s = gb ? gb.addTo({ ...s0, bridges: { ...(s0.bridges || {}), whatsapp: { ...bridges.whatsapp }, slack: { ...bridges.slack } } }) : s0
     if (!fresh) return s
     const chats = s.chats.filter((c) => shown.has(c.id))
     const ids = new Set(chats.map((c) => c.id))
@@ -130,7 +157,6 @@ export async function connectDemo({ onWaiting } = {}) {
   if (params.get('ambient') !== '0' && !params.get('demo')) setInterval(() => sim.ambient(), 45000)
 
   // A pretend WhatsApp bridge: hands out a QR, then links a while later.
-  const bridges = { whatsapp: { status: 'unlinked' }, slack: { status: 'unlinked' } }
   const bridgeEv = (network, patch) => {
     Object.assign(bridges[network], patch)
     store.apply({ type: 'bridge', network, ...bridges[network] })
@@ -149,6 +175,20 @@ export async function connectDemo({ onWaiting } = {}) {
         return { chat: JSON.parse(JSON.stringify(dmWith(others[0]))) }
       }
       case 'contacts': return Object.values(sim.snapshot(user).users).filter((u) => u.id !== user)
+      case 'settings': {
+        if (!gb) unwrap({ error: { code: 'not_supported', message: 'Not in this demo.' } })
+        if (p.action === 'chats' || p.action === 'groups') { await new Promise((r) => setTimeout(r, 200)); return gb.list(p) }
+        const cc = p.changes?.chats ?? p.changes?.groups
+        if (p.action === 'change' && cc) {
+          await new Promise((r) => setTimeout(r, 400))
+          const r = gb.change(cc, p.confirm === true)
+          const n = cc.network || 'whatsapp'
+          bridges[n].chats = gb.summary(n)
+          store.set(snap())
+          return r
+        }
+        unwrap({ error: { code: 'not_supported', message: 'Not in this demo.' } })
+      }
       case 'invite': return { code: 'demo', url: 'https://waffles.to/i/demo' }
       case 'send': {
         // A chat id, or a person's id (the node starts the DM then).
@@ -174,12 +214,25 @@ export async function connectDemo({ onWaiting } = {}) {
         if (p.op === 'status') return { network: net, ...bridges[net] }
         if (p.op === 'unlink') { bridgeEv(net, { status: 'unlinked', account: undefined }); return { ok: true } }
         if (p.op === 'link') {
+          if (gb && net === 'whatsapp') {
+            // Connected: everything comes in, and the history import runs for a few seconds.
+            await new Promise((r) => setTimeout(r, 1200))
+            gb.link(net)
+            Object.assign(bridges.whatsapp, { status: 'linked', account: '+44 7700 900456', chats: gb.summary(net), importing: { done: 0, total: 18240 } })
+            store.set(snap())
+            const t = setInterval(() => {
+              const im = bridges.whatsapp.importing
+              if (!im) return clearInterval(t)
+              const done = Math.min(im.total, im.done + 1520)
+              bridgeEv(net, { importing: done >= im.total ? null : { done, total: im.total } })
+            }, 600)
+            return { status: 'linked', account: '+44 7700 900456' }
+          }
           if (net !== 'whatsapp' || params.get('bridge') === 'none') unwrap({ error: { code: 'not_set_up', message: `${net === 'slack' ? 'Slack' : 'WhatsApp'} linking isn't set up on this Mac yet.` } })
-          if (p.phone && String(p.phone).replace(/\D/g, '').startsWith('0') && !String(p.phone).trim().startsWith('00')) unwrap({ error: { code: 'bad_phone', message: 'Start with your country code, like +44.' } })
-          bridgeEv(net, { status: 'linking' })
-          if (params.get('bridge') !== 'wait') setTimeout(() => bridgeEv(net, { status: 'linked', account: '+44 7700 900456' }), 20000)
-          if (p.phone) return { status: 'linking', pairCode: 'K7QM-2PXD', phone: '+' + String(p.phone).replace(/^\s*00/, '').replace(/\D/g, ''), expiresAt: Date.now() + 160000 }
-          return { qr: `2@demo${Math.random().toString(36).slice(2)}Yh3uVQ1+kq9pCw==,dXJvYmF0YQ8xUW1F0TzXk5w4cAg=,Rk3k1x0B2s9aWZp0Hk2Yj4lM5n8=,v1`, expiresAt: Date.now() + 60000 }
+          // Like the local bridge: nothing to scan, it reads WhatsApp on this Mac.
+          await new Promise((r) => setTimeout(r, 1200))
+          bridgeEv(net, { status: 'linked', account: '+44 7700 900456' })
+          return { status: 'linked', account: '+44 7700 900456' }
         }
         return bridges
       }
@@ -209,13 +262,14 @@ function reloader(fn, { wait = 400, gap = 2000 } = {}) {
 export async function connectLocal(cfg, { onWaiting } = {}) {
   const store = createStore()
   const root = cfg.base || ''
-  const headers = { 'content-type': 'application/json', 'x-yap-token': cfg.token || '' }
+  // panel: the node's panel key (api.ts), for what only the person may do.
+  const headers = { 'content-type': 'application/json', 'x-yap-token': cfg.token || '', ...(cfg.panel ? { 'x-yap-panel': cfg.panel } : {}) }
   async function call(method, p = {}) {
     let res
     try {
-      res = await fetch(`${root}/rpc`, { method: 'POST', headers, body: JSON.stringify({ method, params: p }) })
+      res = await fetch(`${root}/rpc`, { method: 'POST', headers, body: JSON.stringify({ method, params: withShown(store.state, method, p) }) })
     } catch {
-      unwrap({ error: { code: 'offline', message: "Can't reach Waffles on this Mac." } })
+      unwrap({ error: { code: 'offline', message: `Can't reach Waffles on this ${machineWord()}.` } })
     }
     const body = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }))
     return unwrap(res.ok ? body : { error: body?.error || { message: `HTTP ${res.status}` } })
@@ -278,13 +332,15 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
 
   await Promise.race([app.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('no host')), timeout))])
 
+  const panel = panelKeeper()
   async function call(method, p = {}) {
     const tool = { send: 'send_own', send_file: 'send_file_own', fetch_file: 'file_data' }[method] || method
-    // Waffles names first; a server from before the rename only knows yap_*.
-    let r
-    try { r = await app.callServerTool({ name: `waffles_${tool}`, arguments: p }) } catch (e) { if (!/unknown tool|not found/i.test(String(e?.message))) throw e }
-    if (!r || (r.isError && /unknown tool|not found/i.test(r.content?.[0]?.text || ''))) r = await app.callServerTool({ name: `yap_${tool}`, arguments: p })
+    p = panel.args(withShown(store.state, method, p))
+    const r = await app.callServerTool({ name: `waffles_${tool}`, arguments: p })
+    panel.take(r)
     const text = r?.content?.find?.((c) => c.type === 'text')?.text
+    // Our key was refused (very old, or this host stripped the fresh ones): only reopening hands us a new one.
+    if (r?.isError && /only the person can do|belongs to the Waffles panel/.test(text || '')) unwrap({ error: { code: 'panel_stale', message: 'This Waffles panel needs a fresh start: close it and open Waffles again.' } })
     if (r?.isError) unwrap({ error: { message: text || 'Something went wrong', ...(r.structuredContent?.error && typeof r.structuredContent.error === 'object' ? r.structuredContent.error : {}) } })
     let v = r?.structuredContent
     if (v === undefined && text) { try { v = JSON.parse(text) } catch { v = { value: text } } }
@@ -309,6 +365,8 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
       else if (r.reset) store.set((await load()).state)
       else {
         for (const ev of r.events || []) store.apply(ev)
+        // Desktop app linked (or not) since the panel opened: the card follows.
+        if (r && 'desktop' in r && JSON.stringify(normDesktop(r.desktop)) !== JSON.stringify(store.state.desktop ?? null)) store.apply({ type: 'desktop', desktop: r.desktop })
         // A history import landed: one reload instead of an event a message.
         if ((r.events || []).some((ev) => ev.type === 'resync')) store.set((await load()).state)
       }

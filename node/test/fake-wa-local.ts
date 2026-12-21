@@ -1,12 +1,11 @@
 // A pretend WhatsApp for Mac: a small ChatStorage.sqlite and LID.sqlite with
 // the columns the local bridge reads, in a folder laid out like WhatsApp's
-// group container, plus a stand-in for the send helper. No real WhatsApp,
+// group container. No real WhatsApp,
 // and nothing here can reach the real app.
 
 import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { HelperRequest, HelperResult } from '../src/bridges/whatsapp-local'
 
 const APPLE_EPOCH = 978307200
 const apple = (ms: number) => ms / 1000 - APPLE_EPOCH
@@ -24,6 +23,7 @@ export function fakeWhatsApp(dir: string) {
     CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY, Z_OPT INTEGER, ZISFROMME INTEGER, ZMESSAGETYPE INTEGER, ZCHATSESSION INTEGER, ZGROUPMEMBER INTEGER, ZMEDIAITEM INTEGER,
       ZPARENTMESSAGE INTEGER, ZMESSAGEDATE TIMESTAMP, ZFROMJID VARCHAR, ZPUSHNAME VARCHAR, ZSTANZAID VARCHAR, ZTEXT VARCHAR, ZTOJID VARCHAR);
     CREATE TABLE ZWAMEDIAITEM (Z_PK INTEGER PRIMARY KEY, ZMESSAGE INTEGER, ZTITLE VARCHAR);
+    CREATE TABLE ZWACHATPUSHCONFIG (Z_PK INTEGER PRIMARY KEY, ZALERTS INTEGER, ZMUTEDUNTIL TIMESTAMP, ZJID VARCHAR);
     CREATE INDEX Z_WAMessage_byMessageDateIndex ON ZWAMESSAGE (ZMESSAGEDATE);
     CREATE INDEX ZWAMESSAGE_ZCHATSESSION_INDEX ON ZWAMESSAGE (ZCHATSESSION);
   `)
@@ -78,39 +78,24 @@ export function fakeWhatsApp(dir: string) {
   const remove = (id: string) => void db.query('DELETE FROM ZWAMESSAGE WHERE ZSTANZAID = ?').run(id)
   // WhatsApp's own unread count for a chat (reading it on the phone sets it to 0), and archiving.
   const unread = (jid: string, n: number) => void db.query('UPDATE ZWACHATSESSION SET ZUNREADCOUNT = ? WHERE Z_PK = ?').run(n, sessions.get(jid)!)
+  // "Marked as unread" in WhatsApp: ZUNREADCOUNT -1, a dot with no number.
+  const markUnread = (jid: string) => unread(jid, -1)
+  // Muted until a time (ms), or for good ("Always": WhatsApp writes a date thousands of years ahead); null unmutes.
+  const ALWAYS = (63113904000 + APPLE_EPOCH) * 1000
+  function mute(jid: string, until: number | null = ALWAYS) {
+    db.query('DELETE FROM ZWACHATPUSHCONFIG WHERE ZJID = ?').run(jid)
+    if (until !== null) db.query('INSERT INTO ZWACHATPUSHCONFIG (ZALERTS, ZMUTEDUNTIL, ZJID) VALUES (0, ?, ?)').run(apple(until), jid)
+  }
+  const hide = (jid: string, on = true) => void db.query('UPDATE ZWACHATSESSION SET ZHIDDEN = ? WHERE Z_PK = ?').run(on ? 1 : 0, sessions.get(jid)!)
   const archive = (jid: string, on = true) => void db.query('UPDATE ZWACHATSESSION SET ZARCHIVED = ? WHERE Z_PK = ?').run(on ? 1 : 0, sessions.get(jid)!)
+  // The name someone gave themselves in WhatsApp (ZWAPROFILEPUSHNAME), keyed by their id.
+  function pushName(jid: string, name: string) {
+    db.exec('CREATE TABLE IF NOT EXISTS ZWAPROFILEPUSHNAME (Z_PK INTEGER PRIMARY KEY, ZJID VARCHAR, ZPUSHNAME VARCHAR)')
+    db.query('INSERT INTO ZWAPROFILEPUSHNAME (ZJID, ZPUSHNAME) VALUES (?, ?)').run(jid, name)
+  }
   function lidOf(lidJid: string, phone: string) {
     lid.query('INSERT INTO ZWAZACCOUNT (ZIDENTIFIER, ZPHONENUMBER) VALUES (?, ?)').run(lidJid, phone)
   }
 
-  // The stand-in for yap-wa-ax. By default a `send` behaves like WhatsApp:
-  // the message appears in the database a moment later.
-  const requests: HelperRequest[] = []
-  const helper = {
-    requests,
-    trusted: true,
-    installed: true,
-    fail: null as null | { code: string; message: string },
-    writes: true, // false: Send was "pressed" but WhatsApp never wrote the message
-    delayMs: 20,
-    active: 0,
-    maxActive: 0,
-    jidByTitle: new Map<string, string>(),
-    async run(req: HelperRequest): Promise<HelperResult> {
-      requests.push(req)
-      if (req.op === 'check') return { ok: true, installed: helper.installed, running: true, trusted: helper.trusted, locked: false, version: '0.0.0-fake' }
-      helper.active++
-      helper.maxActive = Math.max(helper.maxActive, helper.active)
-      try {
-        await Bun.sleep(helper.delayMs)
-        if (helper.fail) return { ok: false, ...helper.fail }
-        if (req.op === 'open') return { ok: true, opened: true }
-        const jid = helper.jidByTitle.get(req.title || '')
-        if (helper.writes && jid) message(jid, ` ${req.text} `.trim(), { fromMe: true })
-        return { ok: true, pressed: true }
-      } finally { helper.active-- }
-    },
-  }
-
-  return { dir, db, chat, member, message, caption, edit, revoke, remove, unread, archive, lidOf, helper, sessions, members, close: () => { db.close(); lid.close() } }
+  return { dir, db, chat, member, message, caption, edit, revoke, remove, unread, markUnread, mute, hide, archive, lidOf, pushName, sessions, members, close: () => { db.close(); lid.close() } }
 }

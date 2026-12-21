@@ -17,10 +17,87 @@ html, body { overscroll-behavior: none; }
 :root[data-shell="mac"] .l-title, :root[data-shell="mac"] .ch { cursor: default; -webkit-user-select: none; }
 """
 
+// Where the window can be grabbed. The page fills the window right up under
+// the transparent title bar, so the web view gets every click there and the
+// title bar never sees one to drag with. The page's headers (the chat list's
+// and the open chat's) and a strip along the top are the window's title bar:
+// this tells the window where they are, minus the buttons, fields and links in
+// them, whenever the page lays out again (the way -webkit-app-region works in
+// other shells). Only this window adds it: the same page in other hosts is
+// untouched.
+private let dragRegionsJS = """
+(() => {
+  const STRIP = \(Int(ShellWindow.dragStrip));
+  const HEADS = '.l-head, .ch';
+  const LIVE = 'a[href], button, input, select, textarea, label, summary, [role=button], [role=switch], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true], .menu:not([hidden]), .notice';
+  const box = (r) => [r.left, r.top, r.width, r.height];
+  const shown = (r) => r.width > 0 && r.height > 0;
+  let queued = false, last = '';
+  const send = () => {
+    queued = false;
+    const drag = [...document.querySelectorAll(HEADS)].map((e) => e.getBoundingClientRect()).filter(shown);
+    const keep = [...document.querySelectorAll(LIVE)].filter((e) => e.closest(HEADS) || e.getBoundingClientRect().top < STRIP)
+      .map((e) => e.getBoundingClientRect()).filter(shown);
+    const msg = JSON.stringify({ drag: drag.map(box), keep: keep.map(box) });
+    if (msg === last) return;
+    last = msg;
+    webkit.messageHandlers.dragRegions.postMessage(msg);
+  };
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(send); } };
+  new MutationObserver(soon).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  new ResizeObserver(soon).observe(document.documentElement);
+  addEventListener('resize', soon);
+  addEventListener('scroll', soon, true);
+  soon();
+})();
+"""
+
 // A window that may sit off every screen: how the build takes its pictures
 // without putting anything in front of whoever is using the Mac.
 final class ShellWindow: NSWindow {
-  static let offscreen = AppConfig.args.contains("--snapshot") || AppConfig.args.contains("--snapshot-guide") || AppConfig.args.contains("--render-guide")
+  static let offscreen = AppConfig.args.contains("--snapshot") || AppConfig.args.contains("--snapshot-guide") || AppConfig.args.contains("--render-guide") || AppConfig.args.contains("--render-overlay-guide") || AppConfig.args.contains("--render-overlay") || AppConfig.args.contains("--overlay-selftest")
+  // `--show-guide`: only the permission window, on screen (no node, no menu-bar item, no move to /Applications).
+  static let guideOnly = AppConfig.args.contains("--show-guide")
+  // How tall the always-draggable strip along the top is (the title bar's height).
+  static let dragStrip: CGFloat = 28
+
+  // Is this mouse-down on part of the window that moves it? (MainWindowController answers.)
+  var grabsWindow: ((NSEvent) -> Bool)?
+
+  // A press there moves the window, and a double-click does what the title bar's would.
+  // Taken before the web view sees it, so the page never starts a selection there.
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .leftMouseDown, let grabsWindow, grabsWindow(event) {
+      if event.clickCount == 2 { titleBarDoubleClick() } else if event.clickCount == 1 { performDrag(with: event) }
+      return
+    }
+    super.sendEvent(event)
+  }
+
+  // Put the window back where it was left. AppKit restores the size but
+  // re-centres a window last left on another display onto the main one (seen
+  // on macOS 26 with a portrait display beside the built-in one), so place it
+  // ourselves while its title bar still lands on a display that is connected.
+  func restoreFrame(saved: String?) {
+    let n = (saved ?? "").split(separator: " ").compactMap { Double($0) }
+    guard n.count >= 4 else { return }
+    let f = NSRect(x: n[0], y: n[1], width: max(n[2], minSize.width), height: max(n[3], minSize.height))
+    let titleBar = NSRect(x: f.minX, y: f.maxY - Self.dragStrip, width: f.width, height: Self.dragStrip)
+    guard NSScreen.screens.contains(where: { $0.visibleFrame.intersection(titleBar).width >= 80 }) else { return }
+    setFrame(f, display: false)
+  }
+
+  // System Settings › Desktop & Dock › "Double-click a window's title bar to".
+  private func titleBarDoubleClick() {
+    let g = UserDefaults.standard
+    switch g.string(forKey: "AppleActionOnDoubleClick") {
+    case "None": return
+    case "Minimize": performMiniaturize(nil)
+    case nil where g.bool(forKey: "AppleMiniaturizeOnDoubleClick"): performMiniaturize(nil)
+    default: performZoom(nil) // "Maximize" (the default) and "Fill"
+    }
+  }
+
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
     Self.offscreen ? frameRect : super.constrainFrameRect(frameRect, to: screen)
   }
@@ -32,10 +109,18 @@ final class ShellWindow: NSWindow {
   }
 }
 
-final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
   let window: NSWindow
   private let web: WKWebView
+  // The page's drag regions and the controls inside them, in the web view's (flipped) coordinates.
+  private var dragRects: [NSRect] = []
+  private var keepRects: [NSRect] = []
   private let cover = CoverView()
+  private let note = NoteBar()
+  private var webToBottom: NSLayoutConstraint!
+  private var webToNote: NSLayoutConstraint!
+  private var updating = false
+  var noteShown: Bool { !note.isHidden }
   private var loadedBase: String?
   private var failed = false
   var onVisibility: ((Bool) -> Void)?
@@ -52,12 +137,17 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     w.backgroundColor = Brand.paper
     w.tabbingMode = .disallowed
     w.center()
-    if !ShellWindow.offscreen { w.setFrameAutosaveName("yapping.main.\(AppConfig.homeId)") }
+    if !ShellWindow.offscreen {
+      let name = "waffles.main.\(AppConfig.homeId)"
+      w.setFrameAutosaveName(name) // saves every move and resize, and restores the size
+      w.restoreFrame(saved: UserDefaults.standard.string(forKey: "NSWindow Frame \(name)"))
+    }
 
     let conf = WKWebViewConfiguration()
     conf.websiteDataStore = .nonPersistent() // the page keeps nothing; the node has it all
     let js = "document.documentElement.dataset.shell='mac';var s=document.createElement('style');s.textContent=\(jsString(shellCSS));document.head.appendChild(s);"
     conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    conf.userContentController.addUserScript(WKUserScript(source: dragRegionsJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     web = WKWebView(frame: .zero, configuration: conf)
     web.setValue(false, forKey: "drawsBackground") // no white flash before the page paints
     web.allowsBackForwardNavigationGestures = false
@@ -67,21 +157,85 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     web.navigationDelegate = self
     web.uiDelegate = self
     w.delegate = self
+    conf.userContentController.add(WeakScriptHandler(self), name: "dragRegions")
+    w.grabsWindow = { [weak self] e in self?.grabsWindow(e) ?? false }
+    // The page, the cover over it, and under both the update note when there is one.
     let root = NSView()
-    for v in [web, cover] as [NSView] {
+    for v in [web, cover, note] as [NSView] {
       v.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(v)
-      NSLayoutConstraint.activate([
-        v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-      ])
     }
+    webToBottom = web.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+    webToNote = web.bottomAnchor.constraint(equalTo: note.topAnchor)
+    NSLayoutConstraint.activate([
+      web.topAnchor.constraint(equalTo: root.topAnchor), webToBottom,
+      web.leadingAnchor.constraint(equalTo: root.leadingAnchor), web.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      cover.topAnchor.constraint(equalTo: web.topAnchor), cover.bottomAnchor.constraint(equalTo: web.bottomAnchor),
+      cover.leadingAnchor.constraint(equalTo: web.leadingAnchor), cover.trailingAnchor.constraint(equalTo: web.trailingAnchor),
+      note.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      note.leadingAnchor.constraint(equalTo: root.leadingAnchor), note.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+    ])
+    note.isHidden = true
     w.contentView = root
     cover.button.target = self
     cover.button.action = #selector(resumePressed)
   }
 
   @objc private func resumePressed() { onResume?() }
+
+  // ── Moving the window ───────────────────────────────────────────────────
+
+  func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.name == "dragRegions", let s = message.body as? String, let d = s.data(using: .utf8),
+          let j = try? JSONSerialization.jsonObject(with: d) as? [String: [[Double]]] else { return }
+    let rects = { (k: String) in (j[k] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil } }
+    dragRects = rects("drag")
+    keepRects = rects("keep")
+  }
+
+  // On the page: the top strip or a header, and not one of the controls in them.
+  // Anywhere native (the traffic lights, the cover's button, the update note) keeps its own clicks.
+  private func grabsWindow(_ e: NSEvent) -> Bool {
+    guard let frame = window.contentView?.superview, let hit = frame.hitTest(frame.convert(e.locationInWindow, from: nil)) else { return false }
+    let p = web.convert(e.locationInWindow, from: nil) // flipped: y from the top, as the page measures
+    let inStrip = p.y >= 0 && p.y < ShellWindow.dragStrip
+    if !cover.isHidden {
+      return inStrip && (hit === cover || (hit.isDescendant(of: cover) && !(hit is NSControl)))
+    }
+    guard hit === web || hit.isDescendant(of: web) else { return false }
+    let z = web.pageZoom
+    let css = NSPoint(x: p.x / z, y: p.y / z)
+    if keepRects.contains(where: { $0.contains(css) }) { return false }
+    return inStrip || dragRects.contains(where: { $0.contains(css) })
+  }
+
+  // ── Updates ─────────────────────────────────────────────────────────────
+
+  // "Updated to Waffles 0.3.0", what changed, Got It. Once (UpdateNote).
+  func showNote(_ n: UpdateNote.Note, onDismiss: @escaping () -> Void) {
+    note.onDismiss = { [weak self] in self?.hideNote(); onDismiss() }
+    note.show(n)
+    webToBottom.isActive = false
+    webToNote.isActive = true
+  }
+
+  func hideNote() {
+    note.isHidden = true
+    webToNote.isActive = false
+    webToBottom.isActive = true
+  }
+
+  // The moment before an update swaps the app: say so instead of going blank.
+  func showUpdating(_ version: String, renamed: Bool) {
+    updating = true
+    cover.show("Updating Waffles…", detail: renamed ? "Installing \(version). The app's name changes; your chats and permissions stay." : "Installing Waffles \(version). Back in a few seconds.", button: nil)
+  }
+
+  func endUpdating() {
+    guard updating else { return }
+    updating = false
+    loadedBase = nil
+  }
 
   func show() {
     if ShellWindow.offscreen { return (window as! ShellWindow).parkOffscreen() }
@@ -93,7 +247,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
   var isVisible: Bool { window.isVisible }
 
-  // Closing the window leaves yapping running in the menu bar.
+  // Closing the window leaves Waffles running in the menu bar.
   func windowWillClose(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
     onVisibility?(false)
@@ -101,6 +255,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
   // Follow the node: load its page when it is up, cover the window when it isn't.
   func update(node: NodeSupervisor) {
+    if updating { return } // "Updating Waffles…" stays until the app starts again
     switch node.state {
     case .running:
       guard let base = node.baseURL else { return }
@@ -109,6 +264,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         failed = false
         var req = URLRequest(url: URL(string: base + "/")!)
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        // The node serves its page, with the panel key for the person's own
+        // actions, only to a caller holding the local token (node/src/api.ts).
+        req.setValue(node.api.token, forHTTPHeaderField: "x-yap-token")
         web.load(req)
       }
       cover.isHidden = true
@@ -181,13 +339,21 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   func evaluate(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
 }
 
+// The content controller keeps its handlers; this keeps it from keeping the window's controller.
+private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+  weak var target: WKScriptMessageHandler?
+  init(_ t: WKScriptMessageHandler) { target = t }
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
+}
+
 private func jsString(_ s: String) -> String {
   let d = try! JSONSerialization.data(withJSONObject: [s])
   let a = String(data: d, encoding: .utf8)!
   return String(a.dropFirst().dropLast())
 }
 
-// What the window shows while there is no page: the mark, a line, maybe a button.
+// What the window shows while there is no page: the wordmark, a heading
+// (Georgia, its last words in italic oxblood), a line, maybe a button.
 final class CoverView: NSView {
   private let title = NSTextField(labelWithString: "")
   private let detail = NSTextField(wrappingLabelWithString: "")
@@ -196,46 +362,44 @@ final class CoverView: NSView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    let icon = NSImageView(image: NSApp.applicationIconImage ?? NSImage())
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    icon.widthAnchor.constraint(equalToConstant: 96).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
-    // The brand kit's wordmark (Resources/Wordmark.png, 1472x452); the name in Helvetica Neue if it's missing.
+    // The soft wordmark (Resources/Wordmark.png, from ui/src/brand.js); the name in Helvetica Neue if it's missing.
     let mark: NSView
     if let wm = Bundle.main.image(forResource: "Wordmark") {
-      wm.size = NSSize(width: 150, height: 46)
+      let w: CGFloat = 148, h = (148 * wm.size.height / max(wm.size.width, 1)).rounded()
+      wm.size = NSSize(width: w, height: h)
       let v = NSImageView(image: wm)
       v.imageScaling = .scaleProportionallyUpOrDown
       v.translatesAutoresizingMaskIntoConstraints = false
-      v.widthAnchor.constraint(equalToConstant: 150).isActive = true
-      v.heightAnchor.constraint(equalToConstant: 46).isActive = true
+      v.widthAnchor.constraint(equalToConstant: w).isActive = true
+      v.heightAnchor.constraint(equalToConstant: h).isActive = true
+      v.setAccessibilityLabel("Waffles")
       mark = v
     } else {
       let t = NSTextField(labelWithString: "waffles")
-      t.font = NSFont(name: "HelveticaNeue-Bold", size: 30) ?? .boldSystemFont(ofSize: 30)
+      t.font = Brand.text(30, .bold)
       t.textColor = Brand.ink
       mark = t
     }
-    title.font = .systemFont(ofSize: 15, weight: .semibold)
-    detail.font = .systemFont(ofSize: 13)
-    detail.textColor = .secondaryLabelColor
+    title.alignment = .center
+    title.setAccessibilityRole(.staticText)
     detail.alignment = .center
+    detail.isSelectable = false
     detail.preferredMaxLayoutWidth = 340
+    detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
     button.bezelStyle = .rounded
     button.controlSize = .large
     button.keyEquivalent = "\r"
-    let stack = NSStackView(views: [icon, mark, title, detail, button])
+    let stack = NSStackView(views: [mark, title, detail, button])
     stack.orientation = .vertical
     stack.alignment = .centerX
     stack.spacing = 8
-    stack.setCustomSpacing(2, after: icon)
-    stack.setCustomSpacing(28, after: mark)
+    stack.setCustomSpacing(30, after: mark)
     stack.setCustomSpacing(18, after: detail)
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
     NSLayoutConstraint.activate([
       stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-      stack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -10),
+      stack.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -244,10 +408,14 @@ final class CoverView: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   func show(_ t: String, detail d: String, button b: String?) {
-    title.stringValue = t
-    detail.stringValue = d
+    title.attributedStringValue = Brand.display(t, size: 29, align: .center)
+    title.setAccessibilityLabel(t)
+    detail.attributedStringValue = Brand.prose(d, align: .center)
     button.isHidden = b == nil
-    if let b { button.title = b }
+    if let b {
+      button.title = b
+      Brand.style(button, primary: true)
+    }
     isHidden = false
   }
 }

@@ -1,0 +1,5 @@
+# What changed in this build, for people on Windows: one plain line each, at most three.
+# node/build.sh puts them in waffles-windows.json ("notes"); the tray app shows them once after it updates.
+The Waffles window now opens every time; before, it could fail to open right after setup.
+The tray menu now has Pause, the always-on agent, settings and updates.
+Waffles now updates itself, and tells you what changed.

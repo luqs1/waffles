@@ -2,7 +2,7 @@
 // node, reading a fixture WhatsApp folder, serving the local API, in its own
 // process so the numbers include the hops a real Mac has.
 //
-//   YAP_HOME=<home> YAP_PORT=<port> YAP_MAC_APP=none bun node/test/bench/serve-node.ts <waDir> <accountJid>
+//   WAFFLES_HOME=<home> WAFFLES_PORT=<port> WAFFLES_MAC_APP=none bun node/test/bench/serve-node.ts <waDir> <accountJid>
 //
 // Prints one line `READY {...}` once the WhatsApp import has finished.
 
@@ -10,9 +10,9 @@ import { claimApi } from '../../src/api'
 import { startNode, type YapNode } from '../../src/node'
 import { localToken } from '../../src/paths'
 
-const home = process.env.YAP_HOME!
+const home = process.env.WAFFLES_HOME!
 const [waDir, jid] = process.argv.slice(2)
-if (!home || !waDir || !jid) { console.error('usage: YAP_HOME=… serve-node.ts <waDir> <jid>'); process.exit(2) }
+if (!home || !waDir || !jid) { console.error('usage: WAFFLES_HOME=… serve-node.ts <waDir> <jid>'); process.exit(2) }
 
 let node: YapNode | null = null
 const log = (...a: unknown[]) => { if (process.env.BENCH_VERBOSE) console.error('[node]', ...a) }

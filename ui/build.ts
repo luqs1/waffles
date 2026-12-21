@@ -17,7 +17,15 @@ if (!out.success) {
   process.exit(1)
 }
 const js = (await out.outputs[0].text()).replace(/<\/script/gi, '<\\/script')
-const css = await Bun.file(`${dir}/src/style.css`).text()
+// The display serif (Letter White): Georgia where the system has it (Mac,
+// Windows, iPhone); elsewhere (Android, Linux) a bundled open serif, Source
+// Serif 4 (SIL OFL, src/fonts/OFL.txt), inlined as data: URIs because the
+// hosts' CSP blocks font fetches. Files are unmodified.
+const font = async (f: string) => `url(data:font/woff2;base64,${Buffer.from(await Bun.file(`${dir}/src/fonts/${f}`).arrayBuffer()).toString('base64')}) format("woff2")`
+const fonts = `@font-face{font-family:"Waffles Serif";font-style:normal;font-weight:400;font-display:swap;src:${await font('serif-regular.woff2')}}
+@font-face{font-family:"Waffles Serif";font-style:italic;font-weight:400;font-display:swap;src:${await font('serif-italic.woff2')}}
+`
+const css = fonts + (await Bun.file(`${dir}/src/style.css`).text())
 const tpl = await Bun.file(`${dir}/src/index.html`).text()
 const page = (head = '') =>
   tpl

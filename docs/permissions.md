@@ -48,7 +48,7 @@ PUT /api/relationships/:userId
 The same call takes `relation` (up to 200 characters), `tags` (up to 32 short
 strings) and `notes` (up to 10,000 characters). Authenticate with your
 browser session or a node's device token (`Authorization: Bearer
-<deviceToken>`, from `~/.yapping/config.json`). `GET /api/contacts` returns
+<deviceToken>`, from `~/.waffles/config.json`). `GET /api/contacts` returns
 `relationship: {tier, relation, tags, notes}` for each contact. Your node
 hears about a change straight away, so the limits change at once. A tier
 picker in the UI is not built yet.
@@ -149,7 +149,7 @@ each turn sees and may do:
 
 ## Groups
 
-`waffles_group {title}` (on the remote MCP) or `/groups/new` makes a group and its
+`waffles_invite {for: "group_chat", name}` (on the remote MCP) or `/groups/new` makes a group and its
 link, `https://waffles.to/g/<code>`, with a "Send on WhatsApp" button.
 Whoever opens it signs in, lands in the group chat, and becomes a contact of
 every member at `group` tier (`acquaintance` in groups over 50), unless they
@@ -170,7 +170,7 @@ owner and admin roles, removing someone.
 
 For power users: a file on your own node that overrides the built-in rules,
 so your rules never leave your machine. Proposed shape,
-`~/.yapping/policy.json`, mirroring `policy.ts`:
+`~/.waffles/policy.json`, mirroring `policy.ts`:
 
 ```jsonc
 {

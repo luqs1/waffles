@@ -1,6 +1,6 @@
 // The always-on agent (src/agent/), end to end between real nodes against
 // the fake server, with a scripted "model" (harness.ts scriptedHarness) in
-// place of `claude -p`. Each node has its own throwaway YAP_HOME.
+// place of `claude -p`. Each node has its own throwaway WAFFLES_HOME.
 //
 // What this covers: the kill switch; value (a), agents enriching a human
 // exchange on both sides and the owner's "your agents sorted" line; value
@@ -21,13 +21,13 @@ import { login } from '../src/login'
 import { dmId, startNode, type YapNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
 import { claudeArgs, scriptedHarness, type Script, type TurnRun } from '../src/agent/harness'
-import { inQuiet, mayReceive, warrantsContext } from '../src/agent/rules'
+import { figuresIn, inQuiet, mayReceive, promisesForOwner, saysWhatItLacks, unverifiedClaim, warrantsContext } from '../src/agent/rules'
 import { freeBusyText, parseIcs } from '../src/agent/calendar'
 import type { Tier } from '../src/policy'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const ALICE = { id: 'u_alice', name: 'Alice Ames' }
 const BOB = { id: 'u_bob', name: 'Bob Brook' }
@@ -123,6 +123,37 @@ describe('rules', () => {
     expect(mayReceive('team', 'close')).toBe(true)
     expect(mayReceive('team', 'group')).toBe(false)
     expect(mayReceive('private', 'close')).toBe(false)
+  })
+  test('a figure can only be put forward as checked against the owner\'s own material', () => {
+    expect(figuresIn('Yes, £29/month is the right Starter price.')).toEqual(['29'])
+    expect(figuresIn('Thu 15:00 works, room 4')).toEqual([])
+    expect(figuresIn('margin 84% at 1,200 a month')).toEqual(['84', '1200'])
+    const seen = 'Sam\'s agent: the launch email draft 3 says £29 a month. Can Jane confirm the Starter price?'
+    // The bug from the e2e run: confirming the other side's figure with nothing of the owner's to check it against.
+    expect(unverifiedClaim('Yes, £29/month is the right Starter price. Good to go.', { seen, own: '', kind: 'proposal' })).toMatch(/haven't checked 29/)
+    expect(unverifiedClaim('No, it\'s £24 now', { seen, own: '', kind: 'proposal' })).toMatch(/nowhere/)
+    // Holding replies and questions that repeat their figure are fine; so is a check against what the owner opened.
+    expect(unverifiedClaim('Thanks, I\'ll check the £29 against the pricing sheet', { seen, own: '', kind: 'proposal' })).toBeNull()
+    expect(unverifiedClaim('Is £29 the Starter price in the draft?', { seen, own: '', kind: 'proposal' })).toBeNull()
+    const own = 'plan,price_gbp_month\nStarter,24,current (changed 2 Dec from 29)'
+    expect(unverifiedClaim('Not quite: Starter is £24 now, the draft still says £29', { seen: seen + own, own, kind: 'proposal' })).toBeNull()
+    expect(unverifiedClaim('£290 is right', { seen: seen + '£290', own: 'Starter,29', kind: 'proposal' })).toMatch(/290/) // 29 is not 290
+    // To their agent: only an assertion needs a check.
+    expect(unverifiedClaim('The draft you sent says £29 a month.', { seen, own: '', kind: 'agent' })).toBeNull()
+    expect(unverifiedClaim('£29 is correct.', { seen, own: '', kind: 'agent' })).toMatch(/haven't checked/)
+    expect(unverifiedClaim('Free Thursday 13:00 to 18:00', { seen: '', own: '', kind: 'proposal' })).toBeNull()
+  })
+  test('volunteered context never says what the agent lacks', () => {
+    expect(saysWhatItLacks("Sam is writing the launch email. I don't have the draft text or the price figure.")).toMatch(/only what you have/)
+    expect(saysWhatItLacks('No draft has been shared in this chat yet.')).toMatch(/only what you have/)
+    expect(saysWhatItLacks('Sam is free after 15:00 on Thursday; the draft is Launch email v3.')).toBeNull()
+  })
+  test('no agent says when its owner will reply', () => {
+    expect(promisesForOwner("I can't confirm the price. It's outside her working hours, so expect a reply Mon 21 Dec.", 'Jane Park')).toMatch(/Jane Park's to say/)
+    expect(promisesForOwner('Jane will get back to you on Monday.', 'Jane Park')).toMatch(/Don't say/)
+    expect(promisesForOwner('She will check the sheet.', 'Jane Park')).toMatch(/Don't say/)
+    expect(promisesForOwner('Jane is free Thursday 13:00 to 18:00.', 'Jane Park')).toBeNull()
+    expect(promisesForOwner('Sam will send the deck; Jane has the sheet.', 'Jane Park')).toBeNull()
   })
   test('free/busy keeps times and drops titles', () => {
     const { busy } = parseIcs(ics([[tomorrowAt(10), tomorrowAt(11)]]))
@@ -417,7 +448,7 @@ describe('the policy gate under hostile input', () => {
     let answered: any = null
     alice.model = async (t) => {
       const client = new Client({ name: 'test-harness', version: '1' })
-      const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(import.meta.dir, '..', 'src', 'cli.ts'), 'agent-mcp'], env: { ...process.env as Record<string, string>, YAP_HOME: alice.home, YAP_TURN: t.token, YAP_API_BASE: t.apiBase } })
+      const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(import.meta.dir, '..', 'src', 'cli.ts'), 'agent-mcp'], env: { ...process.env as Record<string, string>, WAFFLES_HOME: alice.home, WAFFLES_TURN: t.token, WAFFLES_API_BASE: t.apiBase } })
       await client.connect(transport)
       listed = (await client.listTools()).tools.map((x) => x.name).sort()
       answered = await client.callTool({ name: 'answer', arguments: { text: 'Alice is hiring a product designer.' } })
@@ -565,5 +596,248 @@ describe('relationships as the comfort mechanism', () => {
     expect(a.mayShare).toContain('Hiring a product designer for Waffles')
     delete alice.suggest[DAN.id]
     alice.model = nothing
+  })
+})
+
+describe('claims an agent cannot check (e2e-enrich bug 1)', () => {
+  test('a reply turn cannot offer its owner a one-tap reply confirming a figure it only heard from the other side', async () => {
+    const chat = dmId(ALICE.id, BOB.id)
+    const results: string[] = []
+    bob.model = async (t) => {
+      if (t.kind !== 'reply') return
+      for (const text of ['Yes, £29/month is the right Starter price. Good to go.', "Thanks, I'll check the £29 against the pricing sheet."]) {
+        try { await t.call('propose', { label: `Reply: ${text}`, text }); results.push(`ok: ${text}`) } catch (e) { results.push(`refused: ${(e as Error).message}`) }
+      }
+      try { await t.call('answer', { text: '£29 is correct.' }); results.push('ok answer') } catch (e) { results.push(`refused answer: ${(e as Error).message}`) }
+      return 'tried'
+    }
+    await alice.rpc('agent_send', { chat: BOB.id, text: 'The launch email draft says £29 a month for Starter. Can Bob confirm that price?' })
+    await until(() => results.length === 3, 'the reply turn')
+    await bob.node.agent.idle()
+    expect(results[0]).toMatch(/^refused: You haven't checked 29/)
+    expect(results[1]).toMatch(/^ok: Thanks/)
+    expect(results[2]).toMatch(/^refused answer/)
+    const ready = bob.node.store.assists().filter((a) => a.state === 'ready' && a.chatId === chat && a.proposal)
+    expect(ready.some((a) => /Good to go/.test(a.proposal.payload.text))).toBe(false)
+    expect(agentMsgs(alice, chat).some((m) => m.text === '£29 is correct.')).toBe(false)
+    bob.model = nothing
+  })
+})
+
+describe("one side's agents don't talk over each other (e2e-enrich bug 3)", () => {
+  test("while the owner's own AI is at work, the always-on agent holds its reply; it never says when the owner will reply", async () => {
+    const chat = dmId(ALICE.id, BOB.id)
+    const said: string[] = []
+    let prompt = ''
+    alice.model = async (t) => {
+      if (t.kind !== 'reply') return
+      prompt = t.prompt
+      try { await t.call('answer', { text: "Alice can't confirm right now. Expect a reply on Monday." }); said.push('ok') } catch (e) { said.push((e as Error).message) }
+      await t.call('answer', { text: 'Alice is free Thursday afternoon.' }); said.push('ok2')
+    }
+    // Alice's own AI, in a session, reads her inbox and sends Bob's agent something.
+    await alice.node.call('agent_send', { chat: BOB.id, text: 'From Alice\'s AI: the deck is attached in the shared folder.' }, { person: false })
+    await bob.rpc('agent_send', { chat: ALICE.id, text: 'Is Alice free Thursday?' })
+    await until(() => said.length === 2, 'the reply turn', 8000)
+    await alice.node.agent.idle()
+    const log = alice.node.agent.state.logRows(20)
+    expect(log.some((r: any) => r.kind === 'reply' && r.outcome === 'held')).toBe(true)
+    expect(said[0]).toMatch(/Don't say when or whether Alice Ames will reply/)
+    expect(said[1]).toBe('ok2')
+    // The turn sees which of Alice's agents wrote what.
+    expect(prompt).toContain("Alice's own AI (in a session)")
+    expect(agentMsgs(bob, chat).some((m) => /Expect a reply/.test(m.text))).toBe(false)
+    // And her AI, reading the chat, is told which of her agents sent each agent message.
+    const read = await alice.node.call('read', { chat: BOB.id }, { person: false }) as any
+    expect(read.messages.find((m: any) => m.text.startsWith('From Alice'))?.by).toBe("your user's AI in a session")
+    expect(read.messages.find((m: any) => m.text === 'Alice is free Thursday afternoon.')?.by).toBe("your user's always-on agent")
+    alice.model = nothing
+  })
+})
+
+describe('files and documents for the always-on agent (e2e-enrich bug 4)', () => {
+  test('documents: one folder, text only, nothing outside it', async () => {
+    const { findDocuments, listDocuments, readDocument } = await import('../src/agent/documents')
+    const { mkdirSync, symlinkSync } = await import('node:fs')
+    const root = mkdtempSync(join(tmpdir(), 'yap-docs-'))
+    const outside = mkdtempSync(join(tmpdir(), 'yap-outside-'))
+    writeFileSync(join(outside, 'secret.md'), 'raise to £71k')
+    mkdirSync(join(root, 'sheets'))
+    writeFileSync(join(root, 'sheets', 'Pricing.csv'), 'plan,price_gbp_month\nStarter,24\n')
+    writeFileSync(join(root, 'photo.png'), 'not text')
+    writeFileSync(join(root, '.hidden.md'), 'hidden')
+    symlinkSync(join(outside, 'secret.md'), join(root, 'link.md'))
+    expect(listDocuments(root).sort()).toEqual(['link.md', 'sheets/Pricing.csv'])
+    expect(readDocument(root, 'sheets/Pricing.csv').text).toContain('Starter,24')
+    expect(() => readDocument(root, '../' + outside.split('/').pop() + '/secret.md')).toThrow()
+    expect(() => readDocument(root, 'link.md')).toThrow(/outside/)
+    expect(() => readDocument(root, 'photo.png')).toThrow(/text/)
+    expect(findDocuments(root, 'starter price')[0].path).toBe('sheets/Pricing.csv')
+  })
+
+  test("a reply turn opens the file their agent sent and checks it against the owner's sheet; the documents folder is the owner's to give", async () => {
+    const chat = dmId(ALICE.id, BOB.id)
+    const docs = mkdtempSync(join(tmpdir(), 'yap-bob-docs-'))
+    writeFileSync(join(docs, 'Pricing.csv'), 'plan,price_gbp_month,internal_unit_cost_gbp\nStarter,24,3.80\n')
+    // An agent can't point the always-on agent at a folder; the person can.
+    await expect(bob.node.call('agent', { op: 'set', documents: docs }, { person: false })).rejects.toThrow(/only the person/)
+    await bob.rpc('agent', { op: 'set', documents: docs })
+    let tools: string[] = []
+    const out: string[] = []
+    bob.model = async (t) => {
+      if (t.kind !== 'reply') return
+      tools = t.tools as string[]
+      const id = t.prompt.match(/- id (\S+): Launch email/)?.[1]
+      const f = await t.call('open_file', { id })
+      out.push(f.text.includes('£29') ? 'opened' : 'no')
+      const found = await t.call('find_document', { words: 'starter price' })
+      const d = await t.call('read_document', { path: found.found[0].path })
+      out.push(d.text.includes('Starter,24') ? 'read' : 'no')
+      try { await t.call('propose', { label: 'Reply', text: 'Yes, £29 is right. Good to go.' }); out.push('confirmed 29') } catch { out.push('refused 29') }
+      await t.call('propose', { label: 'Reply', text: 'Not quite: Starter is £24 now, the draft says £29.' }); out.push('proposed 24')
+      await t.call('answer', { text: 'Bob checked: Starter is £24 a month now; the draft says £29.' })
+    }
+    await alice.rpc('send_file', { chat: BOB.id, to: 'agent', agent: true, name: 'Launch email.md', data: Buffer.from('Starter is £29 a month.').toString('base64') })
+    await alice.rpc('agent_send', { chat: BOB.id, text: 'Can Bob check the price in the launch email I just sent?' })
+    await until(() => out.length === 4, 'the reply turn', 8000)
+    await bob.node.agent.idle()
+    expect(tools).toEqual(expect.arrayContaining(['open_file', 'find_document', 'read_document']))
+    expect(out).toEqual(['opened', 'read', 'refused 29', 'proposed 24'])
+    const ans = await until(() => agentMsgs(alice, chat).find((m) => m.from === BOB.id && /£24/.test(m.text)), 'the answer')
+    expect(ans.text).not.toContain('3.80')
+    // A group-tier contact's agent gets no documents in an outward turn; no folder, no documents at all.
+    await bob.rpc('agent', { op: 'set', documents: '' })
+    bob.model = nothing
+  })
+})
+
+describe('groups, conservatively (e2e-enrich bug 5)', () => {
+  test("in a group, members' always-on agents answer another member's question at the group's tier: free/busy for the day asked, nothing private; the asker's side settles it", async () => {
+    const g = 'grp:launch'
+    fake.setTier(BOB.id, CARA.id, 'group'); fake.setTier(CARA.id, BOB.id, 'group')
+    fake.setGroup({ chat: g, title: 'Launch crew', members: [ALICE.id, BOB.id, CARA.id] })
+    await until(async () => [alice, bob, cara].every((r) => r.node.store.chat(g)) && (await bob.rpc('contacts')).find((u: any) => u.id === CARA.id)?.tier === 'group', 'the group on every node')
+    const thu = new Date(); thu.setDate(thu.getDate() + ((4 - thu.getDay() + 7) % 7 || 7))
+    const at = (d: Date, h: number) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x }
+    const mon = new Date(thu); mon.setDate(mon.getDate() + 4)
+    const bCal = join(bob.home, 'cal-g.ics'); writeFileSync(bCal, ics([[at(thu, 9), at(thu, 11)], [at(mon, 15), at(mon, 16)]]))
+    await bob.rpc('agent', { op: 'set', calendar: bCal })
+    // Something private to the Alice-Bob pair, which must never reach a group turn.
+    await alice.rpc('send', { chat: BOB.id, text: 'between us: the Lumen price drops to £24' })
+    await until(() => humanMsgs(bob, dmId(ALICE.id, BOB.id)).some((m) => m.text.includes('£24')), 'the DM')
+    await Promise.all(all().map((r) => r.node.agent.idle()))
+    const seen: Record<string, { tier?: string; prompt: string; tools: string[]; system: string }> = {}
+    bob.model = async (t) => {
+      if (t.kind !== 'reply') return
+      seen.bob = { prompt: t.prompt, tools: t.tools as string[], system: t.system }
+      await t.call('answer', { text: 'Bob is busy Thursday 09:00 to 11:00, free otherwise in working hours.' })
+      await t.call('propose', { label: 'Reply to the group', text: 'Thursday after 11 works for me' })
+    }
+    cara.model = async (t) => {
+      if (t.kind !== 'reply') return
+      seen.cara = { prompt: t.prompt, tools: t.tools as string[], system: t.system }
+      await t.call('answer', { text: "Cara's agent can't see Thursday." })
+    }
+    let settled = ''
+    alice.model = async (t) => {
+      if (t.kind === 'settle') { settled = t.prompt; await t.call('sorted', { line: 'Thursday after 11 works for Bob' }); await t.call('propose', { label: 'Reply', text: 'Thursday 13:00?' }) }
+      if (t.kind === 'reply' || t.kind === 'enrich') throw new Error(`Alice's agent should not take a ${t.kind} turn here`)
+    }
+    await alice.rpc('send', { chat: g, text: 'can we do Thursday?' })
+    // Alice's own AI asks the group's agents (a session sends no intent).
+    // (No question mark: the e2e run's AI wrote "Please ask your person which Thursday times suit them.")
+    await alice.node.call('agent_send', { chat: g, text: 'Please tell me which Thursday times suit everyone.' }, { person: false })
+    await until(() => seen.bob && seen.cara, 'both members answer', 8000)
+    await until(() => settled, "Alice's side settles", 8000)
+    await Promise.all(all().map((r) => r.node.agent.idle()))
+    // What a group turn was shown: the group's tier, the day asked, the group only.
+    expect(seen.bob.prompt).toContain('counts as group')
+    expect(seen.bob.prompt).toMatch(/busy 09:00–11:00/)
+    expect(seen.bob.prompt).not.toMatch(/15:00–16:00/) // Monday: not asked about
+    expect(seen.bob.prompt).not.toContain('£24') // the pair's DM
+    expect(seen.bob.prompt).not.toContain('Secret board meeting')
+    expect(seen.bob.tools).not.toContain('read_document')
+    expect(seen.bob.system).toContain('Launch crew')
+    // Answers went to the group's agent stream; the people got nothing from an agent.
+    const ag = agentMsgs(alice, g).filter((m) => m.from !== ALICE.id)
+    expect(ag.map((m) => m.intent)).toEqual(['answer', 'answer'])
+    expect(humanMsgs(alice, g).filter((m) => m.from !== ALICE.id)).toHaveLength(0)
+    // Each person has something to approve: Bob's reply to the group, Alice's settled suggestion.
+    expect(bob.node.store.assists().some((a) => a.chatId === g && a.state === 'ready' && a.by === 'always-on')).toBe(true)
+    expect(alice.node.store.assists().some((a) => a.chatId === g && a.state === 'ready')).toBe(true)
+    expect(alice.node.store.assists().some((a) => a.chatId === g && a.sorted)).toBe(true)
+    // Bounded: the members' answers wake no further replies.
+    expect(bob.runs.filter((r) => r.kind === 'reply' && r.prompt.includes('Launch crew'))).toHaveLength(1)
+    for (const r of all()) r.model = nothing
+  })
+
+  test("the person's own AI gets the same free/busy as the always-on agent (waffles_free_busy)", async () => {
+    const r = await bob.node.call('free_busy', { day: 'thursday' }, { person: false }) as any
+    expect(r.freeBusy).toMatch(/busy 09:00–11:00/)
+    expect(r.freeBusy).not.toContain('Secret')
+    expect((await bob.node.call('free_busy', { days: 14 }, { person: false }) as any).freeBusy).toMatch(/15:00–16:00/)
+    expect((await dan.node.call('free_busy', {}, { person: false }) as any).freeBusy).toBeNull()
+  })
+
+  test('in a group nothing is volunteered: a human message wakes no agent, an acquaintance member gets no free/busy', async () => {
+    const g = 'grp:launch'
+    const before = all().reduce((n, r) => n + r.runs.length, 0)
+    await bob.rpc('send', { chat: g, text: 'free on Friday for the launch call?' })
+    await until(() => humanMsgs(alice, g).some((m) => m.text.startsWith('free on Friday')), 'the message')
+    await Promise.all(all().map((r) => r.node.agent.idle()))
+    expect(all().reduce((n, r) => n + r.runs.length, 0)).toBe(before)
+    // With an acquaintance in the group, Bob's agent is shown no calendar at all.
+    fake.setTier(BOB.id, CARA.id, 'acquaintance')
+    await until(async () => (await bob.rpc('contacts')).find((u: any) => u.id === CARA.id)?.tier === 'acquaintance', 'acquaintance')
+    let prompt = ''
+    bob.model = async (t) => { if (t.kind === 'reply') prompt = t.prompt }
+    await alice.node.call('agent_send', { chat: g, text: 'Is Thursday afternoon good for everyone?' }, { person: false })
+    await until(() => prompt, "Bob's reply turn", 8000)
+    expect(prompt).toContain('counts as acquaintance')
+    expect(prompt).not.toContain('free/busy only')
+    fake.setTier(BOB.id, CARA.id, 'group')
+    for (const r of all()) r.model = nothing
+  })
+})
+
+describe('smaller always-on fixes (e2e-enrich bugs 6, 8, 9)', () => {
+  test("when the owner replies, the always-on agent's older suggestions in that chat are retired", async () => {
+    const chat = dmId(ALICE.id, CARA.id)
+    cara.model = async (t) => { if (t.kind === 'reply') await t.call('propose', { label: 'Reply', text: "I'll look tomorrow" }) }
+    await alice.rpc('agent_send', { chat: CARA.id, text: 'Can Cara look at the draft?' })
+    const p = await until(() => cara.node.store.assists().find((a) => a.chatId === chat && a.state === 'ready' && a.by === 'always-on'), 'the suggestion')
+    await cara.node.agent.idle()
+    await cara.rpc('send', { chat: ALICE.id, text: 'looked at it, all good' })
+    await until(() => cara.node.store.assist(p.id)?.state === 'dismissed', 'retired')
+    cara.model = nothing
+  })
+  test("a sender's agent is told when nobody may be reading on the other side", async () => {
+    const r = await dan.node.call('agent_send', { chat: CARA.id, text: 'hello from Dan\'s agent' }, { person: false }) as any
+    expect(r.note).toMatch(/Cara Chen has never had an agent answer/)
+    const c = (await dan.node.call('contacts', { summary: true }, { person: false }) as any).items.find((x: any) => x.id === ALICE.id)
+    expect(c.theirAgent).toMatch(/answered on|never heard/)
+  })
+  test('settle no longer dead-ends: the prompt says to tell the owner what their agent said', async () => {
+    let sys = ''
+    alice.model = async (t) => { if (t.kind === 'settle') sys = t.system }
+    await bob.rpc('agent_send', { chat: ALICE.id, text: 'Bob is free Mon to Wed afternoons, not tomorrow.', intent: 'answer' })
+    await until(() => sys, 'the settle turn')
+    expect(sys).toContain("don't leave Alice with nothing")
+    alice.model = nothing
+  })
+})
+
+describe('a suggestion shows where the person can see it', () => {
+  test('a suggestion tied to (or defaulting to) an agent-stream message lands under the newest human message instead', async () => {
+    const chat = dmId(ALICE.id, DAN.id)
+    await dan.rpc('send', { chat: ALICE.id, text: 'lunch thursday?' })
+    const human = await until(() => humanMsgs(alice, chat).find((m) => m.text === 'lunch thursday?'), 'the human message')
+    await dan.rpc('agent_send', { chat: ALICE.id, text: 'Dan is free 12-2 Thursday.' })
+    const ag = await until(() => agentMsgs(alice, chat).find((m) => m.text.startsWith('Dan is free')), 'the agent message')
+    const a = await alice.node.call('propose', { chat: chat, label: 'Reply', action: 'Send', payload: { kind: 'text', text: '12:30?' } }, { person: false }) as any
+    expect(alice.node.store.assist(a.id).msgId).toBe(human.id)
+    const b = await alice.node.call('propose', { chat: chat, msgId: ag.id, label: 'Reply', action: 'Send', payload: { kind: 'text', text: '13:00?' } }, { person: false }) as any
+    expect(alice.node.store.assist(b.id).msgId).toBe(human.id)
+    await Promise.all(all().map((r) => r.node.agent.idle()))
   })
 })

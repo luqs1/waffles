@@ -48,9 +48,14 @@ export function normalize(snap) {
     // account with hundreds of chats): loaded when opened (loadChat).
     partial: { ...(s.partial || {}) },
     older: {},
-    // The remote MCP says when this person has no desktop app: { download } (server/src/mcp.ts).
-    desktop: s.desktop && typeof s.desktop === 'object' && s.desktop.download ? { download: String(s.desktop.download) } : null,
+    // The remote MCP says when this person has no desktop app: { download, account } (server/src/mcp.ts).
+    desktop: normDesktop(s.desktop),
   }
+}
+// { download, account? } or null. `account`: the email the desktop app must be signed in with.
+export function normDesktop(d) {
+  if (!d || typeof d !== 'object' || !d.download) return null
+  return { download: String(d.download), ...(d.account ? { account: String(d.account) } : {}) }
 }
 
 // A snapshot that replaces the state (a reload after a history import)
@@ -105,6 +110,11 @@ export function reduce(state, ev) {
   if (!ev || !state) return state
   if (ev.seq && ev.seq <= (state.seq || 0)) return state
   switch (ev.type) {
+    // Every sync from the remote MCP says whether the desktop app is still
+    // missing: linking a Mac clears the card in a panel that is already open.
+    case 'desktop':
+      state.desktop = normDesktop(ev.desktop)
+      return state
     case 'chat_update': {
       // A real DM replaces the draft the UI opened for that person.
       if (ev.chat?.kind === 'dm') state.chats = state.chats.filter((c) => !(c.draft && ev.chat.members?.includes(c.draftWith)))
@@ -182,4 +192,16 @@ export function unwrap(body) {
   }
   if (body && typeof body === 'object' && 'result' in body) return body.result
   return body
+}
+
+// What shows under one message: every suggestion still waiting (oldest
+// first, so each can be sent or dismissed on its own), the "your agents
+// sorted" line, and otherwise the newest bit of agent activity.
+export function assistsUnder(forMsg) {
+  const sorted = forMsg.filter((x) => x.sorted).sort((x, y) => y.startedAt - x.startedAt)[0] || null
+  const rest = forMsg.filter((x) => !x.sorted)
+  const ready = rest.filter((x) => x.state === 'ready' && x.proposal).sort((x, y) => x.startedAt - y.startedAt)
+  const latest = rest.sort((x, y) => y.startedAt - x.startedAt)[0] || null
+  const shown = ready.length ? ready : !sorted && latest ? [latest] : []
+  return { sorted, shown }
 }

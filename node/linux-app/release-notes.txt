@@ -1,0 +1,5 @@
+# What changed in this build, for people on Linux: one plain line each, at most three.
+# node/build.sh puts them in waffles-linux.json ("notes"); the tray app shows them once after it updates.
+Waffles now has a window and a tray icon on Linux, and starts at login.
+The + menu offers only the chat apps that run on Linux (not WhatsApp or Teams).
+Discord installed from Snap or Flatpak is found too.

@@ -7,6 +7,15 @@
 //             built-in tools, no settings, hooks, plugins or CLAUDE.md, no
 //             session kept, only the turn's Waffles tools over a stdio MCP
 //             server (`waffles agent-mcp`) that holds the turn token.
+//   codex     the person's own Codex CLI (`codex exec`), on their ChatGPT
+//             plan: shell, file, image, web, app and plugin tools switched
+//             off, their config.toml, rules and project files not loaded, a
+//             read-only sandbox, nothing kept; only the turn's Waffles tools.
+//
+// Both run on the person's own sign-in (detect.ts says which, and whether it
+// is a subscription or billed per use). On a subscription nothing is billed:
+// turns count toward the plan's usage. Only when a CLI is billed per use (an
+// API key, a cloud account) does a dollar cap apply (`usdCap`).
 //   scripted  for tests: a function plays the model and calls the tools
 //             through the same node method the MCP server uses.
 //
@@ -16,6 +25,8 @@
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { CODEX_MUST_DISABLE, findClaude, findCodex, turnEnv } from './detect'
+export { findClaude, findCodex, dropEnv } from './detect'
 
 export type TurnRun = {
   kind: string
@@ -23,8 +34,8 @@ export type TurnRun = {
   system: string
   prompt: string
   tools: readonly string[]
-  model: string
-  usdCap: number
+  model: string // '' = the CLI's own default
+  usdCap: number | null // only when billed per use (API key, cloud); null on a subscription
   timeoutMs: number
   home: string
   apiBase: string // the node's local API, for the MCP server
@@ -42,18 +53,6 @@ export function agentMcpCommand(): string[] {
   return compiled ? [process.execPath, 'agent-mcp'] : [process.execPath, resolve(import.meta.dir, '..', 'cli.ts'), 'agent-mcp']
 }
 
-// Where `claude` is: $YAP_CLAUDE, ~/.local/bin/claude (the native installer's), or PATH.
-export function findClaude(): string | null {
-  const home = process.env.HOME || ''
-  for (const p of [process.env.YAP_CLAUDE, home && join(home, '.local', 'bin', 'claude'), home && join(home, '.claude', 'local', 'claude')]) {
-    if (p && Bun.file(p).size > 0) return p
-  }
-  return Bun.which('claude')
-}
-
-const KEEP = new Set(['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CONFIG_DIR'])
-export const dropEnv = (k: string) => !KEEP.has(k) && (k.startsWith('YAP_') || k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT')
-
 // The MCP tool name Claude Code gives our tools: mcp__<server>__<tool>.
 export const MCP_SERVER = 'yap'
 export const claudeToolName = (t: string) => `mcp__${MCP_SERVER}__${t}`
@@ -63,7 +62,7 @@ export function claudeArgs(bin: string, t: TurnRun, mcpConfigPath: string): stri
   return [
     bin, '-p', t.prompt,
     '--output-format', 'json',
-    '--model', t.model,
+    ...(t.model ? ['--model', t.model] : []),
     '--system-prompt', t.system,
     '--tools', '', // no built-in tools: no Bash, no files, no web
     '--strict-mcp-config', '--mcp-config', mcpConfigPath, // only the turn's Waffles tools
@@ -72,7 +71,8 @@ export function claudeArgs(bin: string, t: TurnRun, mcpConfigPath: string): stri
     '--restricted', // ignore user/project settings, hooks and plugins; no code-running tools
     '--no-session-persistence', // nothing carried from one turn to the next
     '--disable-slash-commands',
-    '--max-budget-usd', String(t.usdCap),
+    // Billed per use (an API key): a hard cap per turn. On a subscription there is no bill to cap.
+    ...(t.usdCap != null ? ['--max-budget-usd', String(t.usdCap)] : []),
   ]
 }
 
@@ -88,11 +88,10 @@ export function claudeHarness(o: { bin?: string } = {}): Harness {
       mkdirSync(work, { recursive: true, mode: 0o700 })
       const cfgPath = join(dir, `turn-${t.token.slice(0, 10)}.json`)
       const [cmd, ...args] = agentMcpCommand()
-      writeFileSync(cfgPath, JSON.stringify({ mcpServers: { [MCP_SERVER]: { command: cmd, args, env: { YAP_HOME: t.home, YAP_TURN: t.token, YAP_API_BASE: t.apiBase } } } }), { mode: 0o600 })
+      writeFileSync(cfgPath, JSON.stringify({ mcpServers: { [MCP_SERVER]: { command: cmd, args, env: { WAFFLES_HOME: t.home, WAFFLES_TURN: t.token, WAFFLES_API_BASE: t.apiBase } } } }), { mode: 0o600 })
       // Not "inside" whatever started the node (a Claude Code session's own
       // variables), and none of Waffles's settings; the person's sign-in stays.
-      const env: Record<string, string> = {}
-      for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !dropEnv(k)) env[k] = v
+      const env = turnEnv()
       try {
         const p = Bun.spawn(claudeArgs(bin, t, cfgPath), { cwd: work, env, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' })
         const kill = () => { try { p.kill() } catch {} }
@@ -112,6 +111,109 @@ export function claudeHarness(o: { bin?: string } = {}): Harness {
       } finally {
         rmSync(cfgPath, { force: true })
       }
+    },
+  }
+}
+
+// ── Codex ────────────────────────────────────────────────────────────────
+// Everything Codex could otherwise hand the model, switched off where this
+// version knows the switch (detect.ts lists them; CODEX_MUST_DISABLE must be
+// among them or the CLI isn't used). A turn then has the Waffles tools and
+// nothing else: no shell, no files, no pictures from disk, no web, no apps,
+// plugins, skills, memories or hooks. (Not `code_mode_host`: current Codex
+// routes MCP tool calls through it; with it off the Waffles tools can't be
+// called. Checked with a real turn: drivers/agentcfg/codex-smoke.ts.)
+export const CODEX_DISABLE = [
+  ...CODEX_MUST_DISABLE, 'unified_exec', 'shell_snapshot', 'apps', 'plugins', 'remote_plugin', 'plugin_sharing', 'hooks', 'memories',
+  'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'image_generation', 'multi_agent', 'multi_agent_v2',
+  'goals', 'skill_search', 'skill_mcp_dependency_install', 'tool_suggest', 'code_mode', 'workspace_dependencies',
+  'worktrees', 'sleep_tool', 'realtime_conversation',
+] as const
+const toml = (v: string) => JSON.stringify(v) // a TOML basic string (JSON's escapes are valid TOML)
+const tomlList = (v: readonly string[]) => `[${v.map(toml).join(', ')}]`
+
+// The argv for one `codex exec` turn (the prompt goes on stdin: "-").
+// Exported for the tests: like claudeArgs, this list is the harness's half of the safety argument.
+export function codexArgs(bin: string, t: TurnRun, o: { work: string; features: readonly string[]; mcp: string[] }): string[] {
+  const [cmd, ...args] = o.mcp
+  const known = new Set(o.features)
+  return [
+    bin, 'exec',
+    '--json', // events on stdout, one per line
+    '--ephemeral', // no session files: nothing carried to the next turn
+    '--skip-git-repo-check',
+    '--ignore-user-config', // not the person's config.toml: none of their MCP servers, profiles or settings
+    '--ignore-rules', // nor their exec-policy rules
+    '-s', 'read-only', // if anything were left that could touch the disk, it can't write
+    '-C', o.work, // an empty folder: no project files, no AGENTS.md
+    '-c', 'approval_policy="never"', // anything that would ask is refused
+    '-c', 'web_search="disabled"',
+    '-c', 'project_doc_max_bytes=0',
+    '-c', 'include_environment_context=false',
+    '-c', 'include_apps_instructions=false',
+    '-c', 'memories.use_memories=false', '-c', 'memories.generate_memories=false',
+    '-c', 'skills.bundled.enabled=false',
+    '-c', `developer_instructions=${toml(t.system)}`,
+    // Only the turn's Waffles tools, over `waffles agent-mcp`. The turn token
+    // reaches it through the environment (env_vars names it), never argv.
+    '-c', `mcp_servers.${MCP_SERVER}.command=${toml(cmd)}`,
+    '-c', `mcp_servers.${MCP_SERVER}.args=${tomlList(args)}`,
+    '-c', `mcp_servers.${MCP_SERVER}.env_vars=${tomlList(['WAFFLES_HOME', 'WAFFLES_TURN', 'WAFFLES_API_BASE'])}`,
+    '-c', `mcp_servers.${MCP_SERVER}.enabled_tools=${tomlList(t.tools)}`,
+    // Codex asks before an MCP tool runs, and "never" would refuse: these are the turn's own tools.
+    '-c', `mcp_servers.${MCP_SERVER}.default_tools_approval_mode="approve"`,
+    '-c', `mcp_servers.${MCP_SERVER}.startup_timeout_sec=20`,
+    ...CODEX_DISABLE.filter((f) => known.has(f)).flatMap((f) => ['--disable', f]),
+    ...(t.model ? ['-m', t.model] : []),
+    '-',
+  ]
+}
+
+// What `codex exec --json` said: the last message, tokens, tool calls, or the error.
+export function parseCodexEvents(out: string): { text: string; usage: TurnUsage; toolCalls: number; error?: string } {
+  let text = ''
+  let error: string | undefined
+  let toolCalls = 0
+  const usage = { inputTokens: 0, outputTokens: 0, usd: 0 } // no price from Codex: a ChatGPT plan isn't billed per turn
+  for (const line of out.split('\n')) {
+    let ev: any
+    try { ev = JSON.parse(line) } catch { continue }
+    if (ev?.type === 'item.completed' && ev.item?.type === 'agent_message') text = String(ev.item.text || '')
+    else if (ev?.type === 'item.completed' && ev.item?.type === 'mcp_tool_call') toolCalls++
+    else if (ev?.type === 'turn.completed' && ev.usage) {
+      usage.inputTokens += Number(ev.usage.input_tokens || 0)
+      usage.outputTokens += Number(ev.usage.output_tokens || 0)
+    } else if (ev?.type === 'turn.failed') error = String(ev.error?.message || 'the turn failed')
+    else if (ev?.type === 'error') error = String(ev.message || 'error')
+  }
+  return { text, usage, toolCalls, ...(error ? { error } : {}) }
+}
+
+export function codexHarness(o: { bin?: string; features: () => readonly string[] }): Harness {
+  return {
+    name: 'codex',
+    available: () => (o.bin || findCodex() ? null : 'Codex (`codex`) is not installed on this computer.'),
+    async run(t) {
+      const bin = o.bin || findCodex()
+      if (!bin) return { ok: false, error: 'Codex (`codex`) is not installed on this computer.', usage: ZERO }
+      const features = o.features()
+      const missing = CODEX_MUST_DISABLE.filter((f) => !features.includes(f))
+      if (missing.length) return { ok: false, error: `This Codex can't switch off ${missing.join(', ')}; not running a turn on it.`, usage: ZERO }
+      const work = join(t.home, 'agent', 'work')
+      mkdirSync(work, { recursive: true, mode: 0o700 })
+      const env = { ...turnEnv(), WAFFLES_HOME: t.home, WAFFLES_TURN: t.token, WAFFLES_API_BASE: t.apiBase }
+      const p = Bun.spawn(codexArgs(bin, t, { work, features, mcp: agentMcpCommand() }), { cwd: work, env, stdout: 'pipe', stderr: 'pipe', stdin: new Blob([t.prompt]) })
+      const kill = () => { try { p.kill() } catch {} }
+      t.signal.addEventListener('abort', kill)
+      const timer = setTimeout(kill, t.timeoutMs)
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+      await p.exited
+      clearTimeout(timer)
+      t.signal.removeEventListener('abort', kill)
+      const r = parseCodexEvents(out)
+      if (t.signal.aborted) return { ok: false, error: 'stopped', usage: r.usage }
+      if (r.error || p.exitCode !== 0) return { ok: false, error: String(r.error || err.trim().split('\n').pop() || `codex exited ${p.exitCode}`).slice(0, 500), usage: r.usage, toolCalls: r.toolCalls }
+      return { ok: true, text: r.text, usage: r.usage, toolCalls: r.toolCalls }
     },
   }
 }

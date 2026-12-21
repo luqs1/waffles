@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { connect } from 'node:net'
-import { apiInfo, apiPort, homeId, localPort, yapHome } from './paths'
+import { apiInfo, apiPort, homeId, localPort, wafflesHome } from './paths'
 
 export class LocalError extends Error {
   constructor(public code: string, message: string, public data?: Record<string, unknown>) {
@@ -12,8 +12,8 @@ export class LocalError extends Error {
 }
 
 export function localClient(opts: { home?: string; base?: string } = {}) {
-  const home = opts.home || yapHome()
-  const fixed = (opts.base || process.env.YAP_API || '').replace(/\/+$/, '') || null
+  const home = opts.home || wafflesHome()
+  const fixed = (opts.base || process.env.WAFFLES_API || '').replace(/\/+$/, '') || null
   let found: string | null = fixed
   const token = () => {
     const p = join(home, 'local-token')
@@ -25,7 +25,7 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
     try {
       const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(ms) })
       const body: any = await r.json()
-      return body?.app === 'yapping' && body.ok && (fixed || body.home === homeId(home)) ? body : null
+      return body?.app === 'waffles' && body.ok && (fixed || body.home === homeId(home)) ? body : null
     } catch {
       return null
     }
@@ -58,20 +58,43 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
     return listening ? { pid: info.pid, port: info.port } : null
   }
 
-  async function rpc<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  // The node's panel key (api.ts), for a panel's own calls only: `waffles
+  // mcp` asks for it when its sidebar, holding its own panel key, acts for
+  // the person. A node that restarted has a new one: fetched again once.
+  let panelKey: string | null = null
+  async function panel(base: string, fresh = false): Promise<string> {
+    if (panelKey && !fresh) return panelKey
+    const r: any = await fetch(`${base}/panel`, { headers: { 'x-yap-token': token() } }).then((x) => x.json()).catch(() => null)
+    return (panelKey = typeof r?.panel === 'string' ? r.panel : '')
+  }
+
+  async function rpc<T = any>(method: string, params: Record<string, unknown> = {}, from: { person?: boolean } = {}): Promise<T> {
     const base = found || (found = (await locate())?.base ?? null)
     const down = () => new LocalError('node_down', "Your Waffles node isn't running on this Mac.")
     if (!base) throw down()
-    let res: Response
-    try {
-      res = await fetch(`${base}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-yap-token': token() }, body: JSON.stringify({ method, params }) })
-    } catch {
-      if (!fixed) found = null
-      throw down()
+    for (let attempt = 0; ; attempt++) {
+      let res: Response
+      try {
+        const headers: Record<string, string> = { 'content-type': 'application/json', 'x-yap-token': token() }
+        if (from.person) headers['x-yap-panel'] = await panel(base, attempt > 0)
+        res = await fetch(`${base}/rpc`, { method: 'POST', headers, body: JSON.stringify({ method, params }) })
+      } catch {
+        if (!fixed) found = null
+        throw down()
+      }
+      const body: any = await res.json().catch(() => ({}))
+      if (body.error?.code === 'needs_person' && from.person && attempt === 0) continue
+      if (body.error) throw new LocalError(body.error.code || 'error', body.error.message || String(body.error), body.error.data)
+      return body.result as T
     }
-    const body: any = await res.json().catch(() => ({}))
-    if (body.error) throw new LocalError(body.error.code || 'error', body.error.message || String(body.error), body.error.data)
-    return body.result as T
+  }
+
+  // A one-time link that opens the sidebar in a browser (`waffles open`); null from a node before that.
+  async function openUrl(): Promise<string | null> {
+    const base = found || (found = (await locate())?.base ?? null)
+    if (!base) return null
+    const r: any = await fetch(`${base}/open`, { method: 'POST', headers: { 'x-yap-token': token() } }).then((x) => x.json()).catch(() => null)
+    return typeof r?.url === 'string' ? r.url : null
   }
 
   // ok: it answered. busy: it is running but didn't answer, even given
@@ -89,5 +112,5 @@ export function localClient(opts: { home?: string; base?: string } = {}) {
     return { ...l.health, base: l.base }
   }
 
-  return { rpc, health, probe, token }
+  return { rpc, health, probe, token, openUrl }
 }

@@ -27,13 +27,13 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 15_00
 }
 const freePort = () => { const s = Bun.serve({ port: 0, fetch: () => new Response('') }); const p = s.port!; s.stop(true); return p }
 
-describe('yap, the command line', () => {
+describe('waffles, the command line', () => {
   let fake: FakeServer
   let wa: FakeWhatsApp
   let home: string
   let port: number
   let daemon: ReturnType<typeof Bun.spawn> | null = null
-  const env = () => ({ ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port), YAP_SERVER: fake.url, YAP_WA_DIR: wa.dir, YAP_NO_BROWSER: '1', YAP_WA_MODE: 'local', NO_COLOR: '1' })
+  const env = () => ({ ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_SERVER: fake.url, WAFFLES_WA_DIR: wa.dir, WAFFLES_NO_BROWSER: '1', WAFFLES_WA_MODE: 'local', NO_COLOR: '1' })
   const yap = async (...args: string[]) => {
     const p = Bun.spawn(['bun', CLI, ...args], { env: env(), stdout: 'pipe', stderr: 'pipe' })
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
@@ -94,7 +94,7 @@ describe('yap, the command line', () => {
     expect(log()).not.toContain('dropped')
   }, 30_000)
 
-  test('yap whatsapp status, and reimport with other bounds', async () => {
+  test('waffles whatsapp status, and reimport with other bounds', async () => {
     const s = await yap('whatsapp', 'status')
     expect(s).toContain('reading the WhatsApp app')
     expect(s).toContain('Here: 3 chats, 61 messages')
@@ -105,10 +105,13 @@ describe('yap, the command line', () => {
     const week = await yap('whatsapp', 'reimport', '--days', '7')
     expect(week).toContain('Reading WhatsApp again: 60 messages (the last 7 days)')
     expect(week).toContain('Done. Here now: 3 chats, 61 messages.')
+    // Everything was read once already and stays: status doesn't call it partial.
+    expect(await yap('whatsapp', 'status')).not.toContain('History: only part')
     // Everything again, on purpose.
     const all = await yap('whatsapp', 'reimport', '--all')
     expect(all).toContain('Reading WhatsApp again: 61 messages (all history)')
     expect(all).toContain('Done. Here now: 3 chats, 61 messages.')
+    expect(await yap('whatsapp', 'status')).not.toContain('History: only part')
     // "All" is remembered: a later reimport with no bounds reads everything again.
     wa.message('447700900999@s.whatsapp.net', 'a new one', {})
     await until(async () => /62 messages/.test(await yap('whatsapp', 'status')), 'the new row')
@@ -122,16 +125,16 @@ describe('yap, the command line', () => {
     expect(await yap('whatsapp', 'nonsense')).toContain('Usage: waffles whatsapp')
   }, 30_000)
 
-  test('help: Slack and Teams, and no email unless YAP_EMAIL=1 (not in releases)', async () => {
+  test('help: Slack and Teams, and no email unless WAFFLES_EMAIL=1 (not in releases)', async () => {
     const help = await yap('help')
     expect(help).toContain('waffles slack link')
     expect(help).toContain('waffles teams link')
     expect(help).not.toContain('waffles email')
-    const run = Bun.spawnSync([process.execPath, CLI, 'help'], { env: { ...env(), YAP_EMAIL: '1' }, stdout: 'pipe' })
+    const run = Bun.spawnSync([process.execPath, CLI, 'help'], { env: { ...env(), WAFFLES_EMAIL: '1' }, stdout: 'pipe' })
     expect(run.stdout.toString()).toContain('waffles email connect gmail')
   })
 
-  test('yap contacts counts WhatsApp people instead of saying there is nobody', async () => {
+  test('waffles contacts counts WhatsApp people instead of saying there is nobody', async () => {
     const out = await yap('contacts')
     expect(out).toContain('0 Waffles contacts, 3 WhatsApp')
     expect(out).not.toContain('No contacts yet')
@@ -183,7 +186,7 @@ describe('a node too busy to answer', () => {
   let home: string
   afterAll(() => stuck?.close())
 
-  test('yap status says busy, with what it was last doing, and never "not running" or "reinstall"', async () => {
+  test('waffles status says busy, with what it was last doing, and never "not running" or "reinstall"', async () => {
     home = mkdtempSync(join(tmpdir(), 'yap-busy-'))
     // Something that holds the port and a live pid but never answers: a node deep in a long job.
     stuck = createServer(() => {})
@@ -191,7 +194,7 @@ describe('a node too busy to answer', () => {
     const port = (stuck.address() as { port: number }).port
     writeFileSync(join(home, 'api.json'), JSON.stringify({ port, pid: process.pid }))
     writeFileSync(join(home, 'daemon.log'), '2026-12-16 17:10:00 whatsapp: first import: 92784 messages from 555 chats\n2026-12-16 17:10:05 whatsapp: importing 30000/92784\n')
-    const p = Bun.spawn(['bun', CLI, 'status'], { env: { ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port) }, stdout: 'pipe', stderr: 'pipe' })
+    const p = Bun.spawn(['bun', CLI, 'status'], { env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port) }, stdout: 'pipe', stderr: 'pipe' })
     const out = await new Response(p.stdout).text()
     expect(out).toContain(`Node: busy (pid ${process.pid} is running, but too busy to answer just now)`)
     expect(out).toContain('Last in its log: 2026-12-16 17:10:05 whatsapp: importing 30000/92784')
@@ -201,7 +204,7 @@ describe('a node too busy to answer', () => {
     // The pid is gone (a stale api.json): that is "not running", promptly.
     writeFileSync(join(home, 'api.json'), JSON.stringify({ port, pid: 2 ** 22 - 3 }))
     const t = Date.now()
-    const q = Bun.spawn(['bun', CLI, 'status'], { env: { ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port) }, stdout: 'pipe', stderr: 'pipe' })
+    const q = Bun.spawn(['bun', CLI, 'status'], { env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port) }, stdout: 'pipe', stderr: 'pipe' })
     expect(await new Response(q.stdout).text()).toContain('Node: not running')
     expect(Date.now() - t).toBeLessThan(6000)
   }, 30_000)

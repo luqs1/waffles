@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// yap: the Waffles node's command line.
+// waffles: the Waffles node's command line.
 //
 //   waffles login                     link this Mac to your Waffles account
 //   waffles status                    signed in? node running? connected?
@@ -9,26 +9,28 @@
 //   waffles invite                    make an invite link for someone new
 //   waffles whatsapp status           what Waffles has of your WhatsApp, and whether it is keeping up
 //   waffles whatsapp reimport         read WhatsApp history again (--days N, --all, --per-chat N, --chats N)
+//   waffles <source> chats [connect|disconnect <name>…]  which chats come in (`groups`: only groups)
 //   waffles slack link|status|unlink|reimport|manifest  read Slack: from the Slack app on this computer, or through an app you create
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
-//   waffles email status | connect gmail | disconnect <account>   (only with YAP_EMAIL=1: not in releases)
+//   waffles discord link|status|reimport|unlink  read the chats the Discord app has loaded (read-only)
+//   waffles email status | connect gmail | disconnect <account>   (only with WAFFLES_EMAIL=1: not in releases)
 //   waffles logout                    unlink this Mac
 //   waffles service install|uninstall|restart  run the node at login (launchd, systemd --user on Linux,
 //                                 a Run entry and `waffles supervise` on Windows)
 //   waffles daemon                    run the node in the foreground
 
 import { appendFileSync, existsSync, openSync, readSync, closeSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { localClient } from './client'
-import { findMacApp, LAUNCH_LABEL } from './mac'
+import { findMacApp } from './mac'
 import { collapsing } from './log'
 import { login, logout, openInBrowser } from './login'
-import { ensureHome, loadConfig, localToken, yapHome, settleServer } from './paths'
+import { ensureHome, loadConfig, localToken, wafflesHome } from './paths'
 import { serverApi } from './server-api'
 import { installService, isWindows, label as serviceLabel, lingerHint, serviceInstalled, startWindows, stopWindows, supervisorPid, uninstallService, unitName } from './service'
 
 const THIS = process.platform === 'darwin' ? 'this Mac' : 'this computer'
-const HELP = `Waffles: messages beside your agent (the command is waffles; yap works too)
+const HELP = `Waffles: messages beside your agent (the command is waffles)
 
   waffles login                  link ${THIS} to your Waffles account
   waffles status                 check that everything's running
@@ -42,22 +44,31 @@ const HELP = `Waffles: messages beside your agent (the command is waffles; yap w
   waffles whatsapp reimport      read WhatsApp history again
                                    --days N (only the last N days), --all,
                                    --per-chat N, --chats N
+  waffles whatsapp chats         which chats come in (also slack, discord, teams, email)
+                                   connect|disconnect <name or id>... [--confirm]
   waffles slack link             bring in your Slack (read-only)
   waffles slack status|unlink|reimport
   waffles teams link             read your Teams chats here (reply in Teams)
                                    --chats-only, --device (no browser here)
   waffles teams status|reimport|unlink
   waffles teams inspect          what the Teams app keeps on this computer
+  waffles discord link           read the chats the Discord app has loaded (reply in Discord)
+  waffles discord status|reimport|unlink
+  waffles discord inspect        what the Discord app keeps on this computer, as counts
                                    (counts only, no messages)
-${process.env.YAP_EMAIL === '1' ? `  waffles email status           your mail accounts, and which are read
+${process.env.WAFFLES_EMAIL === '1' ? `  waffles email status           your mail accounts, and which are read
   waffles email connect gmail    add a Gmail account (opens Google's consent page)
-` : ''}  waffles agent on|off|status    your always-on agent (off until you turn it on)
-  waffles agent log              what it did, turn by turn, and what it cost
+` : ''}  waffles settings               your settings, each with what it does (guide: how to set up)
+                                   waffles settings set quietHours=22-8 [--confirm]
+  waffles agent on|off|status    your always-on agent (off until you turn it on);
+                                   runs on your own Claude Code or Codex sign-in
+  waffles agent log              what it did, turn by turn
   waffles agent tell "<something>"   tell it what you're up to (--share close|team|group|private)
   waffles agent picture          what it thinks you care about now, and who may hear of each
   waffles agent audit <person>   what it shared with them and got from them
   waffles agent share <person> auto|answers|off
-  waffles agent set --model sonnet --turns 30 --usd 1.5 --quiet 22-8 --calendar <ics>
+  waffles agent set --harness auto|claude|codex --model sonnet --turns 30
+                   --quiet off|22-8 --calendar <ics> --documents <folder|none>
   waffles digest                 what your agent picked up for you (seen: mark read)
   waffles logout                 unlink ${THIS}
   waffles service install|uninstall  start Waffles when you log in
@@ -65,26 +76,45 @@ ${process.env.YAP_EMAIL === '1' ? `  waffles email status           your mail ac
   waffles daemon                 run the node in this terminal
 `
 
-// `waffles supervise --home <dir>`: the Windows Run entry can't set YAP_HOME, so it names the home.
+// `waffles supervise --home <dir>`: the Windows Run entry can't set WAFFLES_HOME, so it names the home.
 const argv = process.argv.slice(2)
 const homeArg = argv[0] === 'supervise' && argv.indexOf('--home') > 0 ? argv[argv.indexOf('--home') + 1] : undefined
-if (homeArg) process.env.YAP_HOME = resolve(homeArg)
-const home = ensureHome(yapHome())
+if (homeArg) process.env.WAFFLES_HOME = resolve(homeArg)
+// What never needs the home, so never moves it (build scripts run `--version`
+// on a developer's own Mac): answered before anything else.
+if (argv[0] === '--version' || argv[0] === 'version') {
+  const { VERSION } = await import('./node')
+  console.log(VERSION)
+  process.exit(0)
+}
+if (argv[0] === 'capabilities') {
+  console.log('one-reader')
+  process.exit(0)
+}
+// `waffles migrate-home`: move the home from its old name if it still has it
+// (rename-migrate.ts) and print the folder to use. Waffles.app runs this first.
+if (argv[0] === 'migrate-home') {
+  const { migrateHome } = await import('./rename-migrate')
+  const log = (l: string) => console.error(`[Waffles] ${l}`)
+  console.log(process.env.WAFFLES_HOME || migrateHome({ load: !argv.includes('--from-app'), log }).home)
+  process.exit(0)
+}
+const home = ensureHome(wafflesHome())
 const say = (s = '') => console.log(s)
 
 async function daemon(args: string[] = []) {
-  // On a Mac with yapping.app, the app runs the node (and only its node reads
+  // On a Mac with Waffles.app, the app runs the node (and only its node reads
   // WhatsApp: mac.ts). A second node here would hold the port and leave the
   // app with nothing to do. --here runs one anyway (without WhatsApp).
-  if (process.platform === 'darwin' && !process.env.YAP_APP && !args.includes('--here')) {
+  if (process.platform === 'darwin' && !process.env.WAFFLES_APP && !args.includes('--here')) {
     const app = findMacApp(home)
     // An older login agent (a bare `waffles daemon`) still starting us: run, but
     // without WhatsApp, and say how to hand over (exiting would only make
     // launchd start us again every ten seconds).
-    if (app && (process.env.XPC_SERVICE_NAME || '').startsWith(LAUNCH_LABEL)) {
-      console.log(`yapping.app is installed at ${app.bundle}: it should run the node. Run \`waffles service install\` once and login starts the app instead. Until then this node runs without WhatsApp.`)
+    if (app && (process.env.XPC_SERVICE_NAME || '').startsWith('dev.luqmaan.') /* this label, or the one before the rename */) {
+      console.log(`${basename(app.bundle)} is installed at ${app.bundle}: it should run the node. Run \`waffles service install\` once and login starts the app instead. Until then this node runs without WhatsApp.`)
     } else if (app) {
-      console.error(`yapping.app runs the node on ${THIS}. Start it with:  open -a "${app.bundle}"\n(To run a node in this terminal anyway, without WhatsApp: waffles daemon --here)`)
+      console.error(`${basename(app.bundle)} runs the node on ${THIS}. Start it with:  open -a "${app.bundle}"\n(To run a node in this terminal anyway, without WhatsApp: waffles daemon --here)`)
       process.exit(1)
     }
   }
@@ -149,12 +179,16 @@ function nodeLine(h: Awaited<ReturnType<ReturnType<typeof localClient>['health']
     : 'Node: not running. Run `waffles service install` to start it now and at every login, or `waffles daemon` to run it in this terminal.'
 }
 
+// "the last 30 days, 50 messages a chat, the 200 most recent chats"
+function historyPart(h: { days: number; perChat: number; chats: number }) {
+  return [h.days ? `the last ${num(h.days)} days` : '', h.perChat ? `${num(h.perChat)} messages a chat` : '', h.chats ? `the ${num(h.chats)} most recent chats` : ''].filter(Boolean).join(', ')
+}
+
 // One network's line(s) for `waffles status` and `waffles whatsapp status`.
 function whatsappLines(s: any, full = false): string[] {
   if (!s || s.status === 'unlinked' || !s.status) return full ? [s?.error?.message ? `WhatsApp: not connected. ${s.error.message}` : 'WhatsApp: not connected.'] : []
-  if (s.status === 'linking') return ['WhatsApp: waiting to be linked.']
   const out: string[] = []
-  const how = s.mode === 'local' ? `reading the WhatsApp app on ${THIS}${s.readOnly ? ' (reply in WhatsApp itself)' : ''}` : 'a linked device'
+  const how = `reading the WhatsApp app on ${THIS} (reply in WhatsApp itself)`
   out.push(`WhatsApp: connected${s.account ? ` as ${s.account}` : ''}, ${how}`)
   // Windows: who wrote, when and where, but not the words (WhatsApp for Windows encrypts them).
   if (s.activityOnly) out.push(`  ${s.note || 'Activity only: no message text on this computer.'}`)
@@ -162,6 +196,8 @@ function whatsappLines(s: any, full = false): string[] {
   // The first import is all of WhatsApp's history: on a big account that is a while, so say what is going on.
   if (s.importing) out.push(`  Importing all your WhatsApp history, newest chats first: ${num(s.importing.done)} of ${num(s.importing.total)} messages`, '  Recent chats are already here. It carries on in the background, and after a restart picks up where it stopped.')
   else if (full && s.imported) out.push(`  Last import: ${num(s.imported.messages)} messages from ${num(s.imported.chats)} chats, ${ago(s.imported.at)}`)
+  // Only part of the history is here: say which part, and how to get the rest.
+  if (!s.importing && s.history?.partial) out.push(`  History: only part of it is here (${historyPart(s.history)}). To bring in the rest, run \`waffles whatsapp reimport --all\`.`)
   if (s.waiting) out.push(`  Waiting: ${s.waiting}`)
   if (s.error?.message) out.push(`  Problem: ${s.error.message}`)
   if (s.stalled?.message) out.push(`  Not updating: ${s.stalled.message}`)
@@ -262,7 +298,7 @@ async function slack(sub: string | undefined, args: string[]) {
     const r = await local.rpc('bridge', { op: 'reimport', network: 'slack', ...(all ? { all: true } : {}), ...(days !== undefined ? { days: Number(days) } : {}), ...(flag(args, '--per-chat') ? { perChat: Number(flag(args, '--per-chat')) } : {}) })
     return say(`Reading Slack again: ${num(r.total)} conversations${all ? ' (all history)' : days !== undefined ? ` (the last ${days} days)` : ''}. What is already here is left as it is. \`waffles slack status\` shows how far it is.`)
   }
-  say('Usage: waffles slack link [--app] [--open] | waffles slack status | waffles slack unlink [workspace] | waffles slack reimport [--days N | --all] | waffles slack manifest [--link]')
+  say('Usage: waffles slack link [--app] [--open] | waffles slack chats | waffles slack status | waffles slack unlink [workspace] | waffles slack reimport [--days N | --all] | waffles slack manifest [--link]')
 }
 
 // Teams' line(s) for `waffles status` and `waffles teams status`.
@@ -300,6 +336,7 @@ async function status() {
     const sl = s.bridges?.slack
     if (sl && s.signedIn) for (const l of slackLines(await local.rpc('bridge', { op: 'status', network: 'slack' }).catch(() => sl))) say(l)
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
+    if (s.bridges?.discord && s.signedIn) for (const l of discordLines(await local.rpc('bridge', { op: 'status', network: 'discord' }).catch(() => s.bridges.discord))) say(l)
   } catch {}
 }
 
@@ -338,7 +375,7 @@ async function whatsapp(sub: string | undefined, args: string[]) {
     }
     return
   }
-  say('Usage: waffles whatsapp status | waffles whatsapp reimport [--days N | --all] [--per-chat N] [--chats N]')
+  say('Usage: waffles whatsapp status | waffles whatsapp reimport [--days N | --all] [--per-chat N] [--chats N] | waffles whatsapp chats')
 }
 
 async function teams(sub: string | undefined, args: string[]) {
@@ -400,6 +437,57 @@ async function teams(sub: string | undefined, args: string[]) {
   say('Usage: waffles teams link [--chats-only] [--device] | status | reimport [--days N | --all] | unlink | inspect [folder]')
 }
 
+// Discord's line(s) for `waffles status` and `waffles discord status`.
+function discordLines(s: any, full = false): string[] {
+  if (!s || s.status === 'unlinked' || !s.status) return full ? [s?.error?.message ? `Discord: not connected. ${s.error.message}` : 'Discord: not connected. `waffles discord link` to read the chats the Discord app has loaded.'] : []
+  const out = [`Discord: reading the Discord app on ${THIS}, read-only (reply in Discord itself)`]
+  if (s.here) out.push(`  Here: ${num(s.here.chats)} chats and channels, ${num(s.here.messages)} messages`)
+  if (s.importing) out.push(`  Importing: ${num(s.importing.done)} of ${num(s.importing.total)} messages`)
+  else if (full && s.imported) out.push(`  Last import: ${num(s.imported.messages)} messages from ${num(s.imported.chats)} chats, ${ago(s.imported.at)}`)
+  if (full && s.cache) out.push(`  In the app's cache: ${num(s.cache.dms)} DMs, ${num(s.cache.groups)} group DMs, ${num(s.cache.channels)} server channels`)
+  if (s.error?.message) out.push(`  Problem: ${s.error.message}`)
+  if (s.stalled?.message) out.push(`  Not updating: ${s.stalled.message}`)
+  if (full && s.note) out.push(`  ${s.note}`)
+  return out
+}
+
+async function discord(sub: string | undefined, args: string[]) {
+  // A look at the Discord app's cache on this computer, as counts only (no
+  // words, names or ids). Read-only; needs no node.
+  if (sub === 'inspect') {
+    const { findDiscordCaches } = await import('./bridges/discord-cache')
+    const { inspectDiscordCache } = await import('./bridges/discord-local')
+    const dirs = args.filter((a) => !a.startsWith('--')).length ? args.filter((a) => !a.startsWith('--')) : findDiscordCaches()
+    if (!dirs.length) return say('No Discord app data found on this computer.')
+    for (const d of dirs) say(JSON.stringify({ app: d.split(/[\\/]/).pop(), ...inspectDiscordCache(d) }, null, 2))
+    return
+  }
+  const local = localClient({ home })
+  const h = await local.health()
+  if (!h.ok) return say(nodeLine(h))
+  const st = () => local.rpc('bridge', { op: 'status', network: 'discord' })
+  if (sub === 'status' || sub === undefined) {
+    for (const l of discordLines(await st(), true)) say(l)
+    return
+  }
+  if (sub === 'link') {
+    await local.rpc('bridge', { op: 'link', network: 'discord' })
+    return say(`Connected: Waffles reads the Discord app's own copy of the chats it has loaded on ${THIS} (read-only; reply in Discord). Nothing is sent to Discord.\nOnly chats you have opened in the Discord app come in, as they were when you last opened them. \`waffles discord status\` shows what came in.`)
+  }
+  if (sub === 'reimport') {
+    const all = args.includes('--all')
+    const days = flag(args, '--days')
+    if (days !== undefined && !/^\d+$/.test(days)) return say('--days takes a number of days, like --days 30. For everything, use --all.')
+    const r = await local.rpc('bridge', { op: 'reimport', network: 'discord', ...(all ? { all: true } : {}), ...(days !== undefined ? { days: Number(days) } : {}) })
+    return say(`Reading Discord again (${num(r.total)} messages last time${all ? ', all history' : days !== undefined ? `, now the last ${days} days` : ''}). What is already here is left as it is. \`waffles discord status\` shows how far along it is.`)
+  }
+  if (sub === 'unlink') {
+    await local.rpc('bridge', { op: 'unlink', network: 'discord' })
+    return say('Discord is disconnected: Waffles stops reading the Discord app. What came in stays here.')
+  }
+  say('Usage: waffles discord link | status | reimport [--days N | --all] | unlink | inspect [folder]')
+}
+
 // Email: which accounts, and adding a Gmail one by signing in. The node keeps
 // the secret; this only shows the consent page and waits for the account.
 async function email(sub: string | undefined, args: string[]) {
@@ -420,7 +508,7 @@ async function email(sub: string | undefined, args: string[]) {
     const r = await local.rpc('bridge', { op: 'connect', network: 'email', provider: 'gmail', ...(args[1] ? { hint: args[1] } : {}) })
     say('Opening Google so you can let Waffles read this Gmail account (read-only). If no browser opens, go to:')
     say(r.url)
-    if (process.env.YAP_NO_BROWSER !== '1') openInBrowser(r.url)
+    if (process.env.WAFFLES_NO_BROWSER !== '1') openInBrowser(r.url)
     for (let i = 0; i < 600; i++) {
       await Bun.sleep(1000)
       const s = await status()
@@ -478,6 +566,44 @@ async function restartService() {
   say("Restarted, but the node hasn't answered yet. `waffles status` in a moment will say how it is.")
 }
 
+// ── Settings (the same as waffles_settings) ──────────────────────────────
+// `waffles settings [read|guide] [--json]`, `waffles settings set k=v … [--confirm]`.
+// An installing agent with a shell uses this before the MCP tools appear.
+async function settingsCmd(sub = 'read', args: string[]) {
+  const json = args.includes('--json')
+  if (sub === 'set' || sub === 'change') {
+    const changes: Record<string, unknown> = {}
+    for (const a of args) {
+      const m = a.match(/^([A-Za-z]+)=(.*)$/)
+      if (!m) continue
+      const [, k, v] = m
+      if (k === 'learnFrom') changes[k] = Object.fromEntries(v.split(',').filter(Boolean).map((x) => (x.startsWith('-') ? [x.slice(1), false] : [x, true])))
+      else if (k === 'alwaysOnAgent') changes[k] = /^(on|true|yes|1)$/i.test(v)
+      else if (k === 'turnsPerDay' || k === 'apiSafetyCapUsdPerDay') changes[k] = Number(v)
+      else changes[k] = v
+    }
+    if (!Object.keys(changes).length) return say('Usage: waffles settings set alwaysOnAgent=on quietHours=off learnFrom=whatsapp,-slack turnsPerDay=30 harness=auto [--confirm]')
+    const r = await nodeRpc('settings', { action: 'change', changes, confirm: args.includes('--confirm') })
+    if (json) return say(JSON.stringify(r, null, 2))
+    if (r.needsConfirm) {
+      say('Nothing changed yet. These need your yes:')
+      for (const n of r.needsConfirm) say(`  ${n.key}${n.to !== undefined ? ` → ${n.to}` : ''}: ${n.why}`)
+      return say('Run the same command again with --confirm to go ahead.')
+    }
+    return say(r.changed ? `Changed: ${r.did.join('; ')}` : r.message || 'Nothing to change.')
+  }
+  const r = await nodeRpc('settings', { action: sub === 'guide' ? 'guide' : 'read' })
+  if (json) return say(JSON.stringify(r, null, 2))
+  if (sub === 'guide') {
+    say(r.whatItIs)
+    for (const st of r.steps) say(`\n${st.step}. ${st.ask || st.say}${st.recommended !== undefined ? `\n   recommended: ${JSON.stringify(st.recommended)}` : ''}${st.onThisComputer ? `\n   ${st.onThisComputer.join('\n   ')}` : ''}${st.cantYet ? `\n   (not yet: ${st.cantYet})` : ''}`)
+    return say(`\n${r.afterwards}`)
+  }
+  for (const x of r.settings) say(`${x.label}: ${typeof x.value === 'object' && x.value ? JSON.stringify(x.value) : x.value ?? 'none'}\n   ${x.explain}\n   change: ${x.ifChanged}${x.problem ? `\n   now: ${x.problem}` : ''}`)
+  say('')
+  for (const x of r.notHere) say(`${x.label}: ${x.value ? `${x.value}. ` : ''}${x.explain}`)
+}
+
 // ── The always-on agent ──────────────────────────────────────────────────
 async function nodeRpc(method: string, params: Record<string, unknown> = {}) {
   const local = localClient({ home })
@@ -493,9 +619,11 @@ function agentLine(a: any): string {
   if (!a) return 'Agent: not available on this node.'
   const t = a.today
   return [
-    `Agent: ${a.on ? 'on' : 'off'}${a.working ? ` (working: ${a.working})` : a.waiting ? ` (${a.waiting} waiting)` : ''}, ${a.harness} / ${a.model}`,
-    `  today: ${t.turns} of ${t.turnsPerDay} turns, $${Number(t.usd).toFixed(2)} of $${Number(t.usdPerDay).toFixed(2)}, ${num(t.tokens)} tokens${a.over ? ` (stopped for today: ${a.over})` : ''}`,
-    `  quiet hours: ${a.quiet.start === a.quiet.end ? 'none' : `${a.quiet.start}:00-${a.quiet.end}:00${a.quiet.now ? ' (now)' : ''}`}; learns from: ${Object.entries(a.sources).filter(([, v]) => v).map(([k]) => (k === 'yap' ? 'Waffles' : k)).join(', ') || 'nothing'}; calendar: ${a.calendar || 'none'}`,
+    `Agent: ${a.on ? 'on' : 'off'}${a.working ? ` (working: ${a.working})` : a.waiting ? ` (${a.waiting} waiting)` : ''}, ${a.harness}${a.harnessSetting === 'auto' ? ' (auto)' : ''} / ${a.model}`,
+    a.runsOn ? `  runs on: ${a.runsOn}` : '',
+    // Money only when the AI app bills per use (an API key): on a subscription there is no bill.
+    `  today: ${t.turns} of ${t.turnsPerDay} turns, ${num(t.tokens)} tokens${t.usd !== undefined ? `, $${Number(t.usd).toFixed(2)} of the $${Number(t.apiUsdPerDay).toFixed(2)} API safety cap` : ''}${a.over ? ` (stopped for today: ${a.over})` : ''}`,
+    `  quiet hours: ${a.quiet.start === a.quiet.end ? 'none (works through the night)' : `${a.quiet.start}:00-${a.quiet.end}:00${a.quiet.now ? ' (now)' : ''}`}; learns from: ${Object.entries(a.sources).filter(([, v]) => v).map(([k]) => (k === 'yap' ? 'Waffles' : k)).join(', ') || 'nothing'}; calendar: ${a.calendar || 'none'}; documents: ${a.documents || 'none'}`,
     a.digest ? `  digest: ${a.digest} new (waffles digest)` : '',
     a.problem ? `  can't run: ${a.problem}` : '',
   ].filter(Boolean).join('\n')
@@ -506,7 +634,7 @@ async function agentCmd(sub = 'status', args: string[]) {
     case 'on': case 'off': {
       const a = await nodeRpc('agent', { op: sub })
       say(agentLine(a))
-      if (sub === 'on') say("\nIt answers other people's agents within each person's tier, gives context after your human messages, and puts anything for you in `waffles digest`. It never messages a person for you.")
+      if (sub === 'on') say("\nIt answers other people's agents within each person's tier, gives context after your human messages, and puts anything for you in `waffles digest`. It never messages a person for you. It runs on your own Claude Code or Codex sign-in: on a subscription, turns count toward your plan's usage and nothing is billed. `waffles settings` explains the rest.")
       return
     }
     case 'status':
@@ -514,19 +642,22 @@ async function agentCmd(sub = 'status', args: string[]) {
     case 'log': {
       const { log } = await nodeRpc('agent', { op: 'log', limit: Number(opt(args, 'n') || 30) })
       if (!log.length) return say('Nothing yet.')
-      for (const r of log.reverse()) say(`${when(r.at)}  ${String(r.kind).padEnd(8)} ${String(r.outcome || '').padEnd(8)} ${r.did?.length ? r.did.join(', ') : ''}${r.why ? ` (${r.why})` : ''}${r.usage?.usd ? `  $${Number(r.usage.usd).toFixed(3)}, ${num(r.usage.inputTokens + r.usage.outputTokens)} tok` : ''}${r.note ? `\n    ${String(r.note).split('\n').pop()}` : ''}`)
+      for (const r of log.reverse()) say(`${when(r.at)}  ${String(r.kind).padEnd(8)} ${String(r.outcome || '').padEnd(8)} ${r.did?.length ? r.did.join(', ') : ''}${r.why ? ` (${r.why})` : ''}${r.usage ? `  ${num((r.usage.inputTokens || 0) + (r.usage.outputTokens || 0))} tok` : ''}${r.note ? `\n    ${String(r.note).split('\n').pop()}` : ''}`)
       return
     }
     case 'set': {
       const p: Record<string, unknown> = {}
-      if (opt(args, 'model')) p.model = opt(args, 'model')
+      if (opt(args, 'model') !== undefined) p.model = opt(args, 'model') === 'default' ? '' : opt(args, 'model')
+      if (opt(args, 'harness')) p.harness = opt(args, 'harness')
       if (opt(args, 'turns')) p.turnsPerDay = Number(opt(args, 'turns'))
-      if (opt(args, 'usd')) p.usdPerDay = Number(opt(args, 'usd'))
-      if (opt(args, 'usd-per-turn')) p.usdPerTurn = Number(opt(args, 'usd-per-turn'))
+      // Only used when the AI app is billed per use (an API key): a safety cap.
+      if (opt(args, 'usd')) p.apiUsdPerDay = Number(opt(args, 'usd'))
+      if (opt(args, 'usd-per-turn')) p.apiUsdPerTurn = Number(opt(args, 'usd-per-turn'))
       const q = opt(args, 'quiet')
       if (q) p.quiet = q === 'off' ? 'off' : { start: Number(q.split('-')[0]), end: Number(q.split('-')[1]) }
       if (opt(args, 'calendar') !== undefined) p.calendar = opt(args, 'calendar') === 'none' ? '' : opt(args, 'calendar')
-      if (opt(args, 'learn-from')) p.sources = Object.fromEntries(String(opt(args, 'learn-from')).split(',').map((x) => [x.trim().replace(/^(yapping|waffles)$/, 'yap'), true]))
+      if (opt(args, 'documents') !== undefined) p.documents = opt(args, 'documents') === 'none' ? '' : opt(args, 'documents')
+      if (opt(args, 'learn-from')) p.sources = Object.fromEntries(String(opt(args, 'learn-from')).split(',').map((x) => [x.trim().replace(/^waffles$/, 'yap'), true]))
       if (opt(args, 'stop-learning-from')) p.sources = Object.fromEntries(String(opt(args, 'stop-learning-from')).split(',').map((x) => [x.trim(), false]))
       if (opt(args, 'derived-share')) p.derivedShare = opt(args, 'derived-share')
       return say(agentLine(await nodeRpc('agent', { op: 'set', ...p })))
@@ -580,8 +711,13 @@ async function digestCmd(sub: string | undefined, args: string[]) {
 
 async function main() {
   const [cmd, sub, ...rest] = process.argv.slice(2)
-  // No server named: waffles.to, or the old address while waffles.to doesn't answer (paths.ts).
-  if (cmd && !['--version', '-v', 'version', 'help', '--help', '-h'].includes(cmd)) await settleServer(home)
+  // `waffles <source> chats` (and `groups`, only groups): which chats come in (cli-chats.ts).
+  if ((sub === 'chats' || sub === 'groups') && ['whatsapp', 'slack', 'teams', 'email', 'discord'].includes(cmd)) {
+    const local = localClient({ home })
+    const h = await local.health()
+    if (!h.ok) return say(nodeLine(h))
+    return (await import('./cli-chats')).chatsCmd(cmd, rest, (m, p) => local.rpc(m, p), say, sub === 'groups' && !['connect', 'disconnect', 'set'].includes(rest[0]) ? 'group' : undefined)
+  }
   switch (cmd) {
     case 'daemon':
       return daemon([sub, ...rest].filter(Boolean) as string[])
@@ -595,7 +731,7 @@ async function main() {
       const local = localClient({ home })
       const h = await local.health()
       // Not when it is merely busy; and under the Mac app, the app is what runs the node.
-      if (!h.ok && !h.busy) say(process.env.YAP_APP ? 'Open Waffles (the app) so messages arrive while you work.' : 'Start the node with `waffles service install` so messages arrive while you work.')
+      if (!h.ok && !h.busy) say(process.env.WAFFLES_APP ? 'Open Waffles (the app) so messages arrive while you work.' : 'Start the node with `waffles service install` so messages arrive while you work.')
       return
     }
     case 'logout':
@@ -606,8 +742,10 @@ async function main() {
     case 'open': {
       const h = await localClient({ home }).health()
       if (!h.base) return say(nodeLine(h))
-      openInBrowser(h.base + '/')
-      return say(`Opened ${h.base}/`)
+      // A one-time link: the sidebar page only opens with one (api.ts).
+      const url = (await localClient({ home }).openUrl()) || h.base + '/'
+      openInBrowser(url)
+      return say(`Opened Waffles in your browser (${h.base}).`)
     }
     case 'contacts': {
       const cfg = loadConfig(home)
@@ -648,11 +786,13 @@ async function main() {
       }
       if (sub === 'uninstall') return say(`Removed ${await uninstallService()}.`)
       if (sub === 'restart') return restartService()
-      // Windows: stop the node, and leave it set to start at the next login (the installer uses this before replacing yap.exe).
+      // Windows: stop the node, and leave it set to start at the next login (the installer uses this before replacing waffles.exe).
       if (sub === 'stop' && isWindows()) { await stopWindows(home); return say('Stopped. It starts again at your next login, or with `waffles service restart`.') }
       return say('Usage: waffles service install|uninstall|restart')
     case 'agent':
       return agentCmd(sub, rest)
+    case 'settings':
+      return settingsCmd(sub, rest)
     case 'agent-mcp': {
       const { runAgentMcp } = await import('./agent/mcp')
       return runAgentMcp()
@@ -667,13 +807,15 @@ async function main() {
       return teams(sub, rest)
     case 'email':
       return email(sub, rest)
+    case 'discord':
+      return discord(sub, rest)
     case undefined:
     case 'help':
     case '-h':
     case '--help':
       return say(HELP)
     // For installers: what this `waffles` does. one-reader: on a Mac it never reads
-    // another app's data itself, and `waffles mcp` proxies to yapping.app (mac.ts).
+    // another app's data itself, and `waffles mcp` proxies to Waffles.app (mac.ts).
     case 'capabilities':
       return say('one-reader')
     case '--version':

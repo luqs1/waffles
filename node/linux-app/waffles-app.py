@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+# Waffles for Linux: the window and the tray icon (what Waffles.app is on a Mac and
+# WafflesApp.exe on Windows). The node itself runs as the systemd user unit that
+# `waffles service install` writes (waffles.service); this app shows it and drives it.
+#
+#   waffles-app               open the window (and the tray icon)
+#   waffles-app --background  only the tray icon (the login item starts it this way)
+#
+# Uses what Ubuntu, Fedora and Debian desktops ship: Python 3, GTK 3 and WebKit2GTK 4.1
+# (python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1). Tray: AyatanaAppIndicator3 if it is
+# there, else Gtk.StatusIcon (shown by GNOME's AppIndicator extension on Ubuntu, and by
+# KDE, Xfce, Cinnamon, MATE). No tray at all: the window and the launcher still work.
+# One copy per WAFFLES_HOME: opening it again shows the first one's window.
+#
+# Updates: the node binary and this app update from the server's waffles-linux.json (the
+# SHA-256 of each file), checked a minute after launch and every six hours, like the Mac app.
+import gi, hashlib, json, os, platform, signal, socket, subprocess, sys, threading, time, urllib.request
+
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, GLib  # noqa: E402
+
+try:
+    gi.require_version('WebKit2', '4.1')
+    from gi.repository import WebKit2
+except (ValueError, ImportError):
+    WebKit2 = None
+Indicator = None
+try:
+    gi.require_version('AyatanaAppIndicator3', '0.1')
+    from gi.repository import AyatanaAppIndicator3 as Indicator
+except (ValueError, ImportError):
+    pass
+
+HOME = os.path.abspath(os.environ.get('WAFFLES_HOME') or os.path.join(os.path.expanduser('~'), '.waffles'))
+HOME_ID = hashlib.sha256(HOME.encode()).hexdigest()[:12]
+BIN = os.path.join(HOME, 'bin', 'waffles')
+APP = os.path.join(HOME, 'bin', 'waffles-app')
+UNIT = 'waffles.service' if HOME == os.path.join(os.path.expanduser('~'), '.waffles') else f'waffles-{HOME_ID}.service'
+ICON = os.path.join(os.path.expanduser('~'), '.local', 'share', 'icons', 'hicolor', 'scalable', 'apps', 'waffles.svg')
+AUTOSTART = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config'), 'autostart', 'waffles.desktop')
+SETTINGS = os.path.join(HOME, 'app-settings.json')
+NOTE = os.path.join(HOME, 'update-note.json')
+ARCH = {'x86_64': 'x64', 'amd64': 'x64', 'aarch64': 'arm64', 'arm64': 'arm64'}.get(platform.machine().lower(), 'x64')
+
+
+def read(name, default=None):
+    try:
+        with open(os.path.join(HOME, name)) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def token():
+    try:
+        with open(os.path.join(HOME, 'local-token')) as f:
+            return f.read().strip()
+    except Exception:
+        return ''
+
+
+def http(method, url, body=None, timeout=4):
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={'content-type': 'application/json', 'x-yap-token': token()})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=timeout) as r:
+        return json.loads(r.read().decode() or 'null')
+
+
+def health():
+    ports = []
+    api = read('api.json', {}) or {}
+    if api.get('port'):
+        ports.append(int(api['port']))
+    default = int(os.environ.get('WAFFLES_PORT', '7790'))
+    if default not in ports:
+        ports.append(default)
+    for p in ports:
+        base = f'http://127.0.0.1:{p}'
+        try:
+            j = http('GET', base + '/health')
+            if j and j.get('app') == 'waffles' and j.get('home') == HOME_ID:
+                return dict(j, base=base)
+        except Exception:
+            pass
+    return None
+
+
+def rpc(base, method, params=None):
+    try:
+        return (http('POST', base + '/rpc', {'method': method, 'params': params or {}}) or {}).get('result')
+    except Exception:
+        return None
+
+
+def systemctl(*args):
+    return subprocess.run(['systemctl', '--user', *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def server():
+    if os.environ.get('WAFFLES_UPDATE_SERVER'):
+        return os.environ['WAFFLES_UPDATE_SERVER'].rstrip('/')
+    try:
+        with open(os.path.join(HOME, 'server-reach.json')) as f:
+            import re
+            m = re.search(r'https://[^"]+', f.read())
+            if m:
+                return m.group(0).rstrip('/')
+    except Exception:
+        pass
+    return 'https://waffles.to'
+
+
+def auto_update():
+    s = read('app-settings.json', {}) or {}
+    return s.get('autoUpdate', True) is not False
+
+
+class Updater:
+    """The node binary, from /dl/waffles-linux.json: { version, build, notes?, x64: {file, sha256}, arm64: {…} }."""
+
+    def __init__(self, changed):
+        self.state, self.version, self.error, self.notes, self.version_ready = 'idle', '', '', [], False
+        self.changed = changed
+
+    def check(self, by_hand=False):
+        if self.state in ('checking', 'downloading'):
+            return
+        threading.Thread(target=self._check, args=(by_hand,), daemon=True).start()
+
+    def _set(self, st):
+        self.state = st
+        GLib.idle_add(self.changed)
+
+    def _check(self, by_hand):
+        self._set('checking')
+        try:
+            with urllib.request.urlopen(server() + '/dl/waffles-linux.json', timeout=20) as r:
+                m = json.loads(r.read().decode())
+            want = (m.get(ARCH) or {})
+            sha, name = (want.get('sha256') or '').lower(), want.get('file')
+            self.version, self.notes = m.get('version', ''), [n for n in (m.get('notes') or []) if isinstance(n, str)][:3]
+            if len(sha) != 64 or not name:
+                raise Exception("the server's update file is incomplete")
+            self.version_ready = False
+            changed = False
+            for path, entry in ((BIN, want), (APP, m.get('app') or {})):
+                esha, ename = (entry.get('sha256') or '').lower(), entry.get('file')
+                if len(esha) != 64 or not ename:
+                    continue
+                with open(path, 'rb') as f:
+                    if hashlib.sha256(f.read()).hexdigest() == esha:
+                        continue
+                if not by_hand and not auto_update():
+                    self.version_ready = True
+                    continue
+                self._set('downloading')
+                with urllib.request.urlopen(server() + '/dl/' + urllib.request.quote(ename), timeout=300) as r:
+                    data = r.read()
+                if hashlib.sha256(data).hexdigest() != esha:
+                    raise Exception("the download didn't match its checksum")
+                tmp = path + '.download'
+                with open(tmp, 'wb') as f:
+                    f.write(data)
+                os.chmod(tmp, 0o755)
+                os.replace(tmp, path)  # a running program's file can be replaced on Linux
+                changed = True
+            if not changed:
+                return self._set('up-to-date')
+            with open(NOTE, 'w') as f:
+                json.dump({'version': self.version, 'notes': self.notes, 'pending': True}, f)
+            systemctl('restart', UNIT)
+            self._set('updated')
+            GLib.idle_add(restart_self)
+        except urllib.error.HTTPError as e:
+            self.error = 'no Linux updates are published yet' if e.code == 404 else str(e)
+            self._set('failed')
+        except Exception as e:
+            self.error = str(e)
+            self._set('failed')
+
+
+class App:
+    def __init__(self, background):
+        self.last, self.status, self.whatsapp, self.window, self.web = None, None, None, None, None
+        self.paused = not systemctl('is-active', '--quiet', UNIT) and os.path.exists(os.path.join(HOME, 'paused'))
+        self.updater = Updater(self.rebuild)
+        self.menu = Gtk.Menu()
+        if Indicator:
+            self.tray = Indicator.Indicator.new('waffles', ICON if os.path.exists(ICON) else 'mail-message-new', Indicator.IndicatorCategory.APPLICATION_STATUS)
+            self.tray.set_title('Waffles')
+            self.tray.set_status(Indicator.IndicatorStatus.ACTIVE)
+            self.tray.set_menu(self.menu)
+        else:
+            self.tray = Gtk.StatusIcon()
+            self.tray.set_from_file(ICON) if os.path.exists(ICON) else self.tray.set_from_icon_name('mail-message-new')
+            self.tray.set_title('Waffles')
+            self.tray.set_tooltip_text('Waffles')
+            self.tray.connect('activate', lambda *_: self.open_window())
+            self.tray.connect('popup-menu', lambda icon, button, t: (self.rebuild(), self.menu.popup(None, None, Gtk.StatusIcon.position_menu, icon, button, t)))
+        self.rebuild()
+        GLib.timeout_add_seconds(5, self.refresh)
+        GLib.timeout_add_seconds(60, self.first_check)
+        threading.Thread(target=self._poll, daemon=True).start()
+        if not background:
+            self.open_window()
+        note = read('update-note.json', {}) or {}
+        if note.get('pending'):
+            GLib.idle_add(self.rebuild)
+
+    # ── state ──
+    def _poll(self):
+        h = None if self.paused else health()
+        st = rpc(h['base'], 'status') if h else None
+        wa = rpc(h['base'], 'bridge', {'op': 'status', 'network': 'whatsapp'}) if h else None
+        self.last, self.status, self.whatsapp = h, st, wa
+        GLib.idle_add(self.rebuild)
+
+    def refresh(self):
+        threading.Thread(target=self._poll, daemon=True).start()
+        return True
+
+    def first_check(self):
+        self.updater.check()
+        GLib.timeout_add_seconds(6 * 3600, lambda: (self.updater.check(), True)[1])
+        return False
+
+    def status_line(self):
+        if self.paused:
+            return 'Paused: nothing is being read'
+        h = self.last
+        if not h:
+            return 'Starting…'
+        if not h.get('signedIn'):
+            return 'Not signed in yet: open Waffles to sign in'
+        a = (self.status or {}).get('agent') or {}
+        if a.get('on') and isinstance(a.get('problem'), str):
+            return 'Agent: needs Claude Code or Codex signed in'
+        return 'Connected' if h.get('connected') else 'Not connected to the server yet'
+
+    def source_lines(self):
+        out = []
+        bridges = (self.status or {}).get('bridges') or {}
+        for key, name in (('slack', 'Slack'), ('teams', 'Teams'), ('discord', 'Discord'), ('email', 'Email')):
+            b = bridges.get(key) or {}
+            if b.get('status') != 'linked':
+                continue
+            imp, stalled = b.get('import') or {}, (b.get('stalled') or {}).get('code')
+            if imp.get('total') and imp.get('done', 0) < imp['total']:
+                out.append(f"{name}: importing {imp['done']} of {imp['total']}")
+            elif stalled and stalled.endswith('_app_closed'):
+                out.append(f'{name}: open {name} so new messages come in')
+            elif stalled or b.get('error'):
+                out.append(f"{name}: couldn't be read just now")
+        return out
+
+    # ── the menu (the Mac menu's rows) ──
+    def rebuild(self):
+        for c in self.menu.get_children():
+            self.menu.remove(c)
+
+        def add(menu, text, act=None, check=None):
+            i = Gtk.CheckMenuItem(label=text) if check is not None else Gtk.MenuItem(label=text)
+            if check is not None:
+                i.set_active(check)
+            i.set_sensitive(act is not None)
+            if act:
+                i.connect('activate', lambda *_: act())
+            menu.append(i)
+            return i
+
+        add(self.menu, self.status_line())
+        for l in self.source_lines():
+            add(self.menu, l)
+        self.menu.append(Gtk.SeparatorMenuItem())
+        if (read('update-note.json', {}) or {}).get('pending'):
+            add(self.menu, 'Updated: see what changed', self.show_note)
+        add(self.menu, 'Open Waffles', self.open_window)
+        a = (self.status or {}).get('agent')
+        if a is not None and self.last and self.last.get('signedIn') and not self.paused:
+            if a.get('digest'):
+                add(self.menu, f"Your agent picked up {a['digest']} thing{'s' if a['digest'] != 1 else ''}…", self.open_window)
+            add(self.menu, 'Always-on agent', self.toggle_agent, check=bool(a.get('on')))
+        if self.paused:
+            add(self.menu, 'Resume', self.resume)
+        else:
+            add(self.menu, 'Pause', self.pause)
+        self.menu.append(Gtk.SeparatorMenuItem())
+        settings = Gtk.MenuItem(label='Settings')
+        more = Gtk.Menu()
+        name = ((self.status or {}).get('user') or {}).get('name')
+        if name:
+            add(more, f'Signed in as {name}')
+        add(more, 'Start at login', self.toggle_login, check=os.path.exists(AUTOSTART))
+        add(more, 'Update automatically', self.toggle_auto, check=auto_update())
+        more.append(Gtk.SeparatorMenuItem())
+        add(more, f"Waffles {((self.last or {}).get('version') or '')}".strip())
+        u = self.updater
+        if u.state == 'checking':
+            add(more, 'Looking for updates…')
+        elif u.state == 'downloading':
+            add(more, f'Downloading Waffles {u.version}…')
+        else:
+            if u.version_ready:
+                add(more, f'Update available: Waffles {u.version}', lambda: self.updater.check(True))
+            elif u.state == 'up-to-date':
+                add(more, 'Up to date')
+            elif u.state == 'failed':
+                add(more, f"Couldn't check for updates: {u.error}")
+            add(more, 'Check for updates…', lambda: self.updater.check(True))
+        add(more, 'About Waffles', self.about)
+        settings.set_submenu(more)
+        self.menu.append(settings)
+        self.menu.append(Gtk.SeparatorMenuItem())
+        add(self.menu, 'Quit Waffles', self.quit)
+        self.menu.show_all()
+        return False
+
+    # ── actions ──
+    def open_window(self):
+        h = self.last or health()
+        if WebKit2 is None:
+            # No WebKit2GTK here: the same page in the browser.
+            subprocess.Popen([BIN, 'open'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        if self.window is None:
+            self.window = Gtk.Window(title='Waffles')
+            self.window.set_default_size(1100, 760)
+            self.window.set_wmclass('waffles', 'Waffles')
+            if os.path.exists(ICON):
+                self.window.set_icon_from_file(ICON)
+            self.web = WebKit2.WebView()
+            self.web.connect('decide-policy', self.policy)
+            self.window.add(self.web)
+            self.window.connect('delete-event', lambda w, e: w.hide() or True)  # closing leaves the tray icon
+            self.loaded = None
+        self.window.show_all()
+        self.window.present()
+        if h and self.loaded != h['base']:
+            try:
+                url = http('POST', h['base'] + '/open').get('url') or h['base'] + '/'
+            except Exception:
+                url = h['base'] + '/'
+            self.loaded = h['base']
+            self.web.load_uri(url)
+        elif not h:
+            self.web.load_html('<p style="font:16px sans-serif;margin:40px">Waffles is starting…</p>', None)
+            GLib.timeout_add_seconds(2, lambda: (self.open_window(), False)[1])
+
+    def policy(self, web, decision, kind):
+        # Anything that isn't the node's own page opens in the browser.
+        if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+            uri = decision.get_navigation_action().get_request().get_uri()
+            if not uri.startswith('http://127.0.0.1:') and not uri.startswith('about:') and not uri.startswith('data:'):
+                subprocess.Popen(['xdg-open', uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                decision.ignore()
+                return True
+        return False
+
+    def toggle_agent(self):
+        h = self.last
+        if h:
+            on = bool(((self.status or {}).get('agent') or {}).get('on'))
+            rpc(h['base'], 'agent', {'op': 'off' if on else 'on'})
+        self.refresh()
+
+    def pause(self):
+        self.paused = True
+        open(os.path.join(HOME, 'paused'), 'w').close()
+        systemctl('stop', UNIT)
+        self.last = None
+        self.rebuild()
+
+    def resume(self):
+        self.paused = False
+        try:
+            os.remove(os.path.join(HOME, 'paused'))
+        except OSError:
+            pass
+        systemctl('start', UNIT)
+        self.refresh()
+
+    def toggle_login(self):
+        # The node's unit and this login item go together (the Mac's Start at Login).
+        if os.path.exists(AUTOSTART):
+            os.remove(AUTOSTART)
+            systemctl('disable', UNIT)
+        else:
+            write_autostart()
+            systemctl('enable', UNIT)
+        self.rebuild()
+
+    def toggle_auto(self):
+        s = read('app-settings.json', {}) or {}
+        s['autoUpdate'] = not auto_update()
+        with open(SETTINGS, 'w') as f:
+            json.dump(s, f)
+        self.rebuild()
+
+    def dialog(self, title, text):
+        d = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=title)
+        d.format_secondary_text(text)
+        d.run()
+        d.destroy()
+
+    def show_note(self):
+        n = read('update-note.json', {}) or {}
+        n['pending'] = False
+        with open(NOTE, 'w') as f:
+            json.dump(n, f)
+        self.dialog('Waffles is updated', '\n'.join('• ' + x for x in n.get('notes') or []) or 'Waffles was updated to the newest version.')
+        self.rebuild()
+
+    def about(self):
+        n = read('update-note.json', {}) or {}
+        notes = n.get('notes') or []
+        self.dialog('About Waffles', f"Waffles {((self.last or {}).get('version') or '')}" + ('\n\nWhat changed last:\n' + '\n'.join('• ' + x for x in notes) if notes else ''))
+
+    def quit(self):
+        d = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text='Keep Waffles running?')
+        d.format_secondary_text("Waffles keeps your chats ready for your AI while it runs in the tray. If you quit, your AI can't see new messages until you open Waffles again.")
+        d.add_buttons('Quit', Gtk.ResponseType.OK, 'Keep running', Gtk.ResponseType.CANCEL)
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        r = d.run()
+        d.destroy()
+        if r != Gtk.ResponseType.OK:
+            return
+        systemctl('stop', UNIT)
+        Gtk.main_quit()
+
+
+def restart_self():
+    # The app file was replaced: run the new one (it opens no window), and leave.
+    subprocess.Popen([APP, '--background', '--after-update'], start_new_session=True)
+    Gtk.main_quit()
+    return False
+
+
+def write_autostart():
+    os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+    with open(AUTOSTART, 'w') as f:
+        f.write(f'[Desktop Entry]\nType=Application\nName=Waffles\nExec={os.path.join(HOME, "bin", "waffles-app")} --background\nIcon=waffles\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n')
+
+
+def main():
+    background = '--background' in sys.argv
+    # One copy per home: a second one asks the first to show its window, then leaves.
+    sock_path = f'\0waffles-app-{HOME_ID}'
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    # Just updated: the old copy is still leaving, so wait for it a little.
+    for _ in range(40 if '--after-update' in sys.argv else 1):
+        try:
+            s.bind(sock_path)
+            break
+        except OSError:
+            time.sleep(0.25)
+    else:
+        try:
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            c.connect(sock_path)
+            c.sendall(b'show')
+        except OSError:
+            pass
+        return
+    s.listen(4)
+    app = App(background)
+
+    def serve():
+        while True:
+            conn, _ = s.accept()
+            conn.close()
+            GLib.idle_add(app.open_window)
+    threading.Thread(target=serve, daemon=True).start()
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    Gtk.main()
+
+
+if __name__ == '__main__':
+    main()

@@ -1,20 +1,36 @@
 // The local API on 127.0.0.1:7790, for things on this Mac: the sidebar
-// page, the Claude Code mod, `waffles mcp`, the Codex hooks.
+// page, `waffles mcp`, the Codex hooks.
 //
 //   POST /rpc     {method, params} → {result} | {error:{message, code}}
 //   GET  /events  SSE stream of UI events (each `data:` is one event, with seq)
-//   GET  /        the sidebar (ui/dist/sidebar.html) with the token injected
+//   GET  /        the sidebar (ui/dist/sidebar.html) with the token and the
+//                 panel key injected, for a caller that proves it may have
+//                 them: the x-yap-token header (the Mac app's window), or a
+//                 one-time ?code= from POST /open (`waffles open`). Anyone
+//                 else gets a page saying where to open Waffles.
+//   GET  /panel   {panel}: the panel key, for in-terminal panels (token needed)
+//   POST /open    {url}: a one-time link to the sidebar, for `waffles open`
 //   GET  /health  {ok, version}; no token needed
 //
-// Everything except /health and / needs the secret from ~/.yapping/local-token,
+// Everything except /health and / needs the secret from ~/.waffles/local-token,
 // in the `x-yap-token` header (or `?token=` for EventSource, which can't set
 // headers). Requests must name 127.0.0.1 or localhost as Host, which stops a
 // web page from reaching us by DNS rebinding.
+//
+// The token is what local programs (`waffles mcp`, the CLI, hooks) use. What
+// only the person may do (panel.ts personOnly: approve, tiers, widening what
+// is shared) also needs the panel key in `x-yap-panel`. It is never written
+// down; it is derived from the token (so a restart doesn't strand an open
+// window) and handed only to panels: the window's page, GET /panel for the
+// in-terminal panes. `waffles mcp`'s model-visible tools never send it. Any
+// program that can read the token can still get it: on this computer the
+// boundary is the person's own account (see reports/secfix.md).
 
 import { existsSync, readFileSync } from 'node:fs'
 import { timingSafeEqual } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { RpcError, VERSION, type YapNode } from './node'
+import { freshSecret, localPanelSecret, sameSecret } from './panel'
 import { apiInfo, homeId, localPort, saveApiPort } from './paths'
 import { embeddedSidebar } from './sidebar.macro' with { type: 'macro' }
 
@@ -23,14 +39,14 @@ const EMBEDDED: string | null = embeddedSidebar()
 const compiled = () => !/(^|[\\/])bun(\.exe)?$/.test(process.execPath)
 
 // `node` may be a getter, so the port can be claimed before the node starts
-// (the port is the lock that keeps two nodes off one YAP_HOME).
+// (the port is the lock that keeps two nodes off one WAFFLES_HOME).
 export type ApiOpts = { node: YapNode | (() => YapNode | null); token: string; port: number; home: string; log?: (...a: unknown[]) => void }
 
-// Where the built sidebar might be: $YAP_UI, YAP_HOME/ui, beside the binary
-// (…/server/yap → …/ui/sidebar.html, as in the .mcpb), or in the repo.
+// Where the built sidebar might be: $WAFFLES_UI, WAFFLES_HOME/ui, beside the binary
+// (…/server/waffles → …/ui/sidebar.html, as in the .mcpb), or in the repo.
 export function sidebarPath(home: string): string | undefined {
   const candidates = [
-    process.env.YAP_UI,
+    process.env.WAFFLES_UI,
     join(dirname(process.execPath), '..', 'ui', 'sidebar.html'),
     join(home, 'ui', 'sidebar.html'),
     resolve(import.meta.dir, '..', '..', 'ui', 'dist', 'sidebar.html'),
@@ -39,11 +55,11 @@ export function sidebarPath(home: string): string | undefined {
 }
 
 // The sidebar's HTML. A compiled `waffles` carries its own copy, which always
-// matches it (a file left in YAP_HOME/ui by an older install doesn't win);
+// matches it (a file left in WAFFLES_HOME/ui by an older install doesn't win);
 // from source, the freshly built file on disk comes first, so a rebuild shows
-// without a restart. $YAP_UI overrides both.
+// without a restart. $WAFFLES_UI overrides both.
 export function sidebarHtml(home: string): string | undefined {
-  if (process.env.YAP_UI && existsSync(process.env.YAP_UI)) return readFileSync(process.env.YAP_UI, 'utf8')
+  if (process.env.WAFFLES_UI && existsSync(process.env.WAFFLES_UI)) return readFileSync(process.env.WAFFLES_UI, 'utf8')
   if (EMBEDDED && compiled()) return EMBEDDED
   const p = sidebarPath(home)
   return p ? readFileSync(p, 'utf8') : EMBEDDED ?? undefined
@@ -53,6 +69,12 @@ const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>Waffles</title>
 <body style="font:15px/1.5 system-ui;margin:3rem;color:#333">
 <h1 style="font-weight:600">Waffles is running</h1>
 <p>The sidebar isn't built on this Mac yet. Your node is up and holding your messages.</p></body>`
+
+// GET / without the token or a code: no secrets, just where to go.
+const CLOSED = `<!doctype html><meta charset="utf-8"><title>Waffles</title>
+<body style="font:15px/1.5 system-ui;margin:3rem;color:#333">
+<h1 style="font-weight:600">Open Waffles from its app</h1>
+<p>Click the Waffles icon in the menu bar (Windows: the system tray), or run <code>waffles open</code> in Terminal.</p></body>`
 
 export function startApi(o: ApiOpts) {
   const { token } = o
@@ -66,6 +88,22 @@ export function startApi(o: ApiOpts) {
     const b = enc.encode(t)
     return b.length === tokenBytes.length && timingSafeEqual(b, tokenBytes)
   }
+  // The panel key (see the top) and one-time codes that open the sidebar in a browser.
+  const panelKey = localPanelSecret(token, 'node')
+  const codes = new Map<string, number>()
+  const newCode = () => {
+    const now = Date.now()
+    for (const [c, t] of codes) if (t < now) codes.delete(c)
+    const c = freshSecret()
+    codes.set(c, now + 2 * 60_000)
+    return c
+  }
+  const takeCode = (c: string) => {
+    for (const [k, t] of codes) {
+      if (sameSecret(c, k)) { codes.delete(k); return t >= Date.now() }
+    }
+    return false
+  }
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
   const server = Bun.serve({
@@ -78,13 +116,16 @@ export function startApi(o: ApiOpts) {
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return new Response('wrong host', { status: 421 })
 
       const node = getNode()
-      if (!node) return json({ app: 'yapping', home: homeId(o.home), ok: false, error: { code: 'starting', message: 'Waffles is starting.' } }, 503)
-      if (url.pathname === '/health') return json({ app: 'yapping', home: homeId(o.home), ok: true, version: VERSION, pid: process.pid, connected: node.connected, signedIn: !!node.config.user, busy: node.busyWith() })
+      if (!node) return json({ app: 'waffles', home: homeId(o.home), ok: false, error: { code: 'starting', message: 'Waffles is starting.' } }, 503)
+      if (url.pathname === '/health') return json({ app: 'waffles', home: homeId(o.home), ok: true, version: VERSION, pid: process.pid, connected: node.connected, signedIn: !!node.config.user, busy: node.busyWith() })
 
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/sidebar')) {
+        const code = url.searchParams.get('code')
+        const byCode = !!code && takeCode(code)
+        if (!byCode && !okToken(req.headers.get('x-yap-token'))) return new Response(CLOSED, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
         let html = sidebarHtml(o.home) ?? PLACEHOLDER
-        // The page talks back to us with this token (same origin, so base is '').
-        const boot = `<script>window.__YAP__=${JSON.stringify({ token, agent: node.config.agent || process.env.YAP_AGENT || 'claude', base: '' }).replace(/</g, '\\u003c')}</script>`
+        // The page talks back to us with this token (same origin, so base is ''), and the panel key for the person's own actions.
+        const boot = `<script>window.__YAP__=${JSON.stringify({ token, panel: panelKey, agent: node.config.agent || process.env.WAFFLES_AGENT || 'claude', base: '' }).replace(/</g, '\\u003c')}</script>`
         html = html.includes('</head>') ? html.replace('</head>', `${boot}</head>`) : boot + html
         return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } })
       }
@@ -112,8 +153,10 @@ export function startApi(o: ApiOpts) {
       if (req.method === 'POST' && url.pathname === '/rpc') {
         let body: any
         try { body = await req.json() } catch { return json({ error: { code: 'bad_request', message: 'Body must be JSON {method, params}.' } }, 400) }
+        // The person, only with the panel key; the token alone is any program on this computer.
+        const person = sameSecret(req.headers.get('x-yap-panel'), panelKey)
         try {
-          return json({ result: await node.call(body?.method, body?.params || {}) })
+          return json({ result: await node.call(body?.method, body?.params || {}, { person, panel: person }) })
         } catch (e) {
           const err = e as RpcError
           if (!(e instanceof RpcError)) log('rpc', body?.method, 'failed:', e)
@@ -122,6 +165,9 @@ export function startApi(o: ApiOpts) {
       }
 
       if (req.method === 'GET' && url.pathname === '/events') return sse(node, url, req.signal)
+      // `waffles mcp`'s sidebar.
+      if (req.method === 'GET' && url.pathname === '/panel') return json({ panel: panelKey })
+      if (req.method === 'POST' && url.pathname === '/open') return json({ url: `http://${req.headers.get('host')}/?code=${newCode()}` })
 
       return json({ error: { code: 'not_found', message: 'Not here.' } }, 404)
     },
@@ -149,7 +195,7 @@ export function startApi(o: ApiOpts) {
   return { server, port: server.port, stop: () => server.stop(true) }
 }
 
-// Take the local API's port: 7790 (or YAP_PORT), else the next free one of
+// Take the local API's port: 7790 (or WAFFLES_PORT), else the next free one of
 // ten. If a Waffles node already answers on one of them, don't start a
 // second: say where it is instead. The port we got goes in api.json.
 export async function claimApi(o: Omit<ApiOpts, 'port'>): Promise<{ api: ReturnType<typeof startApi> } | { running: string; busy?: boolean }> {
@@ -165,7 +211,7 @@ export async function claimApi(o: Omit<ApiOpts, 'port'>): Promise<{ api: ReturnT
       // Someone has it. Another Waffles node (maybe still starting)?
       for (let i = 0; i < 20; i++) {
         const body: any = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null)
-        if (body?.app !== 'yapping' || body.home !== homeId(o.home)) {
+        if (body?.app !== 'waffles' || body.home !== homeId(o.home)) {
           // No answer is not "nobody": this home's node may be too busy to
           // answer (a big import, or macOS holding its first read of WhatsApp
           // while it asks the person). If the node this home wrote down is

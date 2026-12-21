@@ -36,7 +36,7 @@ describe('reading WhatsApp for Windows', () => {
 
   test('on Windows the local bridge is this one; the Mac and Linux are as before', () => {
     expect(whatsappMode({}, {}, 'win32')).toBe('local')
-    expect(whatsappMode({}, {}, 'linux')).toBe('device')
+    expect(whatsappMode({}, {}, 'linux')).toBeNull()
     const home = mkdtempSync(join(tmpdir(), 'yap-waw-mode-'))
     try {
       const b = createBridges({ home, platform: 'win32', whatsapp: { local: { dataDir: join(home, 'nowhere', 'IndexedDB') } } }).get('whatsapp')
@@ -157,7 +157,7 @@ describe('reading WhatsApp for Windows', () => {
     })
 
     test('it can\'t send: replies happen in WhatsApp itself', async () => {
-      await expect(bridge.send()).rejects.toMatchObject({ code: 'wa_read_only' })
+      expect((bridge as any).send).toBeUndefined()
     })
   })
 

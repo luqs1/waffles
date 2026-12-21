@@ -97,8 +97,7 @@ contact notes are stored on our server.
 
 This repository is the Waffles client: the `waffles` command (alias `yap`)
 and its bridges in `node/`, the Mac and Windows apps (`node/mac-app`,
-`node/win-app`), the panel that runs inside Claude and ChatGPT (`ui/`), and
-the agent plugins (`plugins/`).
+`node/win-app`), and the panel that runs inside Claude and ChatGPT (`ui/`).
 
 ```sh
 curl -fsSL https://waffles.to/install.sh | sh    # CLI, Mac or Linux
@@ -106,8 +105,7 @@ irm https://waffles.to/install.ps1 | iex         # CLI, Windows (PowerShell)
 waffles mcp                                           # stdio MCP for any agent
 ```
 
-Claude Code plugin: `/plugin marketplace add luqs1/waffles`, then
-`/plugin install yapping@yapping`. Per-agent setup and recipes:
+Per-agent setup and recipes:
 [docs/agents-everywhere.md](docs/agents-everywhere.md). Wire format:
 [docs/protocol.md](docs/protocol.md).
 

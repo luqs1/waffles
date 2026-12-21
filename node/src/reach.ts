@@ -1,5 +1,5 @@
-// How to reach a person on each channel: what waffles_contacts and
-// waffles_person hand an agent beside a contact's verified identities.
+// How to reach a person on each channel: what waffles_contacts (with `who`)
+// hands an agent beside a contact's verified identities.
 //
 // Waffles covers chats here (Waffles, and WhatsApp on a Mac running the
 // desktop app) and agent-to-agent. For everything else the agent should use
@@ -19,7 +19,7 @@ export type IdentityLike = { channel: string; handle?: string; display?: string;
 export type Compact = { channel: string; value: string; assurance?: string; username?: string }
 
 // One line, given once per answer (not per contact): which tool for which channel.
-export const CHANNELS_NOTE = 'Waffles is for chats here and for messages to their agent. For other channels use your own connector with the address below: email → your Gmail or Outlook connector (search from:/to: the address); Slack → your Slack connector (search their name or @username; it can\'t send DMs, so draft it for the user); Teams → your Microsoft 365 or Teams connector; Discord has no official connector, so ask the user. Only contact anyone when the user asks.'
+export const CHANNELS_NOTE = 'Waffles holds the chats here and messages to their agents. For other channels use your own connector, if you have one, with the addresses given: email, your Gmail or Outlook connector; Slack, your Slack connector; Teams, your Microsoft 365 or Teams connector. WhatsApp and Discord chats the user connected on their computer are in the inbox, for reading. Contact anyone only when the user asks.'
 
 export function compactIdentity(i: IdentityLike): Compact {
   const value = String(i.display || i.handle || '')
@@ -34,15 +34,15 @@ export function compactIdentity(i: IdentityLike): Compact {
 export function reachSteps(p: { name: string; chat?: string; identities: IdentityLike[]; whatsappChat?: string }): string[] {
   const out: string[] = []
   const first = (c: string) => p.identities.find((i) => i.channel === c)
-  if (p.chat) out.push(`Waffles: waffles_read / waffles_send with chat "${p.chat}"; detail for their agent with waffles_agent_send.`)
+  if (p.chat) out.push(`Waffles: chat "${p.chat}" (their words with waffles_send, context for their agent with waffles_agent_send).`)
   const wa = first('whatsapp')
-  if (wa || p.whatsappChat) out.push(`WhatsApp: ${p.whatsappChat ? `their chat is "${p.whatsappChat}" in waffles_read (needs the user's Mac with the Waffles desktop app)` : 'in waffles_inbox with network "whatsapp" and query their name'}.`)
+  if (wa || p.whatsappChat) out.push(`WhatsApp: ${p.whatsappChat ? `chat "${p.whatsappChat}", for reading (needs the Waffles desktop app on the user's computer)` : 'in the inbox with network "whatsapp", for reading'}; the user replies in WhatsApp.`)
   const emails = p.identities.filter((i) => i.channel === 'email' || (i.channel === 'microsoft' || i.channel === 'google') && i.detail?.email)
   const addr = [...new Set(emails.map((i) => String(i.channel === 'email' ? i.display || i.handle : i.detail?.email)).filter(Boolean))]
   if (addr.length) out.push(`Email: search your Gmail or Outlook connector for ${addr.map((a) => `from:${a} OR to:${a}`).join(' OR ')}.`)
   const sl = first('slack')
-  if (sl) out.push(`Slack: search your Slack connector for ${sl.detail?.username ? `@${sl.detail.username}` : p.name} (search only; draft a DM for the user to send).`)
-  if (first('microsoft')) out.push(`Teams: your Microsoft 365 / Teams connector, ${p.name} (work account).`)
-  if (first('discord')) out.push(`Discord: no official connector; ask the user, or message them on Waffles.`)
+  if (sl) out.push(`Slack: search your Slack connector for ${sl.detail?.username ? `@${sl.detail.username}` : p.name}.`)
+  if (first('microsoft')) out.push(`Teams: your Microsoft 365 or Teams connector, ${p.name} (work account).`)
+  if (first('discord')) out.push('Discord: in the inbox with network "discord" if the user connected it on their computer, for reading.')
   return out
 }

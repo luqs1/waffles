@@ -5,7 +5,7 @@
 // only (no addresses beyond the domain, no names, no subjects, no words),
 // then revoke the access at Google and delete the folder.
 //
-//   YAP_GMAIL_CLIENT_ID=… YAP_GMAIL_CLIENT_SECRET=… bun run src/bridges/mail/gmail-check.ts [--days 90]
+//   WAFFLES_GMAIL_CLIENT_ID=… WAFFLES_GMAIL_CLIENT_SECRET=… bun run src/bridges/mail/gmail-check.ts [--days 90]
 //
 // Needs the OAuth client from docs/email-gmail-setup.md. Touches no Waffles
 // home, no node, no other app's files.
@@ -20,7 +20,7 @@ import { GmailReader, gmailClient } from './gmail'
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined }
 const days = Number(arg('--days') || 90)
 const client = gmailClient()
-if (!client) { console.log('Set YAP_GMAIL_CLIENT_ID (and YAP_GMAIL_CLIENT_SECRET) first: see docs/email-gmail-setup.md.'); process.exit(1) }
+if (!client) { console.log('Set WAFFLES_GMAIL_CLIENT_ID (and WAFFLES_GMAIL_CLIENT_SECRET) first: see docs/email-gmail-setup.md.'); process.exit(1) }
 
 const home = mkdtempSync(join(tmpdir(), 'yap-gmail-check-'))
 const quiet = () => {}

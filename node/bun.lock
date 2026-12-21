@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "yapping-node",
+      "name": "waffles-node",
       "dependencies": {
         "@modelcontextprotocol/core": "^2.4.0",
         "@modelcontextprotocol/ext-apps": "^2.0.4",

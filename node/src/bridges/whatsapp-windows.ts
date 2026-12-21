@@ -40,10 +40,10 @@ export const ACTIVITY_NOTE = "Activity only on Windows: who wrote, when, and in 
 export const HISTORY_DAYS = 0
 const LEVELDB = 'https_web.whatsapp.com_0.indexeddb.leveldb'
 
-// The IndexedDB folder of WhatsApp for Windows, or of a fixture (YAP_WA_DIR,
+// The IndexedDB folder of WhatsApp for Windows, or of a fixture (WAFFLES_WA_DIR,
 // which tests point nowhere so they never read real chats).
 export function defaultWindowsStoreDir(env = process.env): string {
-  if (env.YAP_WA_DIR) return env.YAP_WA_DIR
+  if (env.WAFFLES_WA_DIR) return env.WAFFLES_WA_DIR
   const packages = join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Packages')
   let pkg = ''
   try { pkg = readdirSync(packages).find((n) => n.startsWith(WHATSAPP_PACKAGE)) || '' } catch {}
@@ -103,6 +103,8 @@ export type WhatsAppWindowsOptions = {
 
 export class WhatsAppWindowsBridge implements Bridge {
   readonly network = 'whatsapp' as const
+  // How connecting it looks (./choice.ts).
+  readonly source = 'personal' as const
   private dir: string
   private stateFile: string
   private dataDir: string
@@ -374,7 +376,7 @@ export class WhatsAppWindowsBridge implements Bridge {
   }
 
   private bounds() {
-    const env = process.env.YAP_WA_HISTORY_DAYS
+    const env = process.env.WAFFLES_WA_HISTORY_DAYS
     const days = this.state.pending?.days ?? this.state.bounds?.days ?? this.opts.historyDays ?? (env === undefined || env === '' ? undefined : /^all$/i.test(env) ? 0 : Number(env))
     return { days: Number.isFinite(days) && (days as number) >= 0 ? Math.floor(days as number) : HISTORY_DAYS }
   }
@@ -503,7 +505,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     await this.running?.catch(() => {})
   }
 
-  async link(_opts: { phone?: string } = {}) {
+  async link() {
     if (this.st.status === 'linked') { this.run(); return { status: 'linked', account: this.st.account ?? null } }
     try { this.open() } catch (e) {
       const err = e instanceof BridgeError ? e : new BridgeError('wa_link_failed', (e as Error).message)
@@ -528,10 +530,6 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.lastStamp = ''
     this.chatsSent = false
     this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked' })
-  }
-
-  async send(): Promise<{ id: string; ts: number }> {
-    throw new BridgeError('wa_read_only', 'Waffles only reads WhatsApp here. Reply in WhatsApp itself.')
   }
 
   async reimport(o: { days?: number | null } = {}) {

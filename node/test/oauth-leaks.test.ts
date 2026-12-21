@@ -25,8 +25,8 @@ import { fakeGmail, type FakeGmail } from './fake-gmail'
 import { writeIndexedDb } from './fixtures/idb-writer'
 import { SECRET_SHAPE } from '../src/redact'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
 const DAY = 86400_000
@@ -72,7 +72,7 @@ async function harness(fake: FakeServer, bridges: Partial<BridgeOptions>) {
   await until(() => node.connected, 'the node')
   const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-oauth-leak-ui-')), 'sidebar.html')
   writeFileSync(uiFile, '<!doctype html><title>Waffles</title>')
-  const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port), YAP_UI: uiFile, YAP_NO_BROWSER: '1', YAP_AGENT: 'claude' }, stderr: 'pipe' })
+  const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_UI: uiFile, WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude' }, stderr: 'pipe' })
   const client = new Client({ name: 'claude-ai', version: 'test' })
   return {
     home, node, logs, events, client,
@@ -207,7 +207,7 @@ describe('Teams (Microsoft Graph) and Gmail on one node', () => {
     // The same measure as big.test.ts: the answer's text, what the model reads.
     const text = (r: any) => r.content.map((c: any) => c.text || '').join('').length
     expect(text(r0)).toBeLessThan(20_000)
-    for (const network of ['yapping', 'whatsapp', 'slack', 'teams', 'email']) {
+    for (const network of ['waffles', 'whatsapp', 'slack', 'teams', 'email']) {
       const r = JSON.parse(await h.tool('waffles_inbox', { network }))
       expect({ network, error: !!r.isError }).toEqual({ network, error: false })
       expect(text(r)).toBeLessThan(20_000)

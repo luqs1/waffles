@@ -1,5 +1,5 @@
 # Draws icon.png for the .mcpb: a white speech bubble with three dots on a
-# yapping-green rounded square. Drawn at 4x and scaled down for smooth edges.
+# A green rounded square. Drawn at 4x and scaled down for smooth edges.
 #   python3 make-icon.py   → icon.png (512×512)
 import sys
 from PIL import Image, ImageDraw

@@ -1,6 +1,6 @@
 // The suite never reads the developer's real data or puts anything on their
 // screen (test/setup.ts), and on a Mac every local source keeps the one-reader
-// rule (mac.ts): a node that isn't yapping.app's reads no other app's data and
+// rule (mac.ts): a node that isn't Waffles.app's reads no other app's data and
 // says which app it needs. Nothing but WhatsApp switches itself on.
 
 import { afterAll, describe, expect, test } from 'bun:test'
@@ -16,7 +16,7 @@ import { discoverTeamsCaches, teamsAppInstalled } from '../src/bridges/teams-loc
 import { defaultWhatsAppDataDir } from '../src/bridges/whatsapp-local'
 import { defaultWindowsStoreDir } from '../src/bridges/whatsapp-windows'
 import { findMacApp } from '../src/mac'
-import { yapHome } from '../src/paths'
+import { wafflesHome } from '../src/paths'
 import { DEFAULT_SETTINGS } from '../src/agent/rules'
 
 const homes: string[] = []
@@ -30,35 +30,36 @@ describe('test/setup.ts points every source away from real data', () => {
     const t = tmpdir()
     expect(defaultWhatsAppDataDir().startsWith(t)).toBe(true)
     expect(defaultWindowsStoreDir().startsWith(t)).toBe(true)
-    expect(slackDesktopDirs()).toEqual([process.env.YAP_SLACK_DESKTOP_DIR!])
-    expect(process.env.YAP_SLACK_DESKTOP_DIR!.startsWith(t)).toBe(true)
+    expect(slackDesktopDirs()).toEqual([process.env.WAFFLES_SLACK_DESKTOP_DIR!])
+    expect(process.env.WAFFLES_SLACK_DESKTOP_DIR!.startsWith(t)).toBe(true)
     expect(findSlackDesktop()).toBeNull()
     expect(closed(defaultSlackApi())).toBe(true)
     expect(discoverTeamsCaches()).toEqual([])
     expect(teamsAppInstalled()).toBe(false)
-    expect(closed(process.env.YAP_TEAMS_LOGIN!)).toBe(true)
-    expect(closed(process.env.YAP_TEAMS_GRAPH!)).toBe(true)
+    expect(closed(process.env.WAFFLES_TEAMS_LOGIN!)).toBe(true)
+    expect(closed(process.env.WAFFLES_TEAMS_GRAPH!)).toBe(true)
     expect(defaultMailDir().startsWith(t)).toBe(true)
+    expect(process.env.WAFFLES_DISCORD_DIR!.startsWith(t)).toBe(true)
     expect(gmailClient()).toBeNull()
     for (const u of Object.values(gmailEndpoints())) expect(closed(u)).toBe(true)
   })
 
   test('nothing on the screen, nothing of the developer\'s: no browser, no app, a throwaway home', () => {
-    expect(process.env.YAP_NO_BROWSER).toBe('1')
+    expect(process.env.WAFFLES_NO_BROWSER).toBe('1')
     expect(findMacApp(tmpHome())).toBeNull()
-    expect(process.env.YAP_MAC_APP_START).toBe(':') // a no-op, never `open` or launchctl
-    expect(process.env.YAP_READ_OTHER_APPS).toBeUndefined()
-    expect(process.env.YAP_WA_SEND).toBeUndefined()
-    expect(yapHome()).not.toBe(join(homedir(), '.yapping'))
-    expect(yapHome().startsWith(tmpdir())).toBe(true)
+    expect(process.env.WAFFLES_MAC_APP_START).toBe(':') // a no-op, never `open` or launchctl
+    expect(process.env.WAFFLES_READ_OTHER_APPS).toBeUndefined()
+    expect(process.env.WAFFLES_WA_SEND).toBeUndefined()
+    expect(wafflesHome()).not.toBe(join(homedir(), '.waffles'))
+    expect(wafflesHome().startsWith(tmpdir())).toBe(true)
   })
 })
 
 describe('nothing switches itself on but WhatsApp', () => {
-  test('Slack, Teams and email are there, unlinked, and read nothing until connected', async () => {
+  test('Slack, Teams, Discord and email are there, unlinked, and read nothing until connected', async () => {
     const home = tmpHome()
     const bridges = createBridges({ home, whatsapp: false, email: { dataDir: join(home, 'no-mail') } })
-    expect([...bridges.keys()]).toEqual(['slack', 'teams', 'email'])
+    expect([...bridges.keys()]).toEqual(['slack', 'teams', 'discord', 'email'])
     for (const b of bridges.values()) b.start?.()
     await Bun.sleep(50)
     for (const [n, b] of bridges) expect({ n, status: (await b.status()).status }).toEqual({ n, status: 'unlinked' })
@@ -70,20 +71,20 @@ describe('nothing switches itself on but WhatsApp', () => {
     expect(DEFAULT_SETTINGS.sources).toEqual({ yap: true, whatsapp: false, slack: false, teams: false, email: false })
   })
 
-  test('email is only there when asked for (YAP_EMAIL=1; releases, the Mac app included, leave it off)', () => {
+  test('email is only there when asked for (WAFFLES_EMAIL=1; releases, the Mac app included, leave it off)', () => {
     expect(createBridges({ home: tmpHome(), whatsapp: false }).has('email')).toBe(false)
-    process.env.YAP_EMAIL = '1'
-    try { expect(createBridges({ home: tmpHome(), whatsapp: false }).has('email')).toBe(true) } finally { delete process.env.YAP_EMAIL }
+    process.env.WAFFLES_EMAIL = '1'
+    try { expect(createBridges({ home: tmpHome(), whatsapp: false }).has('email')).toBe(true) } finally { delete process.env.WAFFLES_EMAIL }
   })
 })
 
 // The rule itself is only in force on a Mac; elsewhere no app's data is protected.
-describe.if(process.platform === 'darwin')('on a Mac, a node that is not yapping.app\'s', () => {
+describe.if(process.platform === 'darwin')('on a Mac, a node that is not Waffles.app\'s', () => {
   // Without the suite's escape hatches (a given folder lifts the rule). Only
   // paths that never look at the disk run here: a blocked bridge decides
   // before it looks (Bun keeps homedir() even if HOME changes, so a test
   // can't point the default folders somewhere safe).
-  const KEYS = ['YAP_WA_DIR', 'YAP_SLACK_DESKTOP_DIR', 'YAP_TEAMS_DIR', 'YAP_APP', 'YAP_READ_OTHER_APPS', 'YAP_WA_HOLD'] as const
+  const KEYS = ['WAFFLES_WA_DIR', 'WAFFLES_SLACK_DESKTOP_DIR', 'WAFFLES_TEAMS_DIR', 'WAFFLES_APP', 'WAFFLES_READ_OTHER_APPS', 'WAFFLES_WA_HOLD'] as const
   const withRule = async (fn: () => Promise<void>) => {
     const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]))
     for (const k of KEYS) delete process.env[k]
@@ -108,14 +109,14 @@ describe.if(process.platform === 'darwin')('on a Mac, a node that is not yapping
     })
   })
 
-  test('yapping.app\'s own node is not blocked', async () => {
+  test('Waffles.app\'s own node is not blocked', async () => {
     await withRule(async () => {
-      process.env.YAP_APP = '/Applications/yapping.app'
+      process.env.WAFFLES_APP = '/Applications/Waffles.app'
       try {
-        // Teams only: with YAP_TEAMS_APP='' (setup) its status looks at nothing.
+        // Teams only: with WAFFLES_TEAMS_APP='' (setup) its status looks at nothing.
         const bridges = createBridges({ home: tmpHome(), whatsapp: false, slack: false, teams: { mode: 'local' } })
         expect((await bridges.get('teams')!.status()).problem ?? null).toBeNull()
-      } finally { delete process.env.YAP_APP }
+      } finally { delete process.env.WAFFLES_APP }
     })
   })
 })

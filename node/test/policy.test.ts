@@ -11,8 +11,8 @@ import { saveConfig } from '../src/paths'
 import { AGENT_LIMITS, HUMAN_LIMITS, RELATIONSHIP_INSTRUCTIONS, TIERS, checkAgentSend, checkHumanSend, lowestTier } from '../src/policy'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const ALICE = { id: 'p_alice', name: 'Alice' }
 const BOB = { id: 'p_bob', name: 'Bob' }

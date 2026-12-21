@@ -24,13 +24,13 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 15_00
 }
 const freePort = () => { const s = Bun.serve({ port: 0, fetch: () => new Response('') }); const p = s.port!; s.stop(true); return p }
 
-describe('yap slack', () => {
+describe('waffles slack', () => {
   let fake: FakeServer
   let s: FakeSlack
   let home: string
   let port: number
   let daemon: ReturnType<typeof Bun.spawn> | null = null
-  const env = () => ({ ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port), YAP_SERVER: fake.url, YAP_SLACK_API: s.url, YAP_NO_BROWSER: '1', NO_COLOR: '1' })
+  const env = () => ({ ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_SERVER: fake.url, WAFFLES_SLACK_API: s.url, WAFFLES_NO_BROWSER: '1', NO_COLOR: '1' })
   const yap = async (args: string[], input?: string) => {
     const p = Bun.spawn(['bun', CLI, ...args], { env: env(), stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe' })
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])

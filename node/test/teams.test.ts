@@ -18,8 +18,8 @@ import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeGraph, type FakeGraph, type FUser } from './fake-graph'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const DAY = 86400_000
 const SAM: FUser = { id: 'sam-oid', displayName: 'Sam Lee', email: 'sam@contoso.test' }
@@ -278,7 +278,7 @@ describe('the bridge against a pretend Microsoft', () => {
   })
 
   test('is read-only', async () => {
-    await expect(b.send(`tm:${T()}:sam-oid`, 'hi')).rejects.toMatchObject({ code: 'teams_read_only' })
+    expect((b as any).send).toBeUndefined()
   })
 
   test('a revoked sign-in: signed out, places kept', async () => {

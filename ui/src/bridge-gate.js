@@ -1,5 +1,5 @@
 // Can this host link WhatsApp (and Slack)? The directory-listed build
-// (YAP_LISTED_BUILD=1) leaves waffles_bridge out of the MCP tools, and /chats
+// (WAFFLES_LISTED_BUILD=1) leaves waffles_bridge out of the MCP tools, and /chats
 // refuses `bridge` unless hosted WhatsApp is on. Then the sidebar shows no
 // connect buttons at all, rather than ones that fail.
 

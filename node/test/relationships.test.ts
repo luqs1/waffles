@@ -14,8 +14,8 @@ import { quotedJid } from '../src/relationships/whatsapp'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsAppDir, ME, NOW, P, SECRET } from './fake-wa-db'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 let dir: string
 let snap: WaSnapshot

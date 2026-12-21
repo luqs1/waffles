@@ -42,12 +42,12 @@ export const GOOGLE: GmailEndpoints = { auth: 'https://accounts.google.com/o/oau
 // is not a secret for installed apps). From the environment until it is
 // built in.
 export function gmailClient(env = process.env): GmailClient | null {
-  return env.YAP_GMAIL_CLIENT_ID ? { id: env.YAP_GMAIL_CLIENT_ID, ...(env.YAP_GMAIL_CLIENT_SECRET ? { secret: env.YAP_GMAIL_CLIENT_SECRET } : {}) } : null
+  return env.WAFFLES_GMAIL_CLIENT_ID ? { id: env.WAFFLES_GMAIL_CLIENT_ID, ...(env.WAFFLES_GMAIL_CLIENT_SECRET ? { secret: env.WAFFLES_GMAIL_CLIENT_SECRET } : {}) } : null
 }
 
-// Google's endpoints, or a stand-in's (YAP_GMAIL_BASE: tests and the check script against a fake).
+// Google's endpoints, or a stand-in's (WAFFLES_GMAIL_BASE: tests and the check script against a fake).
 export function gmailEndpoints(env = process.env): GmailEndpoints {
-  const b = env.YAP_GMAIL_BASE?.replace(/\/+$/, '')
+  const b = env.WAFFLES_GMAIL_BASE?.replace(/\/+$/, '')
   return b ? { auth: `${b}/auth`, token: `${b}/token`, api: b, revoke: `${b}/revoke` } : GOOGLE
 }
 
@@ -58,7 +58,7 @@ export type GmailOptions = {
   log?: (...a: unknown[]) => void
   fetch?: typeof fetch
   syncMs?: number // how often to ask Gmail what changed (default 60 s)
-  days?: number // how far back a full sync goes (default 365; YAP_MAIL_HISTORY_DAYS)
+  days?: number // how far back a full sync goes (default 365; WAFFLES_MAIL_HISTORY_DAYS)
   concurrency?: number // messages fetched at once (default 5)
 }
 
@@ -348,7 +348,7 @@ export class GmailReader implements MailReader {
   private async full(address: string) {
     const db = this.cache()
     const profile = await this.api(address, 'profile')
-    const days = this.opts.days ?? (process.env.YAP_MAIL_HISTORY_DAYS ? Number(process.env.YAP_MAIL_HISTORY_DAYS) : 365)
+    const days = this.opts.days ?? (process.env.WAFFLES_MAIL_HISTORY_DAYS ? Number(process.env.WAFFLES_MAIL_HISTORY_DAYS) : 365)
     const q = `${days > 0 ? `after:${Math.floor((Date.now() - days * 86400_000) / 1000)} ` : ''}-in:chats`
     const ids: string[] = []
     let page: string | undefined

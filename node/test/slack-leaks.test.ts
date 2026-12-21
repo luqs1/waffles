@@ -44,7 +44,7 @@ const logs: string[] = []
 const events: unknown[] = []
 
 beforeAll(async () => {
-  delete process.env.YAP_SERVER
+  delete process.env.WAFFLES_SERVER
   fake = fakeServer()
   // The desktop cache, with a session token where Slack keeps one and elsewhere.
   const d = fakeDesktopState()
@@ -83,7 +83,7 @@ beforeAll(async () => {
 
   const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-leak-ui-')), 'sidebar.html')
   writeFileSync(uiFile, '<!doctype html><title>Waffles</title>')
-  const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), YAP_HOME: home, YAP_PORT: String(port), YAP_UI: uiFile, YAP_NO_BROWSER: '1', YAP_AGENT: 'claude' }, stderr: 'pipe' })
+  const transport = new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...(process.env as Record<string, string>), WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_UI: uiFile, WAFFLES_NO_BROWSER: '1', WAFFLES_AGENT: 'claude' }, stderr: 'pipe' })
   client = new Client({ name: 'claude-ai', version: 'test' })
   await client.connect(transport)
 }, 30_000)

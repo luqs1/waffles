@@ -68,6 +68,11 @@ export function openStore(home: string) {
     forgetUsers: db.query('delete from users where id like ?'),
     forgetAssists: db.query('delete from assists where chat_id like ?'),
     forgetEvents: db.query('delete from events where json like ?'),
+    forgetChatMsgs: db.query('delete from messages where chat_id = ?'),
+    forgetChat: db.query('delete from chats where id = ?'),
+    forgetChatAssists: db.query('delete from assists where chat_id = ?'),
+    forgetUser: db.query('delete from users where id = ?'),
+    forgetChatEvents: db.query("delete from events where json like ? escape '!'"),
     putChat: db.query('insert into chats (id, json, last_ts) values (?, ?, ?) on conflict(id) do update set json = excluded.json, last_ts = max(chats.last_ts, excluded.last_ts)'),
     msg: db.query<{ json: string }, [string]>('select json from messages where id = ?'),
     putMsg: db.query('insert into messages (id, chat_id, ts, json) values (?, ?, ?, ?) on conflict(id) do update set json = excluded.json'),
@@ -129,6 +134,12 @@ export function openStore(home: string) {
       q.forgetMsgs.run(`${prefix}%`); q.forgetChats.run(`${prefix}%`); q.forgetUsers.run(`${prefix}%`); q.forgetAssists.run(`${prefix}%`)
       q.forgetEvents.run(`%"chatId":"${prefix}%`)
     })(),
+    // One chat and everything of it (a group the person disconnected), by its exact id.
+    forgetChat: (id: string) => db.transaction(() => {
+      q.forgetChatMsgs.run(id); q.forgetChat.run(id); q.forgetChatAssists.run(id)
+      q.forgetChatEvents.run(`%"chatId":${JSON.stringify(id).replace(/[!%_]/g, (c) => `!${c}`)}%`)
+    })(),
+    forgetUser: (id: string) => void q.forgetUser.run(id),
     // Many writes as one: all of them land, or none. Far faster than one commit each.
     tx: <T>(fn: () => T): T => db.transaction(fn)(),
 

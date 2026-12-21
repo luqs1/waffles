@@ -28,10 +28,10 @@ import { accessHint } from '../whatsapp-local'
 import { parseMail } from './mime'
 import { MailError, type MailContent, type MailReader, type MailRow, type MailSession, type Recipient } from './reader'
 
-// The newest V<n> folder under ~/Library/Mail. YAP_MAIL_DIR points somewhere
+// The newest V<n> folder under ~/Library/Mail. WAFFLES_MAIL_DIR points somewhere
 // else (tests point it nowhere, so they never read real mail).
 export function defaultMailDir(env = process.env): string {
-  if (env.YAP_MAIL_DIR) return env.YAP_MAIL_DIR
+  if (env.WAFFLES_MAIL_DIR) return env.WAFFLES_MAIL_DIR
   const base = join(homedir(), 'Library', 'Mail')
   let best = join(base, 'V10'), n = -1
   try {
@@ -119,7 +119,7 @@ export type AppleMailOptions = {
   dataDir?: string // the V10 folder. Tests point this at a fixture.
   ownAddresses?: string[]
   appRunning?: () => boolean | null // tests; default: ask the system
-  // Why this process may not read Mail's folder (mac.ts: on a Mac only yapping.app's node does).
+  // Why this process may not read Mail's folder (mac.ts: on a Mac only Waffles.app's node does).
   blocked?: { code: string; message: string } | null
 }
 
@@ -150,7 +150,7 @@ export class AppleMailReader implements MailReader {
 
   appRunning(): boolean | null {
     if (this.opts.appRunning) return this.opts.appRunning()
-    if (process.platform !== 'darwin' || this.opts.dataDir || process.env.YAP_MAIL_DIR) return null
+    if (process.platform !== 'darwin' || this.opts.dataDir || process.env.WAFFLES_MAIL_DIR) return null
     if (Date.now() - this.app.at < 15_000) return this.app.running
     let running: boolean | null = null
     try { running = Bun.spawnSync(['/usr/bin/pgrep', '-x', 'Mail'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0 } catch {}

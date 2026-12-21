@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- build.sh fills in __VERSION__ and __BUILD__. -->
+<!-- build.sh fills in __VERSION__, __BUILD__ and __NEXT_SIGNER__. -->
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>dev.luqmaan.yapping</string>
+  <key>CFBundleIdentifier</key><string>dev.luqmaan.waffles</string>
   <key>CFBundleName</key><string>Waffles</string>
   <key>CFBundleDisplayName</key><string>Waffles</string>
-  <key>CFBundleExecutable</key><string>yapping</string>
+  <key>CFBundleExecutable</key><string>WafflesApp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -16,16 +16,16 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHumanReadableCopyright</key><string>Waffles reads your chats on this Mac so your AI has the context. It never sends to WhatsApp.</string>
-  <!-- macOS 14+: shown when the system asks whether yapping may read another app's data. -->
+  <key>NSHumanReadableCopyright</key><string>Waffles reads your chats on this Mac so your AI has the context. It only reads WhatsApp: it never sends anything there.</string>
+  <!-- macOS 14+: shown when the system asks whether Waffles may read another app's data. -->
   <key>NSAppDataUsageDescription</key><string>Waffles reads your WhatsApp chats from the WhatsApp app on this Mac, so your AI knows what you and your friends are talking about. It only reads; it never sends.</string>
   <!-- The window shows the node's own page on 127.0.0.1. -->
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key><true/>
   </dict>
-  <!-- A planned change of signer: a code requirement the updater also accepts
-       (see Sources/Updater.swift). Empty: only the current signer. -->
-  <key>YapNextSigner</key><string>__NEXT_SIGNER__</string>
+  <!-- A planned change of signer (a Developer ID, say): a code requirement the
+       updater also accepts (Sources/Updater.swift). Empty: only the current signer. -->
+  <key>WafflesNextSigner</key><string>__NEXT_SIGNER__</string>
 </dict>
 </plist>

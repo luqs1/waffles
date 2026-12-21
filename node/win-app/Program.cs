@@ -1,21 +1,24 @@
-// WafflesApp.exe (was yapping.exe): the Windows tray app (node/win-app). What the Mac app is on a
+// WafflesApp.exe: the Windows tray app (node/win-app). What the Mac app is on a
 // Mac, smaller:
 //
-//   - Runs the node. Starts `yap.exe daemon` (beside this exe) as its child,
+//   - Runs the node. Starts `waffles.exe daemon` (beside this exe) as its child,
 //     window hidden, output appended to daemon.log; starts it again if it
 //     stops (2 s, doubling to 30 s); stops it on Quit. A node for the same
-//     YAP_HOME that it didn't start is left alone.
-//   - A tray icon: who is signed in, connected or not, what WhatsApp is doing
-//     (on Windows: activity only, no message text); Open Waffles, Start at
-//     login, Quit.
+//     WAFFLES_HOME that it didn't start is left alone.
+//   - A tray icon with the Mac menu's rows: the status line, WhatsApp (on
+//     Windows: activity only) and any source that needs you; Open Waffles, the
+//     always-on agent, Pause/Resume; Settings (signed in as, start at login,
+//     update automatically, version, check for updates, about); Quit, which asks.
+//   - Updates itself from the server's waffles-windows.json (class Updater).
 //   - A window: the node's own page (http://127.0.0.1:<port>/) in WebView2.
 //     Links elsewhere open in the browser. Closing it leaves the tray icon.
 //
-// Started at login by the Run entry `yap service install` writes when this
-// exe sits beside yap.exe: `WafflesApp.exe --background` (no window at first).
-// One app per YAP_HOME: opening it again shows the first one's window.
+// Started at login by the Run entry `waffles service install` writes when this
+// exe sits beside waffles.exe: `WafflesApp.exe --background` (no window at first).
+// One app per WAFFLES_HOME: opening it again shows the first one's window.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -28,14 +31,16 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 
-namespace Yapping {
+namespace Waffles {
   static class Config {
-    public static readonly string Home = Path.GetFullPath(Environment.GetEnvironmentVariable("YAP_HOME") is string h && h.Length > 0 ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".yapping")).TrimEnd('\\');
+    // WAFFLES_HOME, or the default: %USERPROFILE%\.waffles (the installer moves it from its old name: Rename.cs).
+    public static readonly string Home = Path.GetFullPath(Environment.GetEnvironmentVariable("WAFFLES_HOME") is string h && h.Length > 0 ? h : WafflesRename.Resolve()).TrimEnd('\\');
+    public static readonly bool IsDefaultHome = Environment.GetEnvironmentVariable("WAFFLES_HOME") is string g && g.Length > 0 ? string.Equals(Path.GetFullPath(g).TrimEnd('\\'), WafflesRename.NewHome, StringComparison.OrdinalIgnoreCase) : true;
     // The same id the node puts in /health (paths.ts homeId: sha256 of the path, 12 hex).
     public static readonly string HomeId = Hex(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Home))).Substring(0, 12);
     public static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
-    public static readonly string Yap = Path.Combine(Dir, "yap.exe");
-    public static int DefaultPort => int.TryParse(Environment.GetEnvironmentVariable("YAP_PORT"), out var p) ? p : 7790;
+    public static readonly string Exe = Path.Combine(Dir, "waffles.exe");
+    public static int DefaultPort => int.TryParse(Environment.GetEnvironmentVariable("WAFFLES_PORT"), out var p) ? p : 7790;
     static string Hex(byte[] b) { var s = new StringBuilder(); foreach (var x in b) s.Append(x.ToString("x2")); return s.ToString(); }
   }
 
@@ -55,7 +60,7 @@ namespace Yapping {
         var b = $"http://127.0.0.1:{port}";
         try {
           var j = json.DeserializeObject(await http.GetStringAsync(b + "/health").ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
-          if (j == null || !(j.TryGetValue("app", out var a) && (a as string == "yapping" || a as string == "waffles")) || (j.TryGetValue("home", out var hm) ? hm as string : null) != Config.HomeId) continue;
+          if (j == null || !(j.TryGetValue("app", out var a) && a as string == "waffles") || (j.TryGetValue("home", out var hm) ? hm as string : null) != Config.HomeId) continue;
           return new Health { Ok = j.TryGetValue("ok", out var ok) && ok is bool o && o, Connected = j.TryGetValue("connected", out var c) && c is bool cc && cc, SignedIn = j.TryGetValue("signedIn", out var s) && s is bool ss && ss, Version = j.TryGetValue("version", out var v) ? v as string ?? "" : "", Base = b };
         } catch { }
       }
@@ -70,9 +75,22 @@ namespace Yapping {
       var j = json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
       return j != null && j.TryGetValue("result", out var r) ? r : null;
     }
+    // The sidebar opens only with the token or a one-time code (node/src/api.ts): ask for a code
+    // (POST /open). null from a node before that; the page it serves then still works.
+    static readonly HttpClient openHttp = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+    public static async Task<string> OpenUrlAsync(string baseUrl) {
+      try {
+        string token = File.ReadAllText(Path.Combine(Config.Home, "local-token")).Trim();
+        var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/open");
+        req.Headers.Add("x-yap-token", token);
+        var res = await openHttp.SendAsync(req).ConfigureAwait(false);
+        var j = new JavaScriptSerializer().DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
+        return j != null && j.TryGetValue("url", out var u) ? u as string : null;
+      } catch { return null; }
+    }
   }
 
-  // `yap daemon` as our child, kept running.
+  // `waffles daemon` as our child, kept running.
   sealed class Node {
     Process proc;
     int backoff = 2000;
@@ -82,18 +100,18 @@ namespace Yapping {
     public void Start(Func<bool> someoneElse) {
       if (stopping || Ours) return;
       if (someoneElse()) { Note = "A Waffles node this app didn't start is running for this folder."; return; }
-      if (!File.Exists(Config.Yap)) { Note = $"yap.exe is missing from {Config.Dir}. Run the installer again."; return; }
+      if (!File.Exists(Config.Exe)) { Note = $"waffles.exe is missing from {Config.Dir}. Run the installer again."; return; }
       Directory.CreateDirectory(Config.Home);
       var log = Path.Combine(Config.Home, "daemon.log");
-      var psi = new ProcessStartInfo(Config.Yap, "daemon") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Config.Home };
-      // The settings `yap service install` was run with (YAP_SERVER and the like), as the supervisor uses them.
+      var psi = new ProcessStartInfo(Config.Exe, "daemon") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Config.Home };
+      // The settings `waffles service install` was run with (WAFFLES_SERVER and the like), as the supervisor uses them.
       try {
         if (new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Path.Combine(Config.Home, "service.json"))) is System.Collections.Generic.Dictionary<string, object> sj
             && sj.TryGetValue("env", out var envObj) && envObj is System.Collections.Generic.Dictionary<string, object> env)
           foreach (var kv in env) if (kv.Value is string v) psi.EnvironmentVariables[kv.Key] = v;
       } catch { }
-      psi.EnvironmentVariables["YAP_HOME"] = Config.Home;
-      psi.EnvironmentVariables["YAP_APP"] = "windows";
+      psi.EnvironmentVariables["WAFFLES_HOME"] = Config.Home;
+      psi.EnvironmentVariables["WAFFLES_APP"] = "windows";
       psi.StandardOutputEncoding = Encoding.UTF8;
       psi.StandardErrorEncoding = Encoding.UTF8;
       try {
@@ -115,6 +133,8 @@ namespace Yapping {
         Note = "";
       } catch (Exception ex) { Note = "Couldn't start the node: " + ex.Message; }
     }
+    // After Pause: run the node again.
+    public void Resume(Func<bool> someoneElse) { stopping = false; backoff = 2000; Start(someoneElse); }
     public void Stop() {
       stopping = true;
       try { if (Ours) { proc.Kill(); proc.WaitForExit(5000); } } catch { }
@@ -135,26 +155,110 @@ namespace Yapping {
       Controls.Add(web);
       FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
     }
+    Task starting;
+    async Task StartBrowser() {
+      // The browser's own data lives with Waffles's, not beside the exe.
+      var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "waffles", "WebView2"));
+      await web.EnsureCoreWebView2Async(env);
+      // Anything that isn't the node's page opens in the browser.
+      web.CoreWebView2.NewWindowRequested += (s, e) => { e.Handled = true; App.OpenInBrowser(e.Uri); };
+      web.CoreWebView2.NavigationStarting += (s, e) => { if (!e.Uri.StartsWith(loaded)) { e.Cancel = true; App.OpenInBrowser(e.Uri); } };
+    }
     public async Task ShowPage(string baseUrl) {
       if (!Visible) Show();
       if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-      // Started hidden (the Run entry, or `yap service install`, which starts us with no window):
+      // Started hidden (the Run entry, or `waffles service install`, which starts us with no window):
       // Windows applies that "hidden" to this process's first ShowWindow, so Show() above can leave
       // the window invisible while WinForms thinks it is visible. Say it again, natively.
       ShowWindow(Handle, 5 /* SW_SHOW */);
       SetForegroundWindow(Handle);
       Activate();
-      if (web.CoreWebView2 == null) {
-        // The browser's own data lives with yapping's, not beside the exe.
-        var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "yapping", "WebView2"));
-        await web.EnsureCoreWebView2Async(env);
-        // Anything that isn't the node's page opens in the browser.
-        web.CoreWebView2.NewWindowRequested += (s, e) => { e.Handled = true; App.OpenInBrowser(e.Uri); };
-        web.CoreWebView2.NavigationStarting += (s, e) => { if (!e.Uri.StartsWith(loaded)) { e.Cancel = true; App.OpenInBrowser(e.Uri); } };
+      // One start for the browser, shared: two quick opens (setup's and the app's own) used to
+      // make two environments, and WebView2 refuses the second ("already initialized with a
+      // different CoreWebView2Environment").
+      if (starting == null || starting.IsFaulted) starting = StartBrowser();
+      await starting;
+      // WAFFLES_WINDOW_URL: another page in the same window, for checks (docs/windows.md: reading WebView2's files while it runs).
+      var page = Environment.GetEnvironmentVariable("WAFFLES_WINDOW_URL") is string u && u.Length > 0 ? u : baseUrl != null ? baseUrl + "/" : null;
+      if (page != null && loaded != page) {
+        loaded = page;
+        // The node's own page: through a one-time link (`loaded` stays the plain base, for the check above).
+        var go = baseUrl != null && page == baseUrl + "/" ? (await LocalApi.OpenUrlAsync(baseUrl)) ?? page : page;
+        web.CoreWebView2.Navigate(go);
       }
-      // YAP_WINDOW_URL: another page in the same window, for checks (docs/windows.md: reading WebView2's files while it runs).
-      var page = Environment.GetEnvironmentVariable("YAP_WINDOW_URL") is string u && u.Length > 0 ? u : baseUrl != null ? baseUrl + "/" : null;
-      if (page != null && loaded != page) { loaded = page; web.CoreWebView2.Navigate(loaded); }
+    }
+  }
+
+  // Updates (what the Mac's Updater.swift does, for Windows). The server publishes
+  // /dl/waffles-windows.json: { version, notes?, setup: { file, sha256 }, … }. The setup that
+  // installed us wrote installed.json with its own SHA-256; a different one on the server is a
+  // newer build. We look a minute after launch and every six hours, download the setup to
+  // %TEMP%, check its SHA-256 against the manifest, and run it with /quiet: it stops this app
+  // and the node, swaps the files and starts the app again. With "Update automatically" on (the
+  // default) that happens while the window is closed; otherwise the menu says "Restart to update".
+  // The notes are kept in update-note.json and shown once after the swap.
+  sealed class Updater {
+    public enum Phase { Idle, Checking, UpToDate, Downloading, Ready, Failed }
+    public Phase State = Phase.Idle;
+    public string Version = "", Error = "";
+    public long Build;
+    public string[] Notes = new string[0];
+    string staged;
+    readonly HttpClient http = new HttpClient() { Timeout = TimeSpan.FromMinutes(5) };
+    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    public Action Changed = () => { };
+    public Func<bool> Quiet = () => true;
+    static string SettingsFile => Path.Combine(Config.Home, "app-settings.json");
+    public static bool Automatic {
+      get { try { var j = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(SettingsFile)) as Dictionary<string, object>; return !(j != null && j.TryGetValue("autoUpdate", out var v) && Equals(v, false)); } catch { return true; } }
+      set { try { File.WriteAllText(SettingsFile, "{\"autoUpdate\":" + (value ? "true" : "false") + "}"); } catch { } }
+    }
+    public static Dictionary<string, object> Installed() { try { return new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Path.Combine(Config.Home, "installed.json"))) as Dictionary<string, object>; } catch { return null; } }
+    // The server the node uses (server-reach.json), else waffles.to.
+    static string Server() {
+      if (Environment.GetEnvironmentVariable("WAFFLES_UPDATE_SERVER") is string u && u.Length > 0) return u.TrimEnd('/');
+      try { foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(Config.Home, "server-reach.json")), "https://[^\"]+")) return m.Value.TrimEnd('/'); } catch { }
+      return "https://waffles.to";
+    }
+    public async Task Check(bool byHand) {
+      if (State == Phase.Checking || State == Phase.Downloading) return;
+      var inst = Installed();
+      // Installed by install.ps1 (no installed.json): only a check by hand moves it to the setup's way.
+      if (inst == null && !byHand) return;
+      State = Phase.Checking; Changed();
+      try {
+        var server = Server();
+        var m = json.DeserializeObject(await http.GetStringAsync(server + "/dl/waffles-windows.json").ConfigureAwait(false)) as Dictionary<string, object>;
+        var setup = m?["setup"] as Dictionary<string, object>;
+        var sha = (setup?["sha256"] as string ?? "").ToLowerInvariant();
+        var file = setup?["file"] as string;
+        Version = m?["version"] as string ?? "";
+        Notes = (m != null && m.TryGetValue("notes", out var n) && n is object[] arr) ? Array.ConvertAll(arr, x => x as string ?? "") : new string[0];
+        if (sha.Length != 64 || string.IsNullOrEmpty(file)) throw new Exception("the server's update file is incomplete");
+        // Newer only: the manifest's build number above the installed one. A manifest without one
+        // (from before build numbers) can't be compared, so it never replaces what is here.
+        long Num(Dictionary<string, object> d) { try { return d != null && d.TryGetValue("build", out var b) ? Convert.ToInt64(b) : 0; } catch { return 0; } }
+        long theirs = Num(m), ours = Num(inst);
+        bool same = inst != null && string.Equals(inst.TryGetValue("setupSha256", out var have) ? have as string : "", sha, StringComparison.OrdinalIgnoreCase);
+        Build = theirs;
+        if (same || theirs == 0 || theirs <= ours) { State = Phase.UpToDate; Changed(); return; }
+        State = Phase.Downloading; Changed();
+        var dir = Path.Combine(Path.GetTempPath(), "Waffles-update"); Directory.CreateDirectory(dir);
+        var dst = Path.Combine(dir, "Waffles-setup-" + sha.Substring(0, 8) + ".exe");
+        var bytes = await http.GetByteArrayAsync(server + "/dl/" + Uri.EscapeDataString(file)).ConfigureAwait(false);
+        string got; using (var h = SHA256.Create()) got = string.Concat(Array.ConvertAll(h.ComputeHash(bytes), b => b.ToString("x2")));
+        if (got != sha) throw new Exception("the download didn't match its checksum");
+        File.WriteAllBytes(dst, bytes);
+        staged = dst; State = Phase.Ready; Changed();
+        if (Automatic && Quiet()) Apply();
+      } catch (Exception x) { Error = x.Message; State = Phase.Failed; Changed(); }
+    }
+    public void Apply() {
+      if (staged == null || !File.Exists(staged)) return;
+      try { File.WriteAllText(Path.Combine(Config.Home, "update-note.json"), json.Serialize(new { version = Version, build = Build, notes = Notes, pending = true, at = DateTime.UtcNow.ToString("o") })); } catch { }
+      var psi = new ProcessStartInfo(staged, "/quiet") { UseShellExecute = false, CreateNoWindow = true };
+      psi.EnvironmentVariables["WAFFLES_HOME"] = Config.Home;
+      try { Process.Start(psi); } catch (Exception x) { Error = x.Message; State = Phase.Failed; Changed(); }
     }
   }
 
@@ -162,37 +266,38 @@ namespace Yapping {
     readonly NotifyIcon tray = new NotifyIcon();
     readonly LocalApi api = new LocalApi();
     readonly Node node = new Node();
-    readonly ToolStripMenuItem who = new ToolStripMenuItem { Enabled = false };
-    readonly ToolStripMenuItem conn = new ToolStripMenuItem { Enabled = false };
-    readonly ToolStripMenuItem wa = new ToolStripMenuItem { Enabled = false };
-    readonly ToolStripMenuItem login = new ToolStripMenuItem("Start at login");
+    readonly Updater updater = new Updater();
+    readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 5000 };
+    readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 60000 };
     MainWindow window;
     Health last;
+    Dictionary<string, object> status, whatsapp;
+    bool paused;
 
     public App(bool background, EventWaitHandle show) {
       tray.Icon = MakeIcon(16);
       tray.Text = "Waffles";
-      var menu = new ContextMenuStrip();
-      menu.Items.Add(who); menu.Items.Add(conn); menu.Items.Add(wa);
-      menu.Items.Add(new ToolStripSeparator());
-      menu.Items.Add("Open Waffles", null, (s, e) => OpenWindow());
-      login.Click += (s, e) => ToggleLogin();
-      menu.Items.Add(login);
-      menu.Items.Add(new ToolStripSeparator());
-      menu.Items.Add("Quit Waffles", null, (s, e) => Quit());
-      menu.Opening += (s, e) => login.Checked = StartsAtLogin();
       tray.ContextMenuStrip = menu;
+      menu.Items.Add("Starting…");
+      menu.Opening += (s, e) => { BuildMenu(); e.Cancel = false; };
       tray.DoubleClick += (s, e) => OpenWindow();
+      // The drawing over the chat apps (WinOverlay.cs): off unless overlay.json turns it on.
+      try { WinOverlay.Start(api); } catch { }
+      tray.BalloonTipClicked += (s, e) => { if (NotePending()) ShowNote(); else OpenWindow(); };
       tray.Visible = true;
-      who.Text = "Starting…";
       node.Start(SomeoneElsesNode);
       timer.Tick += async (s, e) => await Refresh();
       timer.Start();
+      updater.Quiet = () => window == null || window.IsDisposed || !window.Visible;
+      updater.Changed = () => { };
+      updates.Tick += async (s, e) => { updates.Interval = 6 * 3600 * 1000; await updater.Check(false); };
+      updates.Start();
       // Another copy was opened: show our window.
       var ctx = SynchronizationContext.Current;
       new Thread(() => { while (show.WaitOne()) ctx.Post(_ => OpenWindow(), null); }) { IsBackground = true }.Start();
       if (!background) OpenWindow();
+      if (NotePending()) tray.ShowBalloonTip(10000, "Waffles is updated", "Click to see what changed.", ToolTipIcon.Info);
       _ = Refresh();
     }
 
@@ -203,21 +308,141 @@ namespace Yapping {
     }
 
     async Task Refresh() {
-      var h = await api.HealthAsync();
+      var h = paused ? null : await api.HealthAsync();
       last = h;
-      if (h == null) { who.Text = node.Note.Length > 0 ? node.Note : "Starting the node…"; conn.Text = ""; wa.Text = ""; return; }
-      who.Text = h.SignedIn ? "Signed in" : "Not signed in: open Waffles to sign in";
-      conn.Text = h.Connected ? "Connected" : "Not connected to the server yet";
-      try {
-        var s = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" });
-        string st = s?["status"] as string;
-        if (st == "linked") {
-          var imp = s["importing"] as System.Collections.Generic.Dictionary<string, object>;
-          SayActivityOnlyOnce();
-          wa.Text = imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : (s.ContainsKey("activityOnly") && Equals(s["activityOnly"], true)) ? "WhatsApp: activity only (who and when, not the words)" : "WhatsApp: connected";
-        } else wa.Text = "WhatsApp: not connected (on Windows: activity only)";
-      } catch { wa.Text = ""; }
+      if (h == null) { status = null; whatsapp = null; tray.Text = paused ? "Waffles: paused" : "Waffles"; return; }
+      try { status = await api.RpcAsync(h.Base, "status") as Dictionary<string, object>; } catch { status = null; }
+      try { whatsapp = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" }) as Dictionary<string, object>; } catch { whatsapp = null; }
+      if (whatsapp != null && (whatsapp.TryGetValue("status", out var st) ? st as string : null) == "linked") SayActivityOnlyOnce();
       tray.Text = h.Connected ? "Waffles: connected" : "Waffles";
+      PromoteTrayIconOnce();
+    }
+
+    static T Get<T>(Dictionary<string, object> d, string k) where T : class => d != null && d.TryGetValue(k, out var v) ? v as T : null;
+    Dictionary<string, object> Agent => Get<Dictionary<string, object>>(status, "agent");
+
+    // The first line: the one thing to know (as the Mac's menu says it).
+    string StatusLine() {
+      if (paused) return "Paused: nothing is being read";
+      if (last == null) return node.Note.Length > 0 ? node.Note : "Starting…";
+      if (!last.SignedIn) return "Not signed in yet: open Waffles to sign in";
+      var a = Agent;
+      if (a != null && Equals(a.TryGetValue("on", out var on) ? on : null, true) && a.ContainsKey("problem") && a["problem"] is string) return "Agent: needs Claude Code or Codex signed in";
+      return last.Connected ? "Connected" : "Not connected to the server yet";
+    }
+
+    // WhatsApp on Windows: activity only (who and when), said plainly.
+    string WhatsAppLine() {
+      if (last == null || !last.SignedIn) return null;
+      var w = whatsapp;
+      var st = Get<string>(w, "status");
+      var code = Get<string>(Get<Dictionary<string, object>>(w, "error"), "code");
+      if (st == "linked") {
+        var imp = Get<Dictionary<string, object>>(w, "importing");
+        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : "WhatsApp: activity only (who and when, not the words)";
+      }
+      if (code == "wa_not_installed") return "WhatsApp: the app isn't installed";
+      return null; // not connected and nothing wrong: the window's + menu offers it
+    }
+
+    // Slack, Teams, Discord and email, once connected: a line only for one that needs you.
+    IEnumerable<string> OtherSourceLines() {
+      var bridges = Get<Dictionary<string, object>>(status, "bridges");
+      if (bridges == null) yield break;
+      foreach (var (key, name) in new[] { ("slack", "Slack"), ("teams", "Teams"), ("discord", "Discord"), ("email", "Email") }) {
+        var b = Get<Dictionary<string, object>>(bridges, key);
+        if (b == null || Get<string>(b, "status") != "linked") continue;
+        var stalled = Get<string>(Get<Dictionary<string, object>>(b, "stalled"), "code");
+        var imp = Get<Dictionary<string, object>>(b, "import");
+        if (imp != null && imp.TryGetValue("done", out var d) && imp.TryGetValue("total", out var t) && Convert.ToInt32(t) > 0 && Convert.ToInt32(d) < Convert.ToInt32(t)) yield return $"{name}: importing {d} of {t}";
+        else if (stalled != null && stalled.EndsWith("_app_closed")) yield return $"{name}: open {name} so new messages come in";
+        else if (stalled != null || b.ContainsKey("error")) yield return $"{name}: couldn't be read just now";
+      }
+    }
+
+    void BuildMenu() {
+      menu.Items.Clear();
+      ToolStripMenuItem Add(ToolStrip to, string text, Action act = null, bool on = false, bool enabled = true) {
+        var i = new ToolStripMenuItem(text) { Checked = on, Enabled = enabled && act != null };
+        if (act != null) i.Click += (s, e) => act();
+        if (to is ContextMenuStrip c) c.Items.Add(i); else ((ToolStripDropDown)to).Items.Add(i);
+        return i;
+      }
+      var info = new List<string> { StatusLine() };
+      if (WhatsAppLine() is string wl) info.Add(wl);
+      info.AddRange(OtherSourceLines());
+      foreach (var l in info) Add(menu, l);
+      menu.Items.Add(new ToolStripSeparator());
+      if (NotePending()) Add(menu, "Updated: see what changed", ShowNote);
+      if (updater.State == Updater.Phase.Ready) Add(menu, $"Restart to update to Waffles {updater.Version} ({updater.Build})", updater.Apply);
+      Add(menu, "Open Waffles", OpenWindow).Font = new Font(menu.Font, FontStyle.Bold);
+      var a = Agent;
+      if (a != null && last != null && last.SignedIn && !paused) {
+        var digest = a.TryGetValue("digest", out var dg) ? Convert.ToInt32(dg) : 0;
+        if (digest > 0) Add(menu, $"Your agent picked up {digest} thing{(digest == 1 ? "" : "s")}…", OpenWindow);
+        Add(menu, "Always-on agent", ToggleAgent, on: Equals(a.TryGetValue("on", out var on) ? on : null, true));
+      }
+      if (paused) Add(menu, "Resume", Resume); else Add(menu, "Pause", Pause, enabled: node.Ours);
+      menu.Items.Add(new ToolStripSeparator());
+      var settings = new ToolStripMenuItem("Settings");
+      var more = settings.DropDown;
+      var name = Get<string>(Get<Dictionary<string, object>>(status, "user"), "name");
+      if (name != null) Add(more, "Signed in as " + name);
+      Add(more, "Start at login", ToggleLogin, on: StartsAtLogin());
+      Add(more, "Update automatically", () => Updater.Automatic = !Updater.Automatic, on: Updater.Automatic);
+      more.Items.Add(new ToolStripSeparator());
+      Add(more, "Waffles " + AppVersion + (Updater.Installed() is Dictionary<string, object> iv && iv.TryGetValue("build", out var bn) ? $" ({bn})" : ""));
+      switch (updater.State) {
+        case Updater.Phase.Checking: Add(more, "Looking for updates…"); break;
+        case Updater.Phase.Downloading: Add(more, $"Downloading Waffles {updater.Version}…"); break;
+        case Updater.Phase.UpToDate: Add(more, "Up to date"); Add(more, "Check for updates…", () => _ = updater.Check(true)); break;
+        case Updater.Phase.Failed: Add(more, "Couldn't check for updates: " + updater.Error); Add(more, "Check for updates…", () => _ = updater.Check(true)); break;
+        case Updater.Phase.Ready: break;
+        default: Add(more, "Check for updates…", () => _ = updater.Check(true)); break;
+      }
+      Add(more, "About Waffles", ShowAbout);
+      menu.Items.Add(settings);
+      menu.Items.Add(new ToolStripSeparator());
+      Add(menu, "Quit Waffles", Quit);
+    }
+
+    static string AppVersion => typeof(App).Assembly.GetName().Version.ToString(3);
+
+    async void ToggleAgent() {
+      var h = last; if (h == null) return;
+      var on = Equals(Agent?.TryGetValue("on", out var o) == true ? o : null, true);
+      try { await api.RpcAsync(h.Base, "agent", new { op = on ? "off" : "on" }); } catch { }
+      await Refresh();
+    }
+
+    // Pause: the node stops, so nothing is read or sent until Resume (the Mac's Pause).
+    void Pause() { paused = true; node.Stop(); last = null; _ = Refresh(); }
+    void Resume() { paused = false; node.Resume(SomeoneElsesNode); _ = Refresh(); }
+
+    void ShowAbout() {
+      var inst = Updater.Installed();
+      var when = inst != null && inst.TryGetValue("at", out var at) && DateTime.TryParse(at as string, out var t) ? "\nInstalled " + t.ToLocalTime().ToString("d MMMM yyyy, HH:mm") : "";
+      var notes = LastNote();
+      MessageBox.Show($"Waffles {AppVersion}{when}" + (notes.Length > 0 ? "\n\nWhat changed last:\n• " + string.Join("\n• ", notes) : ""), "About Waffles", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    static string NoteFile => Path.Combine(Config.Home, "update-note.json");
+    // Shown once, and only if the build the note was for is the one installed now.
+    static bool NotePending() {
+      try {
+        var t = File.ReadAllText(NoteFile);
+        var b = System.Text.RegularExpressions.Regex.Match(t, "\"build\":(\\d+)").Groups[1].Value;
+        var inst = Updater.Installed();
+        return t.Contains("\"pending\":true") && inst != null && inst.TryGetValue("build", out var ib) && Convert.ToString(ib) == b;
+      } catch { return false; }
+    }
+    static string[] LastNote() {
+      try { var j = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(NoteFile)) as Dictionary<string, object>; return j != null && j["notes"] is object[] a ? Array.ConvertAll(a, x => x as string ?? "") : new string[0]; } catch { return new string[0]; }
+    }
+    void ShowNote() {
+      var notes = LastNote();
+      try { File.WriteAllText(NoteFile, File.ReadAllText(NoteFile).Replace("\"pending\":true", "\"pending\":false")); } catch { }
+      MessageBox.Show(notes.Length > 0 ? "• " + string.Join("\n• ", notes) : "Waffles was updated to the newest version.", "Waffles is updated", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     async void OpenWindow() {
@@ -227,17 +452,31 @@ namespace Yapping {
       if (h == null) { await Task.Delay(1500); var again = await api.HealthAsync(); if (again != null) await window.ShowPage(again.Base); }
     }
 
-    // `yap service install|uninstall`, quietly: it writes or removes the Run entry and leaves what runs alone.
+    // `waffles service install|uninstall`, quietly: it writes or removes the Run entry and leaves what runs alone.
     static bool StartsAtLogin() => Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")?.GetValue(RunName()) != null;
-    static string RunName() => string.Equals(Config.Home, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".yapping"), StringComparison.OrdinalIgnoreCase) ? "yapping" : "yapping-" + Config.HomeId;
+    static string RunName() => Config.IsDefaultHome ? "waffles" : "waffles-" + Config.HomeId;
     void ToggleLogin() {
-      var psi = new ProcessStartInfo(Config.Yap, StartsAtLogin() ? "service uninstall" : "service install") { UseShellExecute = false, CreateNoWindow = true };
-      psi.EnvironmentVariables["YAP_HOME"] = Config.Home;
-      psi.EnvironmentVariables["YAP_SERVICE_QUIET"] = "1";
+      var psi = new ProcessStartInfo(Config.Exe, StartsAtLogin() ? "service uninstall" : "service install") { UseShellExecute = false, CreateNoWindow = true };
+      psi.EnvironmentVariables["WAFFLES_HOME"] = Config.Home;
+      psi.EnvironmentVariables["WAFFLES_SERVICE_QUIET"] = "1";
       try { Process.Start(psi).WaitForExit(15000); } catch { }
     }
 
+    // Quit asks first, as on the Mac: quitting stops the reading.
     void Quit() {
+      if (!File.Exists(Path.Combine(Config.Home, "quit-dont-ask"))) {
+        using (var f = new Form { Text = "Waffles", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(440, 170), Icon = MakeIcon(32), TopMost = true, BackColor = Color.White }) {
+          f.Controls.Add(new Label { Text = "Keep Waffles running?", Font = new Font("Segoe UI Semibold", 12f), Location = new Point(20, 16), AutoSize = true });
+          f.Controls.Add(new Label { Text = "Waffles keeps your chats ready for your AI while it runs in the tray. If you quit, your AI can't see new messages until you open Waffles again.", Font = new Font("Segoe UI", 9.5f), Location = new Point(20, 46), Size = new Size(400, 56) });
+          var again = new CheckBox { Text = "Don't ask again", Location = new Point(20, 128), AutoSize = true };
+          var keep = new Button { Text = "Keep running", DialogResult = DialogResult.Cancel, Location = new Point(220, 122), Size = new Size(104, 30) };
+          var quit = new Button { Text = "Quit", DialogResult = DialogResult.OK, Location = new Point(332, 122), Size = new Size(90, 30) };
+          f.Controls.AddRange(new Control[] { again, keep, quit });
+          f.AcceptButton = keep; f.CancelButton = keep;
+          if (f.ShowDialog() != DialogResult.OK) return;
+          if (again.Checked) try { File.WriteAllText(Path.Combine(Config.Home, "quit-dont-ask"), "1"); } catch { }
+        }
+      }
       timer.Stop();
       node.Stop();
       tray.Visible = false;
@@ -251,21 +490,53 @@ namespace Yapping {
       using (var st = typeof(App).Assembly.GetManifestResourceStream("Waffles.ico")) return new Icon(st, px, px);
     }
 
+    // Windows 11 puts a new tray icon behind the ^ overflow arrow. The Mac's menu-bar item is
+    // always in view, so once (never again, so a person who hides it keeps it hidden) we show
+    // ours beside the clock: the per-user switch Settings › Personalization › Taskbar › Other
+    // system tray icons writes (HKCU\Control Panel\NotifyIconSettings\<id>\IsPromoted). Explorer
+    // creates that key a moment after the icon first appears, so this runs from the refresh.
+    void PromoteTrayIconOnce() {
+      var flag = Path.Combine(Config.Home, "tray-shown");
+      if (File.Exists(flag)) return;
+      try {
+        using (var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", true)) {
+          if (root == null) return;
+          var me = Path.Combine(Config.Dir, "WafflesApp.exe");
+          foreach (var id in root.GetSubKeyNames())
+            using (var k = root.OpenSubKey(id, true)) {
+              if (k == null || !string.Equals(k.GetValue("ExecutablePath") as string, me, StringComparison.OrdinalIgnoreCase)) continue;
+              k.SetValue("IsPromoted", 1, Microsoft.Win32.RegistryValueKind.DWord);
+              File.WriteAllText(flag, DateTime.UtcNow.ToString("o"));
+              return;
+            }
+        }
+      } catch { }
+    }
+
     // Windows' WhatsApp keeps message text encrypted, so Waffles sees who wrote and when, not the words. Said once, plainly.
     public void SayActivityOnlyOnce() {
       var flag = Path.Combine(Config.Home, "win-activity-only-told");
       if (File.Exists(flag)) return;
       try { File.WriteAllText(flag, DateTime.UtcNow.ToString("o")); } catch { }
-      tray.ShowBalloonTip(10000, "WhatsApp on Windows: activity only", "Waffles can see who wrote and when in your WhatsApp chats on this PC, not what they said: WhatsApp for Windows keeps the words encrypted. On a Mac, Waffles reads the words too.", ToolTipIcon.Info);
+      tray.ShowBalloonTip(10000, "WhatsApp on Windows: activity only", "Waffles can see who wrote and when in your WhatsApp chats on this PC, not what they said: WhatsApp for Windows keeps the words encrypted.", ToolTipIcon.Info);
     }
 
     [STAThread]
     static void Main(string[] args) {
+      // `--geometry <app> <out.json> [--names]`: where the chat app's views are, once, as JSON
+      // (WinGeometry.cs; frames only, the chat's name only with --names). For checks and the overlay's tests.
+      if (args.Length >= 3 && args[0] == "--geometry") {
+        var g = WinGeometry.Read(args[1]);
+        File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(g.ToJson(Array.IndexOf(args, "--names") >= 0)));
+        return;
+      }
+      if (args.Length >= 3 && args[0] == "--overlay-render") { WinOverlay.RenderMock(args[1], args[2]); return; }
       bool background = Array.IndexOf(args, "--background") >= 0;
-      using (var mutex = new Mutex(true, "Local\\yapping-" + Config.HomeId, out bool first))
-      using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\yapping-show-" + Config.HomeId)) {
+      using (var mutex = new Mutex(true, "Local\\waffles-" + Config.HomeId, out bool first))
+      using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\waffles-show-" + Config.HomeId)) {
+        WafflesRename.MoveLocalData(null);
         if (!first) { show.Set(); return; }
-        // `yap service uninstall` and the installer find us here (node/src/service.ts appFile).
+        // `waffles service uninstall` and the installer find us here (node/src/service.ts appFile).
         try { Directory.CreateDirectory(Config.Home); File.WriteAllText(Path.Combine(Config.Home, "app.json"), $"{{\"pid\":{Process.GetCurrentProcess().Id}}}"); } catch { }
         // WebView2's loader, where the build puts it.
         var loader = Path.Combine(Config.Dir, "runtimes", "win-x64", "native");

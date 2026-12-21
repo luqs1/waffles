@@ -23,7 +23,7 @@ export type Envelope = { from: string; nonce: string; box: string }
 export const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64')
 export const unb64 = (s: string) => new Uint8Array(Buffer.from(s, 'base64'))
 
-// Load ~/.yapping/keys.json, or make it (mode 600) the first time.
+// Load ~/.waffles/keys.json, or make it (mode 600) the first time.
 export function loadKeys(home: string): Keys {
   ensureHome(home)
   const path = join(home, 'keys.json')

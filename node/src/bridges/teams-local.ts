@@ -54,7 +54,7 @@ export const TEAMS_LOCAL_HISTORY_DAYS = 365
 
 // The EBWebView folders where the new Teams client keeps its profiles.
 export function teamsWebViewRoots(env = process.env, platform: string = process.platform): string[] {
-  if (env.YAP_TEAMS_DIR) return []
+  if (env.WAFFLES_TEAMS_DIR) return []
   if (platform === 'darwin') return [join(homedir(), 'Library', 'Containers', 'com.microsoft.teams2', 'Data', 'Library', 'Application Support', 'Microsoft', 'MSTeams', 'EBWebView')]
   if (platform === 'win32') {
     const local = env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
@@ -69,7 +69,7 @@ export function teamsWebViewRoots(env = process.env, platform: string = process.
 // Every Teams IndexedDB folder on this computer. On a Mac this looks inside
 // Teams' container: only call it when the person asked for Teams.
 export function discoverTeamsCaches(env = process.env, platform: string = process.platform): string[] {
-  if (env.YAP_TEAMS_DIR) return env.YAP_TEAMS_DIR.split(/[,;]/).filter((d) => existsSync(d))
+  if (env.WAFFLES_TEAMS_DIR) return env.WAFFLES_TEAMS_DIR.split(/[,;]/).filter((d) => existsSync(d))
   const out: string[] = []
   for (const root of teamsWebViewRoots(env, platform)) {
     let profiles: string[] = []
@@ -89,7 +89,7 @@ export function discoverTeamsCaches(env = process.env, platform: string = proces
 
 // Is the new Teams app installed? Looks only at the app itself (no prompt).
 export function teamsAppInstalled(env = process.env, platform: string = process.platform): boolean {
-  if (env.YAP_TEAMS_APP !== undefined) return !!env.YAP_TEAMS_APP && existsSync(env.YAP_TEAMS_APP)
+  if (env.WAFFLES_TEAMS_APP !== undefined) return !!env.WAFFLES_TEAMS_APP && existsSync(env.WAFFLES_TEAMS_APP)
   if (platform === 'darwin') return existsSync('/Applications/Microsoft Teams.app') || existsSync(join(homedir(), 'Applications', 'Microsoft Teams.app'))
   if (platform === 'win32') return teamsWebViewRoots(env, platform).length > 0
   return false
@@ -105,7 +105,7 @@ export type TeamsLocalOptions = {
   yieldMs?: number
   appRunning?: () => boolean | null // is Teams running? (tests; default: ask the system)
   // Why this process may not read other apps' protected folders (../mac.ts), or
-  // null. On a Mac only yapping.app's node reads Teams' container.
+  // null. On a Mac only Waffles.app's node reads Teams' container.
   blocked?: { code: string; message: string } | null
 }
 
@@ -164,6 +164,7 @@ function horizonOf(c: Record<string, unknown>): number | null {
 
 export class TeamsLocalBridge implements Bridge {
   readonly network = 'teams' as const
+  readonly source = 'professional' as const // how connecting it looks (./choice.ts)
   private dir: string
   private stateFile: string
   private log: (...a: unknown[]) => void
@@ -292,7 +293,7 @@ export class TeamsLocalBridge implements Bridge {
 
   private appRunning(): boolean | null {
     if (this.opts.appRunning) return this.opts.appRunning()
-    if (this.opts.dirs || process.env.YAP_TEAMS_DIR || (process.platform !== 'darwin' && process.platform !== 'win32')) return null
+    if (this.opts.dirs || process.env.WAFFLES_TEAMS_DIR || (process.platform !== 'darwin' && process.platform !== 'win32')) return null
     if (Date.now() - this.app.at < 15_000) return this.app.running
     let running: boolean | null = null
     try {
@@ -586,10 +587,6 @@ export class TeamsLocalBridge implements Bridge {
     this.saveState({ pending: { days: o.days === null ? 0 : o.days ?? this.opts.historyDays ?? TEAMS_LOCAL_HISTORY_DAYS } })
     void this.poll(true)
     return { total: 0 }
-  }
-
-  async send(): Promise<{ id: string; ts: number }> {
-    throw new LocalError('teams_read_only', 'Waffles only reads Teams. Reply in Teams itself.')
   }
 }
 

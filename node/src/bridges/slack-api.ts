@@ -6,10 +6,10 @@
 // waits as long as Slack asks before trying again. Tokens are sent as a
 // Bearer header and never logged; errors come back as plain English.
 //
-// The base URL is YAP_SLACK_API (tests point it at a fake server; the suite
+// The base URL is WAFFLES_SLACK_API (tests point it at a fake server; the suite
 // points it nowhere by default, test/setup.ts), else https://slack.com/api/.
 
-export const defaultSlackApi = (env = process.env) => env.YAP_SLACK_API || 'https://slack.com/api/'
+export const defaultSlackApi = (env = process.env) => env.WAFFLES_SLACK_API || 'https://slack.com/api/'
 
 // Slack's tiers, as the least time between two calls of one method (ms).
 // Tier 2: 20+ a minute, Tier 3: 50+, Tier 4: 100+. We stay under each.

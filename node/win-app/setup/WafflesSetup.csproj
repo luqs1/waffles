@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Waffles-setup.exe: the Windows installer people download from the site.
-       One file: the node (yap.exe) and the tray app (WafflesApp.exe + WebView2)
+       One file: the node (waffles.exe) and the tray app (WafflesApp.exe + WebView2)
        ride inside as payload.zip, which build.sh makes first. Per-user, no
        administrator: the same steps as install.ps1, with a window instead of
        a terminal. .NET Framework 4.8, so nothing else to install. -->
@@ -23,6 +23,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../Waffles.ico" LogicalName="Waffles.ico" />
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
+    <Compile Include="../Rename.cs" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.IO.Compression" />

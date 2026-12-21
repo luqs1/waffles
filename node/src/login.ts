@@ -30,8 +30,8 @@ export type PendingLogin = {
 }
 
 export function openInBrowser(url: string) {
-  // Tests and headless runs say YAP_NO_BROWSER=1.
-  if (process.env.YAP_NO_BROWSER) return
+  // Tests and headless runs say WAFFLES_NO_BROWSER=1.
+  if (process.env.WAFFLES_NO_BROWSER) return
   // Linux: xdg-open, when there's a desktop to open it on. Headless, the
   // caller has already printed the link.
   // Windows: the default browser, through the shell's URL handler (`start`

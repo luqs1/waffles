@@ -33,7 +33,7 @@
 //
 // Channels: by default only the ones the person takes part in (they wrote
 // there, were @mentioned, or replied in a thread) are brought in; DMs and
-// group DMs always are. YAP_SLACK_CHANNELS=all brings in every channel they
+// group DMs always are. WAFFLES_SLACK_CHANNELS=all brings in every channel they
 // are a member of.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
@@ -61,14 +61,14 @@ export type SlackOptions = {
   socket?: boolean // use Socket Mode when there is an app-level token (default true)
   listEveryMs?: number // how often to look for new conversations (default 10 minutes)
   // The Slack desktop app's data folder. Default: found by itself
-  // (YAP_SLACK_DESKTOP_DIR overrides); null: don't use it.
+  // (WAFFLES_SLACK_DESKTOP_DIR overrides); null: don't use it.
   desktopDir?: string | null
   desktopPollMs?: number // how often to look at its files (default 2 s)
   desktopMinGapMs?: number // and at most this often decode them (default 4 s)
   appRunning?: () => boolean | null // is the Slack app running? (tests; default: ask the system)
   // Why this process may not read other apps' protected folders (mac.ts), or
   // null. Only the App Store build keeps Slack's data in one; then only
-  // yapping.app's node reads it, and other processes offer the app route.
+  // Waffles.app's node reads it, and other processes offer the app route.
   blocked?: { code: string; message: string } | null
 }
 
@@ -127,6 +127,8 @@ const IGNORED = new Set(['channel_join', 'channel_leave', 'channel_topic', 'chan
 
 export class SlackBridge implements Bridge {
   readonly network = 'slack' as const
+  // How connecting it looks (./choice.ts).
+  readonly source = 'professional' as const
   private dir: string
   private stateFile: string
   private tokenFile: string
@@ -187,7 +189,7 @@ export class SlackBridge implements Bridge {
   }
   multiTeam() { return this.allTeams().size > 1 }
   private accountLine(): string | null { const t = [...this.allTeams().values()]; return t.length ? t.join(', ') : null }
-  // Reading the Slack app's own files here: on a Mac only yapping.app's node
+  // Reading the Slack app's own files here: on a Mac only Waffles.app's node
   // does (mac.ts), so a blocked node never even looks for them; it can still
   // use the app route (a token: Slack's API, not another app's files).
   private get desktopOn() { return !!this.state.desktop?.enabled && !this.opts.blocked }
@@ -217,7 +219,7 @@ export class SlackBridge implements Bridge {
   // Is the Slack app running? Its cache only changes while it is. Null: can't tell.
   private appRunning(): boolean | null {
     if (this.opts.appRunning) return this.opts.appRunning()
-    if (process.platform !== 'darwin' || process.env.YAP_SLACK_DESKTOP_DIR || this.opts.desktopDir) return null
+    if (process.platform !== 'darwin' || process.env.WAFFLES_SLACK_DESKTOP_DIR || this.opts.desktopDir) return null
     if (Date.now() - this.app.at < 15_000) return this.app.running
     let running: boolean | null = null
     try { running = Bun.spawnSync(['/usr/bin/pgrep', '-x', 'Slack'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0 } catch {}
@@ -290,15 +292,15 @@ export class SlackBridge implements Bridge {
   unheld() { if (this.st.waiting) this.setStatus({ waiting: null }) }
 
   get channelsScope(): 'involved' | 'all' {
-    return this.opts.channels || (process.env.YAP_SLACK_CHANNELS === 'all' ? 'all' : 'involved')
+    return this.opts.channels || (process.env.WAFFLES_SLACK_CHANNELS === 'all' ? 'all' : 'involved')
   }
   bounds() {
     const env = (k: string) => { const v = process.env[k]; return v === undefined || v === '' ? undefined : /^all$/i.test(v) ? 0 : Number(v) }
     const pick = (...v: (number | undefined)[]) => { for (const x of v) if (x !== undefined && Number.isFinite(x) && x >= 0) return Math.floor(x); return undefined }
     const b = this.state.bounds
     return {
-      days: pick(b?.days, this.opts.historyDays, env('YAP_SLACK_HISTORY_DAYS')) ?? SLACK_HISTORY_DAYS,
-      perChat: pick(b?.perChat, this.opts.historyPerChat, env('YAP_SLACK_HISTORY_PER_CHAT')) ?? 1000,
+      days: pick(b?.days, this.opts.historyDays, env('WAFFLES_SLACK_HISTORY_DAYS')) ?? SLACK_HISTORY_DAYS,
+      perChat: pick(b?.perChat, this.opts.historyPerChat, env('WAFFLES_SLACK_HISTORY_PER_CHAT')) ?? 1000,
     }
   }
   tokenOf(team: string) { return this.tokens[team] }
@@ -485,10 +487,6 @@ export class SlackBridge implements Bridge {
     this.save(true)
     for (const r of this.runners.values()) r.wake()
     return { total }
-  }
-
-  send(_chatId: string, _text: string): Promise<{ id: string; ts: number }> {
-    return Promise.reject(new BridgeError('slack_read_only', 'Waffles only reads Slack for now. Reply in Slack itself.'))
   }
 }
 

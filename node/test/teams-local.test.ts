@@ -16,8 +16,8 @@ import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { idbPut, writeIndexedDb, type IdbDbSpec } from './fixtures/idb-writer'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const T = '11111111-2222-3333-4444-555555555555'
 const ME = 'me-oid'
@@ -99,18 +99,18 @@ describe('Teams message HTML from the client', () => {
 
 describe('choosing the Teams bridge', () => {
   test('local where the app is installed, Graph otherwise, or as asked', () => {
-    expect(teamsMode({}, { YAP_TEAMS_APP: '' })).toBe('graph')
-    expect(teamsMode({}, { YAP_TEAMS_APP: import.meta.dir })).toBe('local')
-    expect(teamsMode({}, { YAP_TEAMS_APP: import.meta.dir, YAP_TEAMS_MODE: 'graph' })).toBe('graph')
+    expect(teamsMode({}, { WAFFLES_TEAMS_APP: '' })).toBe('graph')
+    expect(teamsMode({}, { WAFFLES_TEAMS_APP: import.meta.dir })).toBe('local')
+    expect(teamsMode({}, { WAFFLES_TEAMS_APP: import.meta.dir, WAFFLES_TEAMS_MODE: 'graph' })).toBe('graph')
     expect(teamsMode({ mode: 'local' }, {})).toBe('local')
-    expect(teamsAppInstalled({ YAP_TEAMS_APP: '' })).toBe(false)
+    expect(teamsAppInstalled({ WAFFLES_TEAMS_APP: '' })).toBe(false)
     const home = mkdtempSync(join(tmpdir(), 'yap-teams-'))
     expect(createBridges({ home, whatsapp: false, teams: { mode: 'local', local: { dirs: [] } } }).get('teams')).toBeInstanceOf(TeamsLocalBridge)
   })
   test('finds caches under every WebView2 profile, Teams origins only', () => {
     const dir = cacheDir()
     seed(dir)
-    expect(discoverTeamsCaches({ YAP_TEAMS_DIR: `${dir},/nowhere` })).toEqual([dir])
+    expect(discoverTeamsCaches({ WAFFLES_TEAMS_DIR: `${dir},/nowhere` })).toEqual([dir])
     expect(describeTeamsCache(dir).databases.map((d) => d.name)).toEqual(['Teams:replychain-manager:react-web-client:<tenant>:<user>:en-us', 'Teams:conversation-manager:react-web-client:<tenant>:<user>:en-us', 'Teams:profiles:react-web-client:<tenant>:<user>:en-us'])
   })
 })
@@ -212,11 +212,11 @@ describe('the local bridge', () => {
     const closed = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [dir], pollMs: 600_000, appRunning: () => false })
     await closed.link()
     await until(async () => (await closed.status()).stalled?.code === 'teams_app_closed', 'stalled')
-    await expect(closed.send()).rejects.toMatchObject({ code: 'teams_read_only' })
+    expect((closed as any).send).toBeUndefined()
     await closed.stop()
   })
 
-  test('on a Mac, only yapping.app reads Teams: any other process says so and reads nothing', async () => {
+  test('on a Mac, only Waffles.app reads Teams: any other process says so and reads nothing', async () => {
     const blocked = { code: 'teams_needs_app', message: 'On a Mac, Teams comes in through Waffles for Mac.' }
     const br = new TeamsLocalBridge({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), dirs: [dir], pollMs: 600_000, blocked })
     expect(await br.status()).toMatchObject({ status: 'unlinked', available: false, error: { code: 'teams_needs_app' } })
@@ -228,15 +228,15 @@ describe('the local bridge', () => {
     expect(got).toHaveLength(0)
     // createBridges applies the rule by itself (here: not a Mac app, no folder given).
     const { createBridges: cb } = await import('../src/bridges')
-    const saved = { dir: process.env.YAP_TEAMS_DIR, wa: process.env.YAP_WA_DIR }
-    delete process.env.YAP_TEAMS_DIR
-    delete process.env.YAP_WA_DIR
+    const saved = { dir: process.env.WAFFLES_TEAMS_DIR, wa: process.env.WAFFLES_WA_DIR }
+    delete process.env.WAFFLES_TEAMS_DIR
+    delete process.env.WAFFLES_WA_DIR
     try {
       const t = cb({ home: mkdtempSync(join(tmpdir(), 'yap-teams-')), whatsapp: false, teams: { mode: 'local' } }).get('teams')!
-      if (process.platform === 'darwin' && !process.env.YAP_APP && process.env.YAP_READ_OTHER_APPS !== '1') expect(t.current!()).toMatchObject({ status: 'unlinked', error: { code: 'teams_needs_app' } })
+      if (process.platform === 'darwin' && !process.env.WAFFLES_APP && process.env.WAFFLES_READ_OTHER_APPS !== '1') expect(t.current!()).toMatchObject({ status: 'unlinked', error: { code: 'teams_needs_app' } })
     } finally {
-      process.env.YAP_TEAMS_DIR = saved.dir
-      process.env.YAP_WA_DIR = saved.wa
+      process.env.WAFFLES_TEAMS_DIR = saved.dir
+      process.env.WAFFLES_WA_DIR = saved.wa
     }
   })
 

@@ -1,8 +1,8 @@
-// One reader of other apps' data on a Mac (src/mac.ts): only yapping.app's
+// One reader of other apps' data on a Mac (src/mac.ts): only Waffles.app's
 // node reads WhatsApp's files. `waffles mcp` with the app installed only ever
 // proxies, starting the app when it isn't running; it never runs the node
 // itself. Nothing here starts the real app or reads the real WhatsApp: the
-// "app" is test/fake-app-node.ts, started through YAP_MAC_APP_START.
+// "app" is test/fake-app-node.ts, started through WAFFLES_MAC_APP_START.
 
 import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
@@ -17,6 +17,7 @@ import { APP_DOWN, openBackend } from '../src/mcp'
 import { findMacApp, macosMajor, otherAppsBlock, type MacApp } from '../src/mac'
 import { createRelationships } from '../src/relationships'
 import { localToken, saveApiPort } from '../src/paths'
+import { APP_EXECUTABLE } from '../src/rename-migrate'
 import { fakeWhatsApp } from './fake-wa-local'
 
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
@@ -26,12 +27,12 @@ afterAll(async () => { for (const c of cleanups.reverse()) await c() })
 
 const home = (label = 'mac') => mkdtempSync(join(tmpdir(), `yap-${label}-`))
 const freePort = () => { const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() }); const p = s.port!; s.stop(true); return p }
-// A folder that looks like yapping.app to findMacApp (it is never started).
+// A folder that looks like Waffles.app to findMacApp (it is never started).
 function fakeBundle() {
-  const b = join(home('bundle'), 'yapping.app')
+  const b = join(home('bundle'), 'Waffles.app')
   mkdirSync(join(b, 'Contents', 'MacOS'), { recursive: true })
-  writeFileSync(join(b, 'Contents', 'MacOS', 'yapping'), '#!/bin/sh\nexit 1\n')
-  chmodSync(join(b, 'Contents', 'MacOS', 'yapping'), 0o755)
+  writeFileSync(join(b, 'Contents', 'MacOS', APP_EXECUTABLE), '#!/bin/sh\nexit 1\n')
+  chmodSync(join(b, 'Contents', 'MacOS', APP_EXECUTABLE), 0o755)
   return b
 }
 const starts = (h: string) => (existsSync(join(h, 'fake-app-starts')) ? readFileSync(join(h, 'fake-app-starts'), 'utf8').trim().split('\n').filter(Boolean).length : 0)
@@ -56,12 +57,12 @@ describe('who may read other apps\' data', () => {
     const mac = (env: Record<string, string>) => otherAppsBlock({ platform: 'darwin', env })
     expect(mac({})?.code).toBe('wa_needs_app')
     expect(mac({})?.message).toContain('/add')
-    expect(mac({ YAP_APP: '/Applications/yapping.app' })).toBeNull()
-    expect(mac({ YAP_WA_DIR: '/tmp/fixture' })).toBeNull()
+    expect(mac({ WAFFLES_APP: '/Applications/Waffles.app' })).toBeNull()
+    expect(mac({ WAFFLES_WA_DIR: '/tmp/fixture' })).toBeNull()
     expect(otherAppsBlock({ platform: 'darwin', env: {}, explicitDir: true })).toBeNull()
-    expect(mac({ YAP_READ_OTHER_APPS: '1' })).toBeNull()
+    expect(mac({ WAFFLES_READ_OTHER_APPS: '1' })).toBeNull()
     // The app holds its node back until the person has chosen (Permissions.swift).
-    expect(mac({ YAP_APP: '/Applications/yapping.app', YAP_WA_HOLD: '1' })?.code).toBe('wa_needs_access')
+    expect(mac({ WAFFLES_APP: '/Applications/Waffles.app', WAFFLES_WA_HOLD: '1' })?.code).toBe('wa_needs_access')
     // Not a Mac: no such protection, nothing to gate.
     expect(otherAppsBlock({ platform: 'linux', env: {} })).toBeNull()
   })
@@ -78,7 +79,7 @@ describe('who may read other apps\' data', () => {
   test('a blocked WhatsApp bridge never reads, links, imports or remembers "off"', async () => {
     const h = home('blocked')
     const wa = fakeWhatsApp(join(h, 'wa')) // readable data right there: still not read
-    const b = new WhatsAppLocalBridge({ home: h, dataDir: wa.dir, account: { jid: '440000000001@s.whatsapp.net' }, send: false, pollMs: 10, blocked: { code: 'wa_needs_app', message: 'needs the app' } })
+    const b = new WhatsAppLocalBridge({ home: h, dataDir: wa.dir, account: { jid: '440000000001@s.whatsapp.net' }, pollMs: 10, blocked: { code: 'wa_needs_app', message: 'needs the app' } })
     const got: unknown[] = []
     b.onBatch(() => { got.push(1); return true })
     b.start()
@@ -93,7 +94,7 @@ describe('who may read other apps\' data', () => {
   })
 
   test.skipIf(process.platform !== 'darwin')('a node that isn\'t the app\'s gets a blocked bridge on a Mac', () => {
-    withEnv({ YAP_WA_DIR: undefined, YAP_APP: undefined, YAP_READ_OTHER_APPS: undefined }, () => {
+    withEnv({ WAFFLES_WA_DIR: undefined, WAFFLES_APP: undefined, WAFFLES_READ_OTHER_APPS: undefined }, () => {
       const b = createBridges({ home: home('gate'), whatsapp: { mode: 'local' } }).get('whatsapp')!
       // current() of a blocked bridge looks at nothing on disk.
       expect(b.current!()).toMatchObject({ status: 'unlinked', problem: 'wa_needs_app', available: false })
@@ -106,29 +107,29 @@ describe('who may read other apps\' data', () => {
   })
 })
 
-describe('finding yapping.app', () => {
-  test('YAP_MAC_APP names it, or none', () => {
+describe('finding Waffles.app', () => {
+  test('WAFFLES_MAC_APP names it, or none', () => {
     const b = fakeBundle()
-    expect(findMacApp(home(), { platform: 'darwin', env: { YAP_MAC_APP: b } })).toMatchObject({ bundle: b, executable: join(b, 'Contents', 'MacOS', 'yapping'), agent: null })
-    expect(findMacApp(home(), { platform: 'darwin', env: { YAP_MAC_APP: 'none' } })).toBeNull()
-    expect(findMacApp(home(), { platform: 'darwin', env: { YAP_MAC_APP: join(home(), 'missing.app') } })).toBeNull()
-    expect(findMacApp(home(), { platform: 'linux', env: { YAP_MAC_APP: b } })).toBeNull()
+    expect(findMacApp(home(), { platform: 'darwin', env: { WAFFLES_MAC_APP: b } })).toMatchObject({ bundle: b, executable: join(b, 'Contents', 'MacOS', APP_EXECUTABLE), agent: null })
+    expect(findMacApp(home(), { platform: 'darwin', env: { WAFFLES_MAC_APP: 'none' } })).toBeNull()
+    expect(findMacApp(home(), { platform: 'darwin', env: { WAFFLES_MAC_APP: join(home(), 'missing.app') } })).toBeNull()
+    expect(findMacApp(home(), { platform: 'linux', env: { WAFFLES_MAC_APP: b } })).toBeNull()
   })
 })
 
-// These start processes the Mac way (/bin/sleep, a fake yapping.app): not on Windows, which has no yapping.app.
-describe.skipIf(process.platform === 'win32')('yap mcp with yapping.app: proxy only', () => {
+// These start processes the Mac way (/bin/sleep, a fake Waffles.app): not on Windows, which has no Waffles.app.
+describe.skipIf(process.platform === 'win32')('yap mcp with Waffles.app: proxy only', () => {
   const log = () => {}
-  const app: MacApp = { bundle: '/nowhere/yapping.app', executable: '/nowhere/yapping.app/Contents/MacOS/yapping', agent: null }
+  const app: MacApp = { bundle: '/nowhere/Waffles.app', executable: `/nowhere/Waffles.app/Contents/MacOS/${APP_EXECUTABLE}`, agent: null }
   let saved: string | undefined
-  afterEach(() => { if (saved === undefined) delete process.env.YAP_PORT; else process.env.YAP_PORT = saved })
-  const usePort = () => { saved = process.env.YAP_PORT; const p = freePort(); process.env.YAP_PORT = String(p); return p }
+  afterEach(() => { if (saved === undefined) delete process.env.WAFFLES_PORT; else process.env.WAFFLES_PORT = saved })
+  const usePort = () => { saved = process.env.WAFFLES_PORT; const p = freePort(); process.env.WAFFLES_PORT = String(p); return p }
 
   function fakeLaunch(h: string, env: Record<string, string> = {}) {
     let n = 0
     const launch = () => {
       n++
-      const p = Bun.spawn([process.execPath, join(import.meta.dir, 'fake-app-node.ts')], { env: { ...process.env, YAP_HOME: h, ...env }, stdio: ['ignore', 'ignore', 'inherit'] })
+      const p = Bun.spawn([process.execPath, join(import.meta.dir, 'fake-app-node.ts')], { env: { ...process.env, WAFFLES_HOME: h, ...env }, stdio: ['ignore', 'ignore', 'inherit'] })
       cleanups.push(() => p.kill())
       return true
     }
@@ -150,7 +151,7 @@ describe.skipIf(process.platform === 'win32')('yap mcp with yapping.app: proxy o
   test('the app already running: plain proxy, nothing started', async () => {
     const h = home('app-up')
     const port = usePort()
-    const p = Bun.spawn([process.execPath, join(import.meta.dir, 'fake-app-node.ts')], { env: { ...process.env, YAP_HOME: h, FAKE_APP_PORT: String(port) }, stdio: ['ignore', 'ignore', 'inherit'] })
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, 'fake-app-node.ts')], { env: { ...process.env, WAFFLES_HOME: h, FAKE_APP_PORT: String(port) }, stdio: ['ignore', 'ignore', 'inherit'] })
     cleanups.push(() => p.kill())
     for (let i = 0; i < 80 && !existsSync(join(h, 'api.json')); i++) await Bun.sleep(50)
     let launched = 0
@@ -185,13 +186,13 @@ describe.skipIf(process.platform === 'win32')('yap mcp with yapping.app: proxy o
     expect(ranANode(h)).toBe(false)
   }, 15000)
 
-  test('over stdio, as Claude runs it: tools answer from the app\'s node', async () => {
+  test.skipIf(process.platform !== 'darwin')('over stdio, as Claude runs it: tools answer from the app\'s node', async () => {
     const h = home('stdio')
     const port = freePort()
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [CLI, 'mcp'],
-      env: { ...(process.env as Record<string, string>), YAP_HOME: h, YAP_PORT: String(port), YAP_NO_BROWSER: '1', YAP_MAC_APP: fakeBundle(), YAP_MAC_APP_START: FAKE_APP },
+      env: { ...(process.env as Record<string, string>), WAFFLES_HOME: h, WAFFLES_PORT: String(port), WAFFLES_NO_BROWSER: '1', WAFFLES_MAC_APP: fakeBundle(), WAFFLES_MAC_APP_START: FAKE_APP },
       stderr: 'pipe',
     })
     let stderr = ''
@@ -221,14 +222,14 @@ describe.skipIf(process.platform === 'win32')('one node per home', () => {
     cleanups.push(() => holder.kill())
     saveApiPort(h, port)
     writeFileSync(join(h, 'api.json'), JSON.stringify({ port, pid: holder.pid }))
-    const r = await withEnv({ YAP_PORT: String(port) }, () => claimApi({ node: () => null, token: localToken(h), home: h }))
+    const r = await withEnv({ WAFFLES_PORT: String(port) }, () => claimApi({ node: () => null, token: localToken(h), home: h }))
     expect(r).toEqual({ running: `http://127.0.0.1:${port}`, busy: true })
   }, 15000)
 
-  test('yap daemon on a Mac with the app points at the app instead', () => {
-    const r = Bun.spawnSync([process.execPath, CLI, 'daemon'], { env: { ...process.env, YAP_HOME: home('daemon'), YAP_MAC_APP: fakeBundle(), YAP_APP: '' }, stdout: 'pipe', stderr: 'pipe' })
+  test.skipIf(process.platform !== 'darwin')('waffles daemon on a Mac with the app points at the app instead', () => {
+    const r = Bun.spawnSync([process.execPath, CLI, 'daemon'], { env: { ...process.env, WAFFLES_HOME: home('daemon'), WAFFLES_MAC_APP: fakeBundle(), WAFFLES_APP: '' }, stdout: 'pipe', stderr: 'pipe' })
     if (process.platform !== 'darwin') return
     expect(r.exitCode).toBe(1)
-    expect(r.stderr.toString()).toContain('yapping.app runs the node')
+    expect(r.stderr.toString()).toContain('Waffles.app runs the node')
   })
 })

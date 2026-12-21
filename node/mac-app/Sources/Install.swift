@@ -1,27 +1,22 @@
 // Putting Waffles where it belongs, once, without the install line.
 //
-// Three ways the app can find itself somewhere it shouldn't stay:
+// Two ways the app can find itself somewhere it shouldn't stay:
 //
 //   1. Downloaded in a browser and opened where it landed. macOS runs a
 //      quarantined app that hasn't been moved from a read-only copy (App
 //      Translocation), where it can't update itself. We copy it into
 //      /Applications (or ~/Applications) and start the copy. (The download is
 //      left alone: touching ~/Downloads would raise a permission prompt.)
-//   2. Named yapping.app: an install from before the rename that just updated
-//      itself (the old updater swaps the bundle in place, name and all). We
-//      rename the bundle to Waffles.app where it stands. Full Disk Access
-//      follows the signature (bundle id + certificate), not the path, so it
-//      stays on.
-//   3. First run of a copy someone dragged into Applications themselves: no
+//   2. First run of a copy someone dragged into Applications themselves: no
 //      login agent yet.
 //
 // In each case the hand-over is the same as the install line's last steps:
-// ~/.yapping/bin/{waffles,yap} link into the app, `yap service install`
+// ~/.waffles/bin/waffles links into the app, `waffles service install`
 // (re)writes the login agent for this copy and starts it, and this process
 // leaves. That runs from a separate session after we exit, so launchd taking
 // the old job down doesn't take the hand-over with it.
 //
-// YAP_NO_SETUP=1 skips all of it (development builds, tests).
+// WAFFLES_NO_SETUP=1 skips all of it (development builds, tests).
 
 import AppKit
 import Darwin
@@ -33,13 +28,10 @@ enum Install {
 
   // Call before taking the one-app lock. Either returns (nothing to do) or exits.
   static func settle() {
-    if AppConfig.env["YAP_NO_SETUP"] == "1" { return }
+    if AppConfig.env["WAFFLES_NO_SETUP"] == "1" { return }
     let here = bundle
     if here.path.contains("/AppTranslocation/") || (quarantined(here) && !inApplications(here)) {
       return moveToApplications()
-    }
-    if here.lastPathComponent.lowercased() == "yapping.app" {
-      return renameInPlace()
     }
     guard inApplications(here) else { return }
     let agent = agentProgram()
@@ -47,7 +39,7 @@ enum Install {
       AppConfig.log("first run: setting up the login agent and links")
       return handOver(to: here, login: true, showWindow: true)
     }
-    // The login agent starts another copy (say an old yapping.app beside this one): take over from it.
+    // The login agent starts another copy (say an old one beside this one): take over from it.
     if let agent, !agent.hasPrefix(here.path + "/"), let other = bundleOf(agent), other.path != here.path, isOurs(other) || !fm.fileExists(atPath: other.path) {
       AppConfig.log("the login agent starts \(other.path); moving it to \(here.path)")
       return handOver(to: here, login: true, showWindow: !AppConfig.background)
@@ -80,38 +72,19 @@ enum Install {
     handOver(to: dest, login: true, showWindow: true)
   }
 
-  // ── 2. yapping.app → Waffles.app ────────────────────────────────────────
-  private static func renameInPlace() {
-    let here = bundle
-    let dest = here.deletingLastPathComponent().appendingPathComponent(name)
-    if fm.fileExists(atPath: dest.path) {
-      // Both? Keep this one (it is the one the login agent runs) under the new name.
-      _ = try? fm.trashItem(at: dest, resultingItemURL: nil)
-      if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: dest) }
-    }
-    lsregister(["-u", here.path]) // so System Settings' lists stop calling it "yapping"
-    do { try fm.moveItem(at: here, to: dest) } catch {
-      AppConfig.log("couldn't rename \(here.path) to \(name): \(error.localizedDescription); carrying on as it is")
-      return
-    }
-    AppConfig.log("renamed \(here.path) to \(dest.path)")
-    // Only start at login if it did before (someone may have switched that off).
-    handOver(to: dest, login: agentProgram() != nil, showWindow: !AppConfig.background)
-  }
-
   // ── The hand-over ───────────────────────────────────────────────────────
   private static func handOver(to app: URL, login: Bool, showWindow: Bool) {
     UserDefaults.standard.set(true, forKey: "setupDone")
     try? fm.createDirectory(atPath: AppConfig.home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     if showWindow { UserDefaults.standard.set(true, forKey: "showWindowOnce") }
     UserDefaults.standard.synchronize()
-    let yap = app.appendingPathComponent("Contents/MacOS/yap").path
-    link(yap)
+    let node = app.appendingPathComponent("Contents/MacOS/waffles").path
+    link(node)
     // Tell LaunchServices about this copy now, so Full Disk Access and Login Items show "Waffles" and its icon.
     lsregister(["-f", app.path])
-    // Older copies of the app elsewhere (yapping.app in either Applications folder).
+    // Older copies of the app elsewhere (in the other Applications folder).
     for dir in ["/Applications", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path] {
-      for n in ["yapping.app", name] {
+      for n in [name] {
         let u = URL(fileURLWithPath: dir).appendingPathComponent(n)
         if u.path != app.path, fm.fileExists(atPath: u.path), isOurs(u) {
           AppConfig.log("moving the old copy at \(u.path) to the Bin")
@@ -122,27 +95,27 @@ enum Install {
     let log = Updater.shq(AppConfig.home + "/app.log")
     let start = "/usr/bin/open -g\(showWindow ? "" : " -j") \(Updater.shq(app.path)) --args --background"
     let script = login
-      ? "sleep 1; \(Updater.shq(yap)) service install >>\(log) 2>&1 || \(start)"
+      ? "sleep 1; \(Updater.shq(node)) service install >>\(log) 2>&1 || \(start)"
       : "sleep 1; \(start)"
     var env = AppConfig.env
-    env["YAP_HOME"] = AppConfig.home
-    env.removeValue(forKey: "YAP_SERVICE_QUIET")
+    env["WAFFLES_HOME"] = AppConfig.home
+    env.removeValue(forKey: "WAFFLES_SERVICE_QUIET")
     spawnDetached(["/bin/sh", "-c", script], env: env)
     AppConfig.log("handing over to \(app.path)")
     exit(0)
   }
 
-  // ~/.yapping/bin/waffles and yap, links into this app (the install line makes
-  // them; an update or a download fixes them). A real file there is left alone.
-  static func link(_ yap: String) {
+  // ~/.waffles/bin/waffles, a link into this app (the install line makes it;
+  // an update or a download fixes it). A real file there is left alone.
+  static func link(_ node: String) {
     let bin = AppConfig.home + "/bin"
     try? fm.createDirectory(atPath: bin, withIntermediateDirectories: true)
-    for n in ["waffles", "yap"] {
+    for n in ["waffles"] {
       let p = bin + "/" + n
       var st = stat()
       if lstat(p, &st) == 0 && (st.st_mode & S_IFMT) != S_IFLNK { continue }
       try? fm.removeItem(atPath: p)
-      try? fm.createSymbolicLink(atPath: p, withDestinationPath: yap)
+      try? fm.createSymbolicLink(atPath: p, withDestinationPath: node)
     }
   }
 

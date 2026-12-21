@@ -12,10 +12,10 @@ import { dmId, startNode } from '../../src/node'
 import { saveConfig } from '../../src/paths'
 import { fakeServer } from '../fake-server'
 
-process.env.YAP_WA_DIR ||= join(tmpdir(), 'yap-interop-no-whatsapp')
-process.env.YAP_MAC_APP = 'none'
-process.env.YAP_NO_BROWSER = '1'
-delete process.env.YAP_SERVER
+process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'yap-interop-no-whatsapp')
+process.env.WAFFLES_MAC_APP = 'none'
+process.env.WAFFLES_NO_BROWSER = '1'
+delete process.env.WAFFLES_SERVER
 const OLD = resolve(process.argv[2] || '')
 const old = { node: await import(join(OLD, 'node/src/node.ts')), login: await import(join(OLD, 'node/src/login.ts')), paths: await import(join(OLD, 'node/src/paths.ts')) }
 const fake = fakeServer()

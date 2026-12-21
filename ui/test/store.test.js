@@ -96,3 +96,32 @@ test('events the sidebar does not draw (resync) still move the sequence on; edit
   reduce(s, { type: 'chat_update', seq: 14, chatId: 'wa:g', chat: { ...s.chats[1], unread: { u_me: 0 }, archived: false } })
   expect(s.chats[1].unread.u_me).toBe(0)
 })
+
+test('desktop card: the account rides along, and a sync saying it is linked clears it', async () => {
+  const { normalize, reduce, normDesktop } = await import('../src/store.js')
+  const s = normalize({ seq: 1, me: { id: 'u1' }, chats: [], desktop: { download: 'https://w.example/download', account: 'a@example.com' } })
+  expect(s.desktop).toEqual({ download: 'https://w.example/download', account: 'a@example.com' })
+  expect(normDesktop({ download: 'x' })).toEqual({ download: 'x' })
+  expect(normDesktop({})).toBeNull()
+  reduce(s, { type: 'desktop', desktop: null })
+  expect(s.desktop).toBeNull()
+  reduce(s, { type: 'desktop', desktop: { download: 'y' } })
+  expect(s.desktop).toEqual({ download: 'y' })
+})
+
+test('every waiting suggestion on a message shows, each on its own; Not now on one leaves the others', async () => {
+  const { assistsUnder } = await import('../src/store.js')
+  const p = (id, startedAt, extra = {}) => ({ id, msgId: 'm1', startedAt, state: 'ready', proposal: { label: id, action: 'Send', payload: { kind: 'text', text: id } }, ...extra })
+  // Two drafts from Sam's AI and one from his always-on agent (the e2e-enrich s3 case had two).
+  let list = [p('a', 1), p('b', 2), p('c', 3, { by: 'always-on' })]
+  expect(assistsUnder(list).shown.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+  // Not now on the newest: the other two are still there to send.
+  list = [p('a', 1), p('b', 2), { ...p('c', 3), state: 'dismissed', proposal: undefined }]
+  expect(assistsUnder(list).shown.map((x) => x.id)).toEqual(['a', 'b'])
+  // A "sorted" line stays beside the suggestions.
+  const sorted = { id: 's', msgId: 'm1', startedAt: 5, state: 'done', sorted: true, line: 'Your agents sorted: Thu 13:00' }
+  expect(assistsUnder([...list, sorted])).toEqual({ sorted, shown: [list[0], list[1]] })
+  // Nothing waiting: the sorted line alone, or else the newest activity.
+  expect(assistsUnder([sorted, { ...p('d', 9), state: 'done', proposal: undefined }]).shown).toEqual([])
+  expect(assistsUnder([{ ...p('d', 9), state: 'done', proposal: undefined }, { ...p('e', 4), state: 'working', proposal: undefined }]).shown.map((x) => x.id)).toEqual(['d'])
+})

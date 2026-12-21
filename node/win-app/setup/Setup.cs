@@ -1,11 +1,11 @@
 // Waffles-setup.exe: install Waffles for this Windows user, with a window.
 //
-//   1. Stop a running Waffles (or yapping) for this home: `yap service stop`.
-//   2. Put yap.exe, WafflesApp.exe and WebView2's files in %USERPROFILE%\.yapping\bin
-//      (files in use are renamed *.old first, as install.ps1 does), and the old
-//      yapping.exe goes.
-//   3. Put that folder on the user's PATH (so `yap` works in a new terminal).
-//   4. `yap service install`: starts the tray app now and at every login.
+//   1. Stop a running Waffles for this home: `waffles service stop`.
+//   1b. Move the home from its old name to %USERPROFILE%\.waffles, once (../Rename.cs).
+//   2. Put waffles.exe, WafflesApp.exe and WebView2's files in %USERPROFILE%\.waffles\bin
+//      (files in use are renamed *.old first, as install.ps1 does).
+//   3. Put that folder on the user's PATH (so `waffles` works in a new terminal).
+//   4. `waffles service install`: starts the tray app now and at every login.
 //   5. Open the app's window, which asks you to sign in (the browser does the
 //      rest and the window moves on by itself).
 //   6. Add Waffles to Claude Code, if Claude Code is here.
@@ -13,7 +13,7 @@
 //
 //   Waffles-setup.exe /quiet       the same, no window (for scripts and tests)
 //   Waffles-setup.exe /uninstall   remove the program (keys and messages stay)
-// YAP_HOME and YAP_SERVER mean what they mean to yap.exe.
+// WAFFLES_HOME and WAFFLES_SERVER mean what they mean to waffles.exe.
 
 using System;
 using System.Diagnostics;
@@ -29,32 +29,39 @@ using Microsoft.Win32;
 
 namespace WafflesSetup {
   static class P {
-    public static readonly string Home = (Environment.GetEnvironmentVariable("YAP_HOME") is string h && h.Length > 0 ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".yapping")).TrimEnd('\\', '/');
-    public static readonly string Bin = Path.Combine(Home, "bin");
-    public static readonly string Yap = Path.Combine(Bin, "yap.exe");
-    public static readonly string App = Path.Combine(Bin, "WafflesApp.exe");
+    static readonly string Given = Environment.GetEnvironmentVariable("WAFFLES_HOME") is string h && h.Length > 0 ? h.TrimEnd('\\', '/') : null;
+    // WAFFLES_HOME, or the default (moved from its old name by Install: ../Rename.cs).
+    public static string Home = Given ?? WafflesRename.Resolve();
+    public static bool IsDefault => Given == null;
+    public static string Bin => Path.Combine(Home, "bin");
+    public static string Exe => Path.Combine(Bin, "waffles.exe");
+    public static string App => Path.Combine(Bin, "WafflesApp.exe");
     public static readonly string Log = Path.Combine(Path.GetTempPath(), "Waffles-setup.log");
     public static void Say(string s) { try { File.AppendAllText(Log, DateTime.Now.ToString("s") + " " + s + Environment.NewLine); } catch { } }
   }
 
   static class Steps {
-    static int Run(string exe, string args, int waitMs = 60000) {
+    static int Run(string exe, string args, int waitMs = 60000) => Run(exe, args, waitMs, out _);
+    static int Run(string exe, string args, int waitMs, out string output) {
+      output = "";
       try {
         var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        psi.EnvironmentVariables["YAP_HOME"] = P.Home;
+        psi.EnvironmentVariables["WAFFLES_HOME"] = P.Home;
         var p = Process.Start(psi);
         var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(waitMs)) { P.Say($"{Path.GetFileName(exe)} {args}: still running after {waitMs} ms"); return -1; }
         P.Say($"{Path.GetFileName(exe)} {args} → {p.ExitCode} {o.Result.Trim()} {e.Result.Trim()}");
+        output = o.Result;
         return p.ExitCode;
       } catch (Exception x) { P.Say($"{exe} {args}: {x.Message}"); return -1; }
     }
 
     public static void Install(Action<string> status) {
-      bool was = File.Exists(P.Yap);
+      if (P.IsDefault) P.Home = WafflesRename.Migrate(P.Say);
+      bool was = File.Exists(P.Exe);
       status(was ? "Stopping the running copy…" : "Getting ready…");
       Directory.CreateDirectory(P.Bin);
-      if (was) Run(P.Yap, "service stop");
+      if (was) Run(P.Exe, "service stop");
       foreach (var f in Directory.GetFiles(P.Bin, "*.old")) try { File.Delete(f); } catch { }
 
       status("Copying Waffles…");
@@ -72,25 +79,27 @@ namespace WafflesSetup {
           e.ExtractToFile(dst);
         }
       }
-      // Before the rename the tray app was yapping.exe.
-      foreach (var old in new[] { "yapping.exe", "yapping.exe.config" }) {
-        var p = Path.Combine(P.Bin, old);
-        if (File.Exists(p)) try { File.Delete(p); } catch { try { File.Move(p, p + "." + DateTime.Now.Ticks + ".old"); } catch { } }
-      }
-      // The command is `waffles`: a shim beside yap.exe (as install.ps1 writes it).
-      File.WriteAllText(Path.Combine(P.Bin, "waffles.cmd"), "@\"%~dp0yap.exe\" %*\r\n", Encoding.ASCII);
+      foreach (var n in WafflesRename.OldPrograms) try { var p = Path.Combine(P.Bin, n); if (File.Exists(p)) File.Delete(p); } catch { }
       // Self, for uninstalling from Settings › Apps.
       try { File.Copy(Application.ExecutablePath, Path.Combine(P.Bin, "Waffles-setup.exe"), true); } catch { }
+      // What is installed, for the app's updater: the SHA-256 of this setup, which the server's
+      // waffles-windows.json names too, so the app can tell a newer build without a version bump.
+      try {
+        string sha;
+        using (var f = File.OpenRead(Application.ExecutablePath)) using (var h = System.Security.Cryptography.SHA256.Create())
+          sha = string.Concat(h.ComputeHash(f).Select(b => b.ToString("x2")));
+        File.WriteAllText(Path.Combine(P.Home, "installed.json"), "{\"setupSha256\":\"" + sha + "\",\"version\":\"" + typeof(Steps).Assembly.GetName().Version.ToString(3) + "\",\"build\":" + Build() + ",\"at\":\"" + DateTime.UtcNow.ToString("o") + "\"}");
+      } catch (Exception x) { P.Say("installed.json: " + x.Message); }
 
       status("Adding Waffles to your PATH…");
       var path = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
-      var parts = path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase)).ToList();
+      var parts = path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !string.Equals(x.TrimEnd('\\'), P.Bin, StringComparison.OrdinalIgnoreCase) && !WafflesRename.IsOldBin(x)).ToList();
       parts.Add(P.Bin);
       var next = string.Join(";", parts);
       if (next != path) Environment.SetEnvironmentVariable("Path", next, EnvironmentVariableTarget.User);
 
       status("Starting Waffles…");
-      Run(P.Yap, "service install");
+      Run(P.Exe, "service install");
 
       // Start menu, and Settings › Apps.
       try {
@@ -114,12 +123,18 @@ namespace WafflesSetup {
 
       // Claude Code, if it's here (as install.ps1 does).
       var claude = Where("claude.exe") ?? Where("claude.cmd");
-      if (claude != null && Run(claude, "mcp get waffles", 20000) != 0 && Run(claude, "mcp get yapping", 20000) != 0) Run(claude, $"mcp add -s user waffles \"{P.Yap}\" mcp", 30000);
+      if (claude != null) {
+        var have = Run(claude, "mcp get waffles", 20000, out var entry) == 0;
+        // An entry from before the rename names yap.exe, which is gone.
+        if (have && WafflesRename.NamesOld(entry)) { Run(claude, "mcp remove -s user waffles", 20000); have = false; }
+        if (!have) Run(claude, $"mcp add -s user waffles \"{P.Exe}\" mcp", 30000);
+      }
     }
 
     public static void Uninstall() {
-      if (File.Exists(P.Yap)) Run(P.Yap, "service uninstall");
-      foreach (var n in new[] { "yap.exe", "waffles.cmd", "yapd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "yapping.exe", "yapping.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
+      if (File.Exists(P.Exe)) Run(P.Exe, "service uninstall");
+      foreach (var n in WafflesRename.OldPrograms) try { var o = Path.Combine(P.Bin, n); if (File.Exists(o)) File.Delete(o); } catch { }
+      foreach (var n in new[] { "waffles.exe", "wafflesd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
         var p = Path.Combine(P.Bin, n);
         try { if (File.Exists(p)) File.Delete(p); } catch { }
       }
@@ -131,6 +146,12 @@ namespace WafflesSetup {
       if (next != path) Environment.SetEnvironmentVariable("Path", next, EnvironmentVariableTarget.User);
       // This exe can't delete itself while it runs: Windows does, after a moment.
       try { Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Path.Combine(P.Bin, "Waffles-setup.exe") + "\"") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+    }
+
+    // The build number build.sh stamps in (InformationalVersion, YYYYMMDDHHMM); 0 if none.
+    public static long Build() {
+      var a = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(Steps).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+      return long.TryParse((a?.InformationalVersion ?? "").Split('+')[0], out var b) ? b : 0;
     }
 
     static string Where(string exe) {
@@ -168,17 +189,20 @@ namespace WafflesSetup {
 
     async Task Go() {
       try {
-        await Task.Run(() => Steps.Install(m => BeginInvoke((Action)(() => body.Text = m))));
+        await Task.Run(() => {
+          if (!Program.Take(120000)) throw new Exception("Another Waffles setup is still running. Close it and try again.");
+          try { Steps.Install(m => BeginInvoke((Action)(() => body.Text = m))); } finally { Program.Give(); }
+        });
         title.Text = "Waffles is installed";
         body.Text = "Sign in, in the Waffles window that just opened: it sends you to your browser and comes back by itself.\n\n"
-          + "Waffles sits in the tray (the ^ by the clock) and starts when you sign in to Windows.\n\n"
+          + "Waffles sits in the tray by the clock and starts when you sign in to Windows.\n\n"
           + "WhatsApp on Windows: activity only. Waffles sees who wrote and when, not the words (WhatsApp for Windows keeps them encrypted).";
         // The window: sign-in is the first thing it asks.
         try { Process.Start(new ProcessStartInfo(P.App) { UseShellExecute = false, WorkingDirectory = P.Bin }); } catch (Exception x) { P.Say("open: " + x.Message); }
       } catch (Exception x) {
         P.Say("install failed: " + x);
         title.Text = "Waffles couldn't be installed";
-        body.Text = x.Message + "\n\nThe details are in " + P.Log + ". Or install from PowerShell instead:\nirm https://yap.luqmaan.dev/install.ps1 | iex";
+        body.Text = x.Message + "\n\nThe details are in " + P.Log + ". Or install from PowerShell instead:\nirm https://waffles.to/install.ps1 | iex";
       }
       done.Visible = true;
       done.Focus();
@@ -188,6 +212,20 @@ namespace WafflesSetup {
   static class Program {
     [STAThread]
     static int Main(string[] args) {
+      return Program2.Run(args);
+    }
+
+    // One setup at a time, while it installs. Edge can open a download twice (Keep anyway, then
+    // Open file), and people double-click: two copies racing swapped the running app out from under
+    // each other and left two "Waffles is installed" windows. The lock is held only while files
+    // move, so a window left open afterwards doesn't block the app's updater (/quiet waits up to 2 min).
+    static readonly System.Threading.Mutex Lock = new System.Threading.Mutex(false, "Local\\Waffles-setup");
+    public static bool Take(int waitMs) { try { return Lock.WaitOne(waitMs); } catch (System.Threading.AbandonedMutexException) { return true; } }
+    public static void Give() { try { Lock.ReleaseMutex(); } catch { } }
+  }
+
+  static partial class Program2 {
+    public static int Run(string[] args) {
       bool quiet = args.Any(a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase) || a == "--quiet");
       if (args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase) || a == "--uninstall")) {
         Steps.Uninstall();
@@ -195,8 +233,12 @@ namespace WafflesSetup {
         return 0;
       }
       if (quiet) {
-        try { Steps.Install(m => P.Say(m)); P.Say("installed"); return 0; } catch (Exception x) { P.Say("install failed: " + x); return 1; }
+        if (!Program.Take(120000)) { P.Say("another setup is still installing; giving up"); return 1; }
+        try { Steps.Install(m => P.Say(m)); P.Say("installed"); return 0; } catch (Exception x) { P.Say("install failed: " + x); return 1; } finally { Program.Give(); }
       }
+      // A second window while one is installing: that one is in front already.
+      if (!Program.Take(0)) { P.Say("another setup is installing; this one leaves it to finish"); return 0; }
+      Program.Give();
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
       Application.Run(new Window());

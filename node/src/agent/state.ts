@@ -50,16 +50,34 @@ create table if not exists agent_log (id integer primary key autoincrement, at i
 `)
   const parse = <T>(rows: { json: string }[]) => rows.map((r) => JSON.parse(r.json) as T)
 
+  // Only what the owner chose is stored (v2), so a better default reaches
+  // everyone who never picked. Settings saved before v2 held every field,
+  // defaults and all: those old defaults (quiet 22-8, sonnet, harness
+  // "claude", the dollar caps) are read as "never picked".
+  const saved = (): Partial<Settings> & { v?: number } => {
+    let raw: any = {}
+    try { raw = JSON.parse(store.get('agent:settings') || '{}') || {} } catch {}
+    if (raw.v === 2) return raw
+    return migrateSettings(raw)
+  }
   const settings = (): Settings => {
-    let saved: Partial<Settings> = {}
-    try { saved = JSON.parse(store.get('agent:settings') || '{}') } catch {}
-    return { ...DEFAULT_SETTINGS, ...saved, quiet: { ...DEFAULT_SETTINGS.quiet, ...(saved.quiet || {}) }, sources: { ...DEFAULT_SETTINGS.sources, ...(saved.sources || {}) }, workHours: { ...DEFAULT_SETTINGS.workHours, ...(saved.workHours || {}) } }
+    const s = saved()
+    return {
+      ...DEFAULT_SETTINGS, ...s,
+      models: { ...DEFAULT_SETTINGS.models, ...(s.models || {}) },
+      quiet: { ...DEFAULT_SETTINGS.quiet, ...(s.quiet || {}) },
+      sources: { ...DEFAULT_SETTINGS.sources, ...(s.sources || {}) },
+      workHours: { ...DEFAULT_SETTINGS.workHours, ...(s.workHours || {}) },
+    }
   }
   const saveSettings = (patch: Partial<Settings>) => {
-    const next = { ...settings(), ...patch }
+    const next: any = { ...saved(), ...patch, v: 2 }
+    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k]
     store.set('agent:settings', JSON.stringify(next))
-    return next
+    return settings()
   }
+  // What the owner chose themselves (for "you changed this" in waffles_settings).
+  const chosen = () => { const { v: _v, ...s } = saved(); return s }
 
   // ── the picture ──
   const items = (now = Date.now()): PictureItem[] =>
@@ -76,8 +94,9 @@ create table if not exists agent_log (id integer primary key autoincrement, at i
   const dropItem = (id: string) => store.db.query('delete from agent_items where id = ?').run(id).changes > 0
 
   // ── the digest ──
+  // Unseen ones are picked in the query, so a run of newer, already seen lines can't hide them.
   const digest = (o: { all?: boolean; limit?: number } = {}): DigestItem[] =>
-    parse<DigestItem>(store.db.query<{ json: string }, [number]>('select json from agent_digest order by at desc limit ?').all(o.limit ?? 200)).filter((d) => o.all || !d.seen)
+    parse<DigestItem>(store.db.query<{ json: string }, [number]>(`select json from agent_digest ${o.all ? '' : "where json_extract(json, '$.seen') = 0 "}order by at desc limit ?`).all(o.limit ?? 200))
   const addDigest = (d: Omit<DigestItem, 'id' | 'seen'>) => {
     // The same words from the same person twice is once.
     const dup = digest({ limit: 50 }).find((x) => x.from === d.from && x.text === d.text)
@@ -108,6 +127,20 @@ create table if not exists agent_log (id integer primary key autoincrement, at i
     return next
   }
 
-  return { settings, saveSettings, items, item, putItem, addItem, dropItem, digest, addDigest, markSeen, digestFrom, dropDigest, log, logRows, usage, spend }
+  return { settings, saveSettings, chosen, items, item, putItem, addItem, dropItem, digest, addDigest, markSeen, digestFrom, dropDigest, log, logRows, usage, spend }
 }
 export type AgentState = ReturnType<typeof agentState>
+
+// Settings saved before v2: every field was written, defaults included.
+export function migrateSettings(raw: any): Partial<Settings> & { v: 2 } {
+  const out: any = { v: 2 }
+  if (typeof raw.on === 'boolean') out.on = raw.on
+  if (typeof raw.harness === 'string' && raw.harness !== 'claude') out.harness = raw.harness // 'claude' was the only choice: now 'auto'
+  if (typeof raw.model === 'string' && raw.model && raw.model !== 'sonnet') out.models = { claude: raw.model }
+  if (typeof raw.turnsPerDay === 'number' && raw.turnsPerDay !== 30) out.turnsPerDay = raw.turnsPerDay
+  if (typeof raw.usdPerDay === 'number' && raw.usdPerDay !== 1.5) out.apiUsdPerDay = raw.usdPerDay
+  if (typeof raw.usdPerTurn === 'number' && raw.usdPerTurn !== 0.15) out.apiUsdPerTurn = raw.usdPerTurn
+  if (raw.quiet && !(raw.quiet.start === 22 && raw.quiet.end === 8)) out.quiet = raw.quiet
+  for (const k of ['sources', 'derivedShare', 'calendar', 'workHours'] as const) if (raw[k] !== undefined) out[k] = raw[k]
+  return out
+}

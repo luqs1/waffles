@@ -20,10 +20,10 @@ import { redactTokens } from '../slack-text'
 
 export const BLOB_DIR = join('IndexedDB', 'https_app.slack.com_0.indexeddb.blob')
 
-// Where the Slack desktop app keeps its data, most likely first. YAP_SLACK_DESKTOP_DIR
+// Where the Slack desktop app keeps its data, most likely first. WAFFLES_SLACK_DESKTOP_DIR
 // overrides (tests point it at a fixture, or nowhere).
 export function slackDesktopDirs(env = process.env, platform: string = process.platform): string[] {
-  if (env.YAP_SLACK_DESKTOP_DIR) return [env.YAP_SLACK_DESKTOP_DIR]
+  if (env.WAFFLES_SLACK_DESKTOP_DIR) return [env.WAFFLES_SLACK_DESKTOP_DIR]
   const h = homedir()
   if (platform === 'darwin') return [
     join(h, 'Library', 'Application Support', 'Slack'), // downloaded from slack.com

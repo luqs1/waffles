@@ -1,4 +1,4 @@
-// May yapping read WhatsApp's messages on this Mac?
+// May Waffles read WhatsApp's messages on this Mac?
 //
 // WhatsApp for Mac keeps them in its group container
 // (~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared). What macOS
@@ -6,7 +6,7 @@
 //
 //   macOS 12–14  nothing. Group containers are ordinary folders there.
 //   macOS 15–26  group containers are protected. Each time a program that
-//                reads one starts, macOS asks: "yapping would like to access
+//                reads one starts, macOS asks: "Waffles would like to access
 //                data from other apps" (Don't Allow / Allow), and the answer
 //                lasts only until that program quits (macOS 15 release notes:
 //                "that consent applies only for the duration of that app
@@ -22,15 +22,15 @@
 //
 // Rules that follow:
 //   - The app never opens WhatsApp's files itself: only its node reads, so
-//     there is one program to allow, not one per curious process (the `yap`
-//     command, Claude's `yap mcp`, the CLI all go through the node: mac.ts).
-//   - On 15–26, the node is held back (YAP_WA_HOLD) until the person has
+//     there is one program to allow, not one per curious process (the `waffles`
+//     command, Claude's `waffles mcp`, the CLI all go through the node: mac.ts).
+//   - On 15–26, the node is held back (WAFFLES_WA_HOLD) until the person has
 //     chosen, with the reason in front of them: Full Disk Access (asked never
 //     again) or "Ask Each Time" (the system question now, and after every
 //     restart). So the first thing they meet is our explanation, not macOS's.
 //   - Full Disk Access is looked for in a way that can't raise a prompt
 //     (opening the privacy database, which only Full Disk Access allows; on
-//     15–26 that attempt is also what puts yapping in the Full Disk Access
+//     15–26 that attempt is also what puts Waffles in the Full Disk Access
 //     list, switched off, so there is nothing to add by hand). macOS 27 no
 //     longer lets apps open that database: there, the node's own status says
 //     whether it can read.
@@ -43,7 +43,9 @@ enum Permissions {
 
   enum Route { case none, fullDiskAccess, filesAndFolders }
   // What lasts on this macOS.
-  static var route: Route { major >= 27 ? .filesAndFolders : major >= 15 ? .fullDiskAccess : .none }
+  static var route: Route { routeForPicture ?? (major >= 27 ? .filesAndFolders : major >= 15 ? .fullDiskAccess : .none) }
+  // `--show-guide files` only: draw the macOS 27 walk-through on an older macOS.
+  static var routeForPicture: Route?
   // macOS asks at every start of the reading program (15–26).
   static var asksEveryLaunch: Bool { route == .fullDiskAccess }
 
@@ -84,7 +86,7 @@ enum Permissions {
     route == .fullDiskAccess && fullDiskAccess != true && choice == nil && whatsAppInstalled
   }
 
-  // `yapping --probe`: one line of JSON. The app runs itself this way, as a
+  // `<app> --probe`: one line of JSON. The app runs itself this way, as a
   // fresh child, so a switch flipped a moment ago is seen without relaunching.
   static func probeJSON() -> String {
     let fda = hasFullDiskAccess().map { "\($0)" } ?? "null"
@@ -135,7 +137,7 @@ final class PermissionController: NSObject, NSWindowDelegate {
     case none
     case choose // 15–26, first time: the node is waiting for the person to choose
     case blocked // macOS refused the read: WhatsApp can't be read at all right now
-    case everyLaunch // it works, but macOS will ask again each time yapping starts
+    case everyLaunch // it works, but macOS will ask again each time Waffles starts
   }
 
   private var window: NSWindow?
@@ -156,7 +158,7 @@ final class PermissionController: NSObject, NSWindowDelegate {
   private var lastReading = false
 
   // onGranted: Full Disk Access just went on. onAskEachTime: the person chose
-  // the system question instead. onReturned: they came back to yapping while
+  // the system question instead. onReturned: they came back to Waffles while
   // this window was open (on macOS 27, the moment to try reading again).
   init(onGranted: @escaping () -> Void, onAskEachTime: @escaping () -> Void, onReturned: @escaping () -> Void) {
     self.onGranted = onGranted
@@ -217,7 +219,7 @@ final class PermissionController: NSObject, NSWindowDelegate {
     }
   }
 
-  private func recheck() { update(problem: lastProblem, reading: lastReading) }
+  private func recheck() { if !ShellWindow.guideOnly { update(problem: lastProblem, reading: lastReading) } } // `--show-guide` keeps the route it was asked for
 
   func close() {
     timer?.invalidate()
@@ -235,17 +237,23 @@ final class PermissionController: NSObject, NSWindowDelegate {
     switch need {
     case .everyLaunch:
       titleLabel?.stringValue = "Stop macOS asking every time"
-      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac. This version of macOS asks “Waffles would like to access data from other apps” each time Waffles starts, so after every restart your AI can't see your chats until you press Allow.\n\nSwitch Waffles on under Full Disk Access once and it stops asking. Waffles only reads; it never sends to WhatsApp."
+      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac. This version of macOS asks “Waffles would like to access data from other apps” each time Waffles starts, so after every restart your AI can't see your chats until you press Allow.\n\nSwitch Waffles on under Full Disk Access once and it stops asking. Waffles only reads WhatsApp: it never sends anything there."
     case .blocked where ff:
       titleLabel?.stringValue = "Let Waffles read WhatsApp"
-      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac, and macOS keeps them from other apps until you say so. Allow Waffles once, in Files & Folders, and it can read them from now on.\n\nWaffles only reads. It never sends to WhatsApp."
+      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac, and macOS keeps them from other apps until you say so. Allow Waffles once, in Files & Folders, and it can read them from now on.\n\nWaffles only reads WhatsApp: it never sends anything there."
     case .blocked:
       titleLabel?.stringValue = "Let Waffles read WhatsApp"
-      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac, and macOS didn't let Waffles read them. Switch Waffles on under Full Disk Access and it can, without being asked again.\n\nWaffles only reads. It never sends to WhatsApp."
+      bodyLabel?.stringValue = "WhatsApp keeps your chats on this Mac, and macOS didn't let Waffles read them. Switch Waffles on under Full Disk Access and it can, without being asked again.\n\nWaffles only reads WhatsApp: it never sends anything there."
     case .choose, .none:
       titleLabel?.stringValue = "One step to bring in WhatsApp"
-      bodyLabel?.stringValue = "Waffles reads your WhatsApp chats from the WhatsApp app on this Mac, so your AI knows what's going on. It only reads; it never sends to WhatsApp.\n\nThis version of macOS guards other apps' data: it asks before Waffles reads it, and asks again every time Waffles starts. Switch Waffles on under Full Disk Access once and it never asks."
+      bodyLabel?.stringValue = "Waffles reads your WhatsApp chats from the WhatsApp app on this Mac, so your AI knows what's going on. Waffles only reads WhatsApp: it never sends anything there.\n\nThis version of macOS guards other apps' data: it asks before Waffles reads it, and asks again every time Waffles starts. Switch Waffles on under Full Disk Access once and it never asks."
     }
+    if let t = titleLabel {
+      let plain = t.stringValue
+      t.attributedStringValue = Brand.display(plain, size: 29, emphasis: plain.hasSuffix("every time") ? "every time" : nil)
+      t.setAccessibilityLabel(plain)
+    }
+    if let b = bodyLabel { b.attributedStringValue = Brand.prose(b.stringValue) }
     askButton?.isHidden = need != .choose
     guard let stepsStack else { return }
     stepsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -263,17 +271,19 @@ final class PermissionController: NSObject, NSWindowDelegate {
 
   private func step(_ n: Int, _ text: String) -> NSView {
     let num = NSTextField(labelWithString: "\(n)")
-    num.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-    num.textColor = Brand.accent
-    num.alignment = .center
-    num.widthAnchor.constraint(equalToConstant: 18).isActive = true
-    let t = NSTextField(wrappingLabelWithString: text)
-    t.font = NSFont.systemFont(ofSize: 13)
-    t.preferredMaxLayoutWidth = 380
+    num.font = Brand.mono(13)
+    num.textColor = Brand.ink
+    num.setAccessibilityLabel("Step \(n)")
+    num.widthAnchor.constraint(equalToConstant: 16).isActive = true
+    let t = NSTextField(wrappingLabelWithString: "")
+    t.attributedStringValue = Brand.prose(text, color: Brand.ink)
+    t.preferredMaxLayoutWidth = 358
+    t.isSelectable = false
+    t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     let row = NSStackView(views: [num, t])
     row.orientation = .horizontal
     row.alignment = .firstBaseline
-    row.spacing = 8
+    row.spacing = 10
     return row
   }
 
@@ -291,44 +301,59 @@ final class PermissionController: NSObject, NSWindowDelegate {
     icon.widthAnchor.constraint(equalToConstant: 64).isActive = true
     icon.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
-    let title = NSTextField(labelWithString: "")
-    title.font = NSFont.systemFont(ofSize: 20, weight: .semibold)
+    let title = NSTextField(wrappingLabelWithString: "")
+    title.preferredMaxLayoutWidth = 416
+    title.isSelectable = false // a click would swap in the field editor and drop the Georgia styling
     titleLabel = title
 
     let body = NSTextField(wrappingLabelWithString: "")
-    body.font = NSFont.systemFont(ofSize: 13)
-    body.textColor = .secondaryLabelColor
-    body.preferredMaxLayoutWidth = 408
+    body.preferredMaxLayoutWidth = 416
+    body.isSelectable = false
     bodyLabel = body
 
+    // The steps, on warm paper with two sheets under it.
     let steps = NSStackView()
     steps.orientation = .vertical
     steps.alignment = .leading
-    steps.spacing = 8
+    steps.spacing = 10
+    steps.translatesAutoresizingMaskIntoConstraints = false
     stepsStack = steps
+    let paper = StackedPanel(inset: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+    paper.content.addSubview(steps)
+    NSLayoutConstraint.activate([
+      steps.topAnchor.constraint(equalTo: paper.content.topAnchor), steps.bottomAnchor.constraint(equalTo: paper.content.bottomAnchor),
+      steps.leadingAnchor.constraint(equalTo: paper.content.leadingAnchor), steps.trailingAnchor.constraint(equalTo: paper.content.trailingAnchor),
+    ])
 
     let open = NSButton(title: "Open Privacy Settings", target: self, action: #selector(openSettings))
     open.keyEquivalent = "\r"
     open.controlSize = .large
-    let ask = NSButton(title: "Ask Each Time Instead", target: self, action: #selector(askEachTime))
-    ask.controlSize = .large
+    Brand.style(open, primary: true)
+    let ask = PaperButton("Ask Each Time Instead", target: self, action: #selector(askEachTime))
     ask.toolTip = "macOS asks “Waffles would like to access data from other apps” now, and again each time Waffles starts."
     askButton = ask
     let later = NSButton(title: "Not Now", target: self, action: #selector(notNow))
     later.controlSize = .large
     later.isBordered = false
-    later.contentTintColor = .secondaryLabelColor
-    let buttons = NSStackView(views: [open, ask, later])
+    Brand.style(later, color: Brand.quiet)
+    // Not Now on the left, the way out; the two choices on the right, the main one last.
+    let buttons = NSStackView()
     buttons.orientation = .horizontal
-    buttons.spacing = 10
+    buttons.spacing = 9
+    buttons.addView(later, in: .leading)
+    buttons.addView(ask, in: .trailing)
+    buttons.addView(open, in: .trailing)
+    buttons.translatesAutoresizingMaskIntoConstraints = false
 
-    let stack = NSStackView(views: [icon, title, body, steps, buttons])
+    let stack = NSStackView(views: [icon, title, body, paper, buttons])
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 14
+    stack.spacing = 0
+    stack.setCustomSpacing(14, after: icon)
     stack.setCustomSpacing(8, after: title)
-    stack.setCustomSpacing(20, after: steps)
-    stack.edgeInsets = NSEdgeInsets(top: 44, left: 36, bottom: 32, right: 36)
+    stack.setCustomSpacing(18, after: body)
+    stack.setCustomSpacing(24 - StackedPanel.under, after: paper)
+    stack.edgeInsets = NSEdgeInsets(top: 42, left: 32, bottom: 28, right: 32 - StackedPanel.under) // the sheets under the steps reach 8 pt into the right margin
     stack.translatesAutoresizingMaskIntoConstraints = false
 
     let content = NSView()
@@ -339,8 +364,13 @@ final class PermissionController: NSObject, NSWindowDelegate {
       stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
       stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
       content.widthAnchor.constraint(equalToConstant: 480),
+      title.widthAnchor.constraint(equalToConstant: 416),
+      body.widthAnchor.constraint(equalToConstant: 416),
+      paper.widthAnchor.constraint(equalToConstant: 416 + StackedPanel.under),
+      buttons.widthAnchor.constraint(equalToConstant: 416),
     ])
     w.contentView = content
+    w.initialFirstResponder = open // Return and the focus ring start on the main action
     window = w
   }
 

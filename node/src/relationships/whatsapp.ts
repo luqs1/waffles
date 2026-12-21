@@ -19,8 +19,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export const WHATSAPP_DIR = 'Library/Group Containers/group.net.whatsapp.WhatsApp.shared'
-// YAP_WA_DIR moves it (tests point it nowhere, so they never read real chats).
-export const whatsappDir = (home = homedir(), env = process.env) => env.YAP_WA_DIR || join(home, WHATSAPP_DIR)
+// WAFFLES_WA_DIR moves it (tests point it nowhere, so they never read real chats).
+export const whatsappDir = (home = homedir(), env = process.env) => env.WAFFLES_WA_DIR || join(home, WHATSAPP_DIR)
 
 const APPLE_EPOCH = 978307200
 const ms = (apple: number | null | undefined) => (apple == null ? 0 : Math.round((apple + APPLE_EPOCH) * 1000))

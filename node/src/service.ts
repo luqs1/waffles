@@ -4,18 +4,18 @@
 //
 // On a Mac there are two shapes:
 //
-//   yapping.app   When this `waffles` lives inside the app (…/yapping.app/
-//                 Contents/MacOS/yap), the agent starts the APP, with
+//   Waffles.app   When this `waffles` lives inside the app (…/Waffles.app/
+//                 Contents/MacOS/waffles), the agent starts the APP, with
 //                 --background, and the app runs the node as its child. So
 //                 the program macOS names, in Login Items and in the privacy
-//                 settings, is "yapping", with its icon.
+//                 settings, is the app, with its icon.
 //   bare `waffles`    Otherwise (the Claude .mcpb, a build from source) the
 //                 agent runs `waffles daemon` itself. A compiled binary is first
-//                 copied, with the sidebar, into YAP_HOME (~/.yapping/bin,
+//                 copied, with the sidebar, into WAFFLES_HOME (~/.waffles/bin,
 //                 /ui), so the agent keeps working if the extension moves,
 //                 updates or goes away.
 //
-// YAP_SERVICE_QUIET=1 only writes (or removes) the agent's file and leaves
+// WAFFLES_SERVICE_QUIET=1 only writes (or removes) the agent's file and leaves
 // what is running alone: the app uses it for its "Start at Login" switch,
 // where loading the agent would start a second copy of the app and unloading
 // it would stop the one asking.
@@ -26,23 +26,23 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { sidebarPath } from './api'
 import { homeId } from './paths'
-import { findMacApp } from './mac'
+import { appIdentity, findMacApp } from './mac'
+import { APP_BUNDLE_ID, HOME_DIR, LAUNCH_LABEL, RUN_VALUE, isDefaultHome } from './rename-migrate'
 
-export const LABEL = 'dev.luqmaan.yapping'
-export const APP_BUNDLE_ID = 'dev.luqmaan.yapping'
-// dev.luqmaan.yapping for ~/.yapping; another YAP_HOME gets its own agent
+export const LABEL = LAUNCH_LABEL
+// dev.luqmaan.waffles for ~/.waffles; another WAFFLES_HOME gets its own agent
 // (as on Linux), so a second node, or a test, never replaces the real one.
-export const label = (home = process.env.YAP_HOME || DEFAULT_HOME()) =>
-  resolve(home) === resolve(DEFAULT_HOME()) ? LABEL : `${LABEL}.${homeId(resolve(home))}`
+export const label = (home = process.env.WAFFLES_HOME || DEFAULT_HOME()) =>
+  isDefaultHome(home) ? LABEL : `${LABEL}.${homeId(resolve(home))}`
 export const plistPath = (home?: string) => join(homedir(), 'Library', 'LaunchAgents', `${label(home)}.plist`)
 
-// yapping.app's own executable, when this `waffles` is the one inside the app.
+// Waffles.app's own executable, when this `waffles` is the one inside the app.
 export function appExecutable(exe = process.execPath): string | null {
   let real = exe
   try { real = realpathSync(exe) } catch {}
-  const m = /^(.*\.app)\/Contents\/MacOS\/yap$/.exec(real)
+  const m = /^(.*\.app)\/Contents\/MacOS\/waffles$/.exec(real)
   if (!m) return null
-  const app = join(m[1], 'Contents', 'MacOS', 'yapping')
+  const app = join(m[1], 'Contents', 'MacOS', appIdentity(m[1]).exe)
   return existsSync(app) ? app : null
 }
 
@@ -55,13 +55,13 @@ export function selfCommand(): string[] {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-// `app`: the agent starts yapping.app (which runs the node), not the node.
-export function plist(o: { args: string[]; home: string; env?: Record<string, string>; label?: string; app?: boolean }): string {
+// `app`: the agent starts Waffles.app (which runs the node), not the node.
+export function plist(o: { args: string[]; home: string; env?: Record<string, string>; label?: string; app?: boolean; bundleId?: string }): string {
   const env = Object.entries(o.env || {})
   // The app: started again only after a crash (or an update, which exits
   // non-zero on purpose), so Quit means quit. It is a windowed program, so
   // only in a graphical session, and not held back as background work.
-  // AssociatedBundleIdentifiers makes Login Items show it as "yapping".
+  // AssociatedBundleIdentifiers makes Login Items show it as the app.
   const how = o.app
     ? `<key>KeepAlive</key>
   <dict>
@@ -70,7 +70,7 @@ export function plist(o: { args: string[]; home: string; env?: Record<string, st
   <key>LimitLoadToSessionType</key><string>Aqua</string>
   <key>AssociatedBundleIdentifiers</key>
   <array>
-    <string>${APP_BUNDLE_ID}</string>
+    <string>${esc(o.bundleId || APP_BUNDLE_ID)}</string>
   </array>`
     : `<key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Background</string>`
@@ -114,18 +114,13 @@ function place(src: string, dst: string, mode: number) {
   replaceFile(tmp, dst)
 }
 
-// Put a compiled `waffles` (and friends) in YAP_HOME; returns the command to run.
+// Put a compiled `waffles` (and friends) in WAFFLES_HOME; returns the command to run.
 export function settleBinaries(home: string): string[] {
   const self = selfCommand()
   if (self.length > 1) return self // running from source: nothing to copy
   const exe = self[0]
-  const ext = isWindows() ? '.exe' : ''
-  const bin = join(home, 'bin', `yap${ext}`)
+  const bin = join(home, 'bin', isWindows() ? 'waffles.exe' : 'waffles')
   place(exe, bin, 0o755)
-  const dir = dirname(exe)
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  const wa = [`yap-wa${ext}`, `yap-wa-${process.platform}-${arch}${ext}`].map((n) => join(dir, n)).find((p) => existsSync(p))
-  if (wa) place(wa, join(home, 'bin', `yap-wa${ext}`), 0o755)
   const ui = sidebarPath(home)
   if (ui) place(ui, join(home, 'ui', 'sidebar.html'), 0o644)
   return [bin]
@@ -134,12 +129,12 @@ export function settleBinaries(home: string): string[] {
 // ── Linux: a systemd user unit ──────────────────────────────────────────
 
 const isLinux = () => process.platform === 'linux'
-const DEFAULT_HOME = () => join(homedir(), '.yapping')
+const DEFAULT_HOME = () => join(homedir(), HOME_DIR)
 
-// yapping.service for ~/.yapping; another YAP_HOME gets its own unit, so two
+// waffles.service for ~/.waffles; another WAFFLES_HOME gets its own unit, so two
 // nodes (or a test) on one machine never fight over one name.
 export function unitName(home: string) {
-  return resolve(home) === resolve(DEFAULT_HOME()) ? 'yapping.service' : `yapping-${homeId(resolve(home))}.service`
+  return isDefaultHome(home) ? 'waffles.service' : `waffles-${homeId(resolve(home))}.service`
 }
 export const unitPath = (home: string) =>
   join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'systemd', 'user', unitName(home))
@@ -217,18 +212,18 @@ function uninstallSystemd(home: string) {
 // Windows has no launchd or systemd for a person's own programs. What starts
 // a program at login without asking for an administrator is a value under
 // HKCU\…\CurrentVersion\Run (listed in Task Manager › Startup apps, where it
-// can be switched off). It names `yapd.exe supervise`: yapd.exe is yap.exe
+// can be switched off). It names `wafflesd.exe supervise`: wafflesd.exe is waffles.exe
 // with the Windows "GUI" subsystem, so no console window opens at login. The
-// supervisor (./supervise.ts) runs `yap.exe daemon` with its window hidden,
+// supervisor (./supervise.ts) runs `waffles.exe daemon` with its window hidden,
 // writes what it prints to daemon.log, and starts it again if it stops (as
 // launchd's KeepAlive does). The settings a Mac keeps in the plist's
-// environment are kept in YAP_HOME\service.json.
+// environment are kept in WAFFLES_HOME\service.json.
 
 export const isWindows = (platform: string = process.platform) => platform === 'win32'
 export const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
-// Waffles for ~/.yapping; another YAP_HOME gets its own entry, as on the other systems.
+// waffles for ~/.waffles; another WAFFLES_HOME gets its own entry, as on the other systems.
 export const runValueName = (home: string) =>
-  resolve(home) === resolve(DEFAULT_HOME()) ? 'yapping' : `yapping-${homeId(resolve(home))}`
+  isDefaultHome(home) ? RUN_VALUE : `${RUN_VALUE}-${homeId(resolve(home))}`
 
 // One argument as Windows programs read their command line (the C runtime's
 // rules): quoted when it has a space, a tab or a quote, with backslashes
@@ -250,7 +245,7 @@ export const winCommandLine = (args: string[]) => args.map(winQuote).join(' ')
 // A copy of a Windows program that opens no console window: the same file
 // with the PE header's Subsystem field set to 2 (GUI) instead of 3 (console).
 // That one field is all `bun build --windows-hide-console` changes, so one
-// download gives both the command (yap.exe) and the background node (yapd.exe).
+// download gives both the command (waffles.exe) and the background node (wafflesd.exe).
 export function setPeSubsystem(bytes: Uint8Array, subsystem: 2 | 3): Uint8Array {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (bytes.length < 0x40 || v.getUint16(0, true) !== 0x5a4d) throw new Error('not a Windows program (no MZ header)')
@@ -280,10 +275,10 @@ function windowsCommand(home: string): string[] {
   // From source: `bun cli.ts supervise` (a console shows at login; fine for development).
   if (self.length > 1) return [...self, 'supervise', '--home', resolve(home)]
   const [bin] = settleBinaries(home)
-  // The tray app beside yap.exe (node/win-app): it runs the node, so it is what starts at login.
+  // The tray app beside waffles.exe (node/win-app): it runs the node, so it is what starts at login.
   const app = winAppExecutable(bin)
   if (app) return [app, '--background']
-  const quietExe = join(dirname(bin), 'yapd.exe')
+  const quietExe = join(dirname(bin), 'wafflesd.exe')
   const bytes = setPeSubsystem(new Uint8Array(readFileSync(bin)), 2)
   if (!existsSync(quietExe) || Bun.hash(bytes) !== Bun.hash(readFileSync(quietExe))) {
     const tmp = `${quietExe}.${process.pid}.tmp`
@@ -293,12 +288,12 @@ function windowsCommand(home: string): string[] {
   return [quietExe, 'supervise', '--home', resolve(home)]
 }
 
-// WafflesApp.exe (or, before the rename, yapping.exe), the Windows tray app, when it sits beside this yap.exe.
+// WafflesApp.exe, the Windows tray app, when it sits beside this waffles.exe.
 export function winAppExecutable(exe = process.execPath): string | null {
   if (!/\.exe$/i.test(exe)) return null
-  // WafflesApp.exe since the rename (not Waffles.exe: Windows names are case-blind, and the
-  // command may be waffles.exe in this same folder); yapping.exe before it.
-  for (const name of ['WafflesApp.exe', 'yapping.exe']) {
+  // WafflesApp.exe (not Waffles.exe: Windows names are case-blind, and the
+  // command may be waffles.exe in this same folder).
+  for (const name of ['WafflesApp.exe']) {
     const app = join(dirname(exe), name)
     if (existsSync(app)) return app
   }
@@ -319,7 +314,8 @@ export function winImageName(pid: number): string | null {
   return m && Number(m[2]) === pid ? m[1] : ''
 }
 // A pid from our own files is ours unless Windows names another program for it.
-const ours = (image: string | null) => image === null || /^(yap|yapd|bun|yapping|waffles|wafflesapp)(\.exe)?$/i.test(image)
+// (yap/yapd: the program names before the rename, still running while an install replaces them.)
+const ours = (image: string | null) => image === null || /^(yap|yapd|bun|waffles|wafflesd|wafflesapp)(\.exe)?$/i.test(image)
 
 function readPid(path: string): number {
   try { return Number(JSON.parse(readFileSync(path, 'utf8')).pid) || 0 } catch { return 0 }
@@ -434,14 +430,14 @@ function writePrivateFile(path: string, data: string) {
 
 // ── Either ──────────────────────────────────────────────────────────────
 
-export const serviceInstalled = (home = process.env.YAP_HOME || DEFAULT_HOME()) =>
+export const serviceInstalled = (home = process.env.WAFFLES_HOME || DEFAULT_HOME()) =>
   isWindows() ? !!readRunCommand(home) : existsSync(isLinux() ? unitPath(home) : plistPath(home))
 
-const quiet = () => process.env.YAP_SERVICE_QUIET === '1'
+const quiet = () => process.env.WAFFLES_SERVICE_QUIET === '1'
 
 export function installService(home: string): string | Promise<string> {
   const env: Record<string, string> = {}
-  for (const k of ['YAP_HOME', 'YAP_SERVER', 'YAP_PORT', 'YAP_AGENT', 'YAP_WA_MODE']) if (process.env[k]) env[k] = process.env[k]!
+  for (const k of ['WAFFLES_HOME', 'WAFFLES_SERVER', 'WAFFLES_PORT', 'WAFFLES_AGENT', 'WAFFLES_WA_MODE']) if (process.env[k]) env[k] = process.env[k]!
   if (isLinux()) return installSystemd(home, settleBinaries(home), env)
   if (isWindows()) return installWindows(home, env)
   if (process.platform !== 'darwin') throw new Error(`Waffles can't start itself on ${process.platform} yet. Run \`waffles daemon\` yourself.`)
@@ -449,14 +445,14 @@ export function installService(home: string): string | Promise<string> {
   const name = label(home)
   mkdirSync(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true })
   // A node that isn't the default one must be told which home it serves.
-  if (name !== LABEL && !env.YAP_HOME) env.YAP_HOME = resolve(home)
+  if (name !== LABEL && !env.WAFFLES_HOME) env.WAFFLES_HOME = resolve(home)
   // This `waffles` inside the app, or (run from somewhere else, say the Claude
-  // bundle) yapping.app installed on this Mac: either way the app is what
+  // bundle) Waffles.app installed on this Mac: either way the app is what
   // runs this home's node (only it reads WhatsApp, mac.ts), and nothing is
   // copied over it.
-  const app = appExecutable() || appExecutable(join(home, 'bin', 'yap')) || findMacApp(home)?.executable || null
+  const app = appExecutable() || appExecutable(join(home, 'bin', 'waffles')) || findMacApp(home)?.executable || null
   const cmd = app ? [app, '--background'] : [...settleBinaries(home), 'daemon']
-  const body = plist({ args: cmd, home, env, label: name, app: !!app })
+  const body = plist({ args: cmd, home, env, label: name, app: !!app, bundleId: app ? appIdentity(app.replace(/\/Contents\/MacOS\/[^/]+$/, '')).id : undefined })
   if (quiet()) {
     writeFileSync(path, body)
     return path
@@ -475,7 +471,7 @@ export function installService(home: string): string | Promise<string> {
   return path
 }
 
-export function uninstallService(home = process.env.YAP_HOME || DEFAULT_HOME()): string | Promise<string> {
+export function uninstallService(home = process.env.WAFFLES_HOME || DEFAULT_HOME()): string | Promise<string> {
   if (isLinux()) return uninstallSystemd(home)
   if (isWindows()) return uninstallWindows(home)
   const path = plistPath(home)

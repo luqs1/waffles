@@ -1,0 +1,6 @@
+# What changed in this build, for people: one plain line each. The first three are the ones that matter most.
+# build.sh puts the first three in the update manifest (waffles-macos.json: "notes")
+# and in the app (Resources/notes.json). After an update the app shows them once, under
+# "Updated to Waffles <version>". Lines starting with # are ignored. Rewrite before each release.
+Discord server channels now show their server and channel name when the Discord app has loaded them, so the overlay can find the channel you have open.
+The + menu checks which chat apps are on this computer each time you open it.

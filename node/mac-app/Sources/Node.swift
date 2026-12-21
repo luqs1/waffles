@@ -1,8 +1,8 @@
-// The node, as our child. The app starts `yap daemon` (the binary beside our
+// The node, as our child. The app starts `waffles daemon` (the binary beside our
 // executable), keeps it running, and talks to its local API. Because the
-// node is the app's child, macOS counts what it reads as yapping.app reading
+// node is the app's child, macOS counts what it reads as Waffles.app reading
 // it: one name in System Settings, one permission. It is the only node on
-// this Mac allowed to read WhatsApp (YAP_APP); every other `yap` proxies to it.
+// this Mac allowed to read WhatsApp (WAFFLES_APP); every other `waffles` proxies to it.
 
 import Foundation
 
@@ -28,7 +28,7 @@ final class LocalAPI {
     var out: [Int] = []
     if let d = FileManager.default.contents(atPath: AppConfig.home + "/api.json"),
        let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let p = j["port"] as? Int, p > 0 { out.append(p) }
-    let fallback = Int(AppConfig.env["YAP_PORT"] ?? "") ?? AppConfig.defaultPort
+    let fallback = Int(AppConfig.env["WAFFLES_PORT"] ?? "") ?? AppConfig.defaultPort
     if !out.contains(fallback) { out.append(fallback) }
     return out
   }
@@ -39,7 +39,7 @@ final class LocalAPI {
     return Int32(p)
   }
 
-  private var token: String {
+  var token: String {
     (try? String(contentsOfFile: AppConfig.home + "/local-token", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
   }
 
@@ -51,7 +51,7 @@ final class LocalAPI {
       let base = "http://127.0.0.1:\(left.removeFirst())"
       session.dataTask(with: URL(string: base + "/health")!) { data, _, _ in
         guard let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              ["yapping", "waffles"].contains(j["app"] as? String ?? ""), j["home"] as? String == AppConfig.homeId else { return next() }
+              (j["app"] as? String) == "waffles", j["home"] as? String == AppConfig.homeId else { return next() }
         // A node that is still starting answers ok:false; it is there.
         let h = NodeHealth(version: j["version"] as? String ?? "", connected: j["connected"] as? Bool ?? false,
                            signedIn: j["signedIn"] as? Bool ?? false, base: base, ready: j["ok"] as? Bool ?? false)
@@ -79,7 +79,7 @@ final class NodeSupervisor {
     case starting
     case running
     case paused
-    case missing // no `yap` in the bundle
+    case missing // no `waffles` in the bundle
   }
 
   let api = LocalAPI()
@@ -159,23 +159,23 @@ final class NodeSupervisor {
     var buf = [CChar](repeating: 0, count: 4096)
     guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return false }
     let path = (String(cString: buf) as NSString).resolvingSymlinksInPath
-    return path == (AppConfig.yapBinary as NSString).resolvingSymlinksInPath
+    return path == (AppConfig.nodeBinary as NSString).resolvingSymlinksInPath
   }
 
   private func spawn() {
-    guard FileManager.default.isExecutableFile(atPath: AppConfig.yapBinary) else { return set(.missing, nil) }
+    guard FileManager.default.isExecutableFile(atPath: AppConfig.nodeBinary) else { return set(.missing, nil) }
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: AppConfig.yapBinary)
+    p.executableURL = URL(fileURLWithPath: AppConfig.nodeBinary)
     p.arguments = ["daemon"]
     var env = AppConfig.env
-    env["YAP_HOME"] = AppConfig.home
-    if FileManager.default.fileExists(atPath: AppConfig.sidebarHTML) { env["YAP_UI"] = AppConfig.sidebarHTML }
+    env["WAFFLES_HOME"] = AppConfig.home
+    if FileManager.default.fileExists(atPath: AppConfig.sidebarHTML) { env["WAFFLES_UI"] = AppConfig.sidebarHTML }
     // Marks this node as the app's: the one program on this Mac that reads
-    // WhatsApp's files (node/src/mac.ts). Also lets it say "yapping.app".
-    env["YAP_APP"] = Bundle.main.bundlePath
+    // WhatsApp's files (node/src/mac.ts). Also lets it say "Waffles.app".
+    env["WAFFLES_APP"] = Bundle.main.bundlePath
     // No email bridge in releases (the owner, 2026-12-17: agents reach email
-    // themselves). YAP_EMAIL=1 in the app's environment still turns it on.
-    env.removeValue(forKey: "YAP_WA_HOLD")
+    // themselves). WAFFLES_EMAIL=1 in the app's environment still turns it on.
+    env.removeValue(forKey: "WAFFLES_WA_HOLD")
     for (k, v) in extraEnv() { env[k] = v }
     p.environment = env
     try? FileManager.default.createDirectory(atPath: AppConfig.home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

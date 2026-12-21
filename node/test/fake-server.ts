@@ -32,6 +32,7 @@ export function fakeServer() {
   const pub = ({ deviceId, boxPub, signPub, name, lastSeen }: Device) => ({ deviceId, boxPub, signPub, name, lastSeen })
   const online = (userId: string) => [...sockets.keys()].some((id) => devices.get(id)?.userId === userId)
   const json = (d: unknown, status = 200) => Response.json(d, { status })
+  const blobs = new Map<string, Uint8Array>()
 
   function presence(userId: string) {
     for (const [id, ws] of sockets) if (devices.get(id)!.userId !== userId) ws.send(JSON.stringify({ t: 'presence', userId, online: online(userId) }))
@@ -84,6 +85,10 @@ export function fakeServer() {
       const m = p.match(/^\/api\/users\/([^/]+)\/devices$/)
       if (m) return json([...devices.values()].filter((x) => x.userId === decodeURIComponent(m[1])).map(pub))
       if (req.method === 'POST' && p === '/api/invites') return json({ code: 'inv1', url: `${server.url}i/inv1` })
+      // Encrypted file contents (the real server's blob store, in memory).
+      if (req.method === 'POST' && p === '/api/blobs') { const b = new Uint8Array(await req.arrayBuffer()); const id = `b${++n}`; blobs.set(id, b); return json({ id, size: b.length }) }
+      const bl = p.match(/^\/api\/blobs\/([^/]+)$/)
+      if (req.method === 'GET' && bl) { const b = blobs.get(decodeURIComponent(bl[1])); return b ? new Response(b as unknown as BodyInit) : json({ error: 'not found' }, 404) }
       return json({ error: 'not found' }, 404)
     },
     websocket: {
@@ -145,13 +150,14 @@ export function fakeServer() {
     },
     isOnline: (deviceId: string) => sockets.has(deviceId),
     // The gateway: call a node's RPC over its socket, as /mcp would.
-    rpc(deviceId: string, method: string, params: Record<string, unknown> = {}): Promise<any> {
+    // `via` extra: { gate: 1, person } as a server that checks panel keys sends it.
+    rpc(deviceId: string, method: string, params: Record<string, unknown> = {}, via: Record<string, unknown> = {}): Promise<any> {
       const id = `rpc${++n}`
       const ws = sockets.get(deviceId)
       if (!ws) return Promise.reject(new Error('node offline'))
       return new Promise((resolve) => {
         rpcs.set(id, resolve)
-        ws.send(JSON.stringify({ t: 'rpc', id, method, params, via: { client: 'test', harness: 'claude' } }))
+        ws.send(JSON.stringify({ t: 'rpc', id, method, params, via: { client: 'test', harness: 'claude', ...via } }))
       })
     },
     // A frame to every device of a user, as the server's hub.notify does.

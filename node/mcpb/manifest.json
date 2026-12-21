@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.3",
-  "name": "yapping",
+  "name": "waffles",
   "display_name": "Waffles",
   "version": "0.1.0",
   "description": "Your chats with real people, in a sidebar beside Claude.",
@@ -14,18 +14,19 @@
   "icon": "icon.png",
   "server": {
     "type": "binary",
-    "entry_point": "server/yap",
+    "entry_point": "server/waffles",
     "mcp_config": {
-      "command": "${__dirname}/server/yap",
+      "command": "${__dirname}/server/waffles",
       "args": ["mcp"],
       "env": {
-        "YAP_AGENT": "claude",
-        "YAP_KEEP_RUNNING": "${user_config.keep_running}"
+        "WAFFLES_AGENT": "claude",
+        "WAFFLES_KEEP_RUNNING": "${user_config.keep_running}"
       }
     }
   },
   "tools": [
-    { "name": "waffles_inbox", "description": "Show your Waffles inbox and open the sidebar" },
+    { "name": "waffles_panel", "description": "Show your Waffles chats in a panel" },
+    { "name": "waffles_inbox", "description": "Check your Waffles inbox" },
     { "name": "waffles_read", "description": "Read a chat you've let Claude see" },
     { "name": "waffles_send", "description": "Send your exact words to someone" },
     { "name": "waffles_propose", "description": "Suggest a reply, link, file or invite for you to approve" },

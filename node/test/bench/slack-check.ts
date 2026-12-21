@@ -25,7 +25,7 @@ async function ask(prompt: string) {
   }
 }
 
-delete process.env.YAP_SLACK_API // the real Slack
+delete process.env.WAFFLES_SLACK_API // the real Slack
 const home = mkdtempSync(join(tmpdir(), 'yap-slack-check-'))
 const b = new SlackBridge({ home, historyDays: arg('--days') ?? 14, log: (...a) => console.log('  log:', ...a.map((x) => String(x))) })
 const seen = { batches: 0, messages: 0, history: 0, live: 0, replies: 0, updates: 0, removed: 0, chats: new Set<string>(), unreadStates: 0 }

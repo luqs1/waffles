@@ -1,5 +1,5 @@
 // The local MCP's people tools: verified identities in waffles_contacts,
-// waffles_person with how to reach someone on each channel, waffles_feedback
+// waffles_contacts with `who`: how to reach someone on each channel, waffles_feedback
 // to the server, and contacts answered without waiting on the server.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -11,8 +11,8 @@ import { startNode, type YapNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 let fake: FakeServer
 let node: YapNode

@@ -85,3 +85,28 @@ export async function loadCalendar(src: string | undefined, now = Date.now()): P
     return null
   }
 }
+
+// The days a message names ("thursday", "tomorrow", "today", "Mon"), as local
+// day starts. A weekday is its next occurrence (today counts).
+const WEEKDAYS: [RegExp, number][] = [[/\bsun(day)?\b/i, 0], [/\bmon(day)?\b/i, 1], [/\btue(s|sday)?\b/i, 2], [/\bwed(nesday)?\b/i, 3], [/\bthu(r|rs|rsday)?\b/i, 4], [/\bfri(day)?\b/i, 5], [/\bsat(urday)?\b/i, 6]]
+export function daysNamed(text: string, now: number): number[] {
+  const t = String(text || '')
+  const start = new Date(now); start.setHours(0, 0, 0, 0)
+  const out = new Set<number>()
+  const plus = (n: number) => { const d = new Date(start); d.setDate(d.getDate() + n); return d.getTime() }
+  if (/\btoday|tonight\b/i.test(t)) out.add(plus(0))
+  if (/\b(tomorrow|tmrw)\b/i.test(t)) out.add(plus(1))
+  for (const [re, dow] of WEEKDAYS) if (re.test(t)) out.add(plus((dow - start.getDay() + 7) % 7))
+  return [...out].sort((a, b) => a - b)
+}
+
+// Free/busy for just these days (a group gets no more than the day it asked about).
+export function freeBusyForDays(busy: Busy[], days: number[], o: { now: number; workHours: { start: number; end: number }; recurring?: number }): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const lines = days.map((d) => {
+    const end = d + 86400_000
+    const b = busy.filter((x) => x.end > Math.max(d, o.now) && x.start < end).map((x) => `${fmtTime(Math.max(x.start, d))}–${fmtTime(Math.min(x.end, end))}`)
+    return `- ${fmtDay(d)}: ${b.length ? `busy ${b.join(', ')}; free otherwise in working hours` : 'free in working hours'}`
+  })
+  return [`Times are ${tz}. Working hours ${String(o.workHours.start).padStart(2, '0')}:00–${String(o.workHours.end).padStart(2, '0')}:00 on weekdays.`, ...lines, o.recurring ? '(Repeating events are not shown; say "probably".)' : ''].filter(Boolean).join('\n')
+}

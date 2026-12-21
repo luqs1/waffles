@@ -44,7 +44,7 @@ import { teamsText, type GraphIdentity, type GraphMessage } from './teams-text'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
 
 // Waffles's Entra app registration (multi-tenant, public client). Empty until
-// it is registered; YAP_TEAMS_CLIENT_ID overrides it.
+// it is registered; WAFFLES_TEAMS_CLIENT_ID overrides it.
 export const TEAMS_CLIENT_ID = ''
 export const TEAMS_LOGIN = 'https://login.microsoftonline.com'
 export const TEAMS_GRAPH = 'https://graph.microsoft.com/v1.0'
@@ -57,20 +57,20 @@ export const TEAMS_HISTORY_CHATS = 200
 export type TeamsOptions = {
   home: string
   log?: (...a: unknown[]) => void
-  clientId?: string // YAP_TEAMS_CLIENT_ID
-  login?: string // YAP_TEAMS_LOGIN (tests: the fake)
-  graph?: string // YAP_TEAMS_GRAPH (tests: the fake)
+  clientId?: string // WAFFLES_TEAMS_CLIENT_ID
+  login?: string // WAFFLES_TEAMS_LOGIN (tests: the fake)
+  graph?: string // WAFFLES_TEAMS_GRAPH (tests: the fake)
   tenant?: string // 'organizations' (default): any work or school account
-  channels?: boolean // also read channels (default on; YAP_TEAMS_CHANNELS=0 turns it off)
+  channels?: boolean // also read channels (default on; WAFFLES_TEAMS_CHANNELS=0 turns it off)
   fetch?: typeof fetch
   pollMs?: number // how often to look at the chat list (default 60 s)
   idlePollMs?: number // …once nothing has moved for a while (default 3 min)
   channelPollMs?: number // how often to look at channels (default 5 min)
   channelDays?: number // a channel counts as active if something happened in it this recently (default 30)
   maxChannels?: number // at most this many channels are followed (default 25)
-  historyDays?: number // YAP_TEAMS_HISTORY_DAYS; 0: no limit
-  historyPerChat?: number // YAP_TEAMS_HISTORY_PER_CHAT; 0: no limit
-  historyChats?: number // YAP_TEAMS_HISTORY_CHATS; 0: no limit
+  historyDays?: number // WAFFLES_TEAMS_HISTORY_DAYS; 0: no limit
+  historyPerChat?: number // WAFFLES_TEAMS_HISTORY_PER_CHAT; 0: no limit
+  historyChats?: number // WAFFLES_TEAMS_HISTORY_CHATS; 0: no limit
   gapMs?: number // at least this long between any two Graph requests (default 100 ms)
   laneGapMs?: number // …and between two to the same chat or channel (Graph allows 1 a second; default 1.1 s)
   yieldMs?: number // between import pages (default 5 ms)
@@ -135,6 +135,7 @@ const enc = encodeURIComponent
 
 export class TeamsBridge implements Bridge {
   readonly network = 'teams' as const
+  readonly source = 'professional' as const // how connecting it looks (./choice.ts)
   private dir: string
   private stateFile: string
   private tokenFile: string
@@ -182,14 +183,14 @@ export class TeamsBridge implements Bridge {
   }
 
   // ── Settings ────────────────────────────────────────────────────────────
-  private get clientId() { return this.opts.clientId ?? process.env.YAP_TEAMS_CLIENT_ID ?? TEAMS_CLIENT_ID }
-  private get graphBase() { return (this.opts.graph || process.env.YAP_TEAMS_GRAPH || TEAMS_GRAPH).replace(/\/$/, '') }
-  private get wantChannels() { return this.opts.channels ?? process.env.YAP_TEAMS_CHANNELS !== '0' }
+  private get clientId() { return this.opts.clientId ?? process.env.WAFFLES_TEAMS_CLIENT_ID ?? TEAMS_CLIENT_ID }
+  private get graphBase() { return (this.opts.graph || process.env.WAFFLES_TEAMS_GRAPH || TEAMS_GRAPH).replace(/\/$/, '') }
+  private get wantChannels() { return this.opts.channels ?? process.env.WAFFLES_TEAMS_CHANNELS !== '0' }
   private auth(channels = this.state.channels ?? this.wantChannels): AuthConfig {
     return {
       clientId: this.clientId,
-      login: this.opts.login || process.env.YAP_TEAMS_LOGIN || TEAMS_LOGIN,
-      tenant: this.opts.tenant || process.env.YAP_TEAMS_TENANT || 'organizations',
+      login: this.opts.login || process.env.WAFFLES_TEAMS_LOGIN || TEAMS_LOGIN,
+      tenant: this.opts.tenant || process.env.WAFFLES_TEAMS_TENANT || 'organizations',
       scopes: [...TEAMS_CHAT_SCOPES, ...(channels ? TEAMS_CHANNEL_SCOPES : [])],
       fetch: this.opts.fetch || fetch,
     }
@@ -712,9 +713,9 @@ export class TeamsBridge implements Bridge {
     const pick = (...v: (number | null | undefined)[]) => { for (const x of v) if (x !== undefined && x !== null && Number.isFinite(x) && x >= 0) return Math.floor(x); return undefined }
     const p: Partial<Bounds> = this.state.pending || this.state.bounds || {}
     return {
-      days: pick(p.days, this.opts.historyDays, env('YAP_TEAMS_HISTORY_DAYS')) ?? TEAMS_HISTORY_DAYS,
-      perChat: pick(p.perChat, this.opts.historyPerChat, env('YAP_TEAMS_HISTORY_PER_CHAT')) ?? TEAMS_HISTORY_PER_CHAT,
-      chats: pick(p.chats, this.opts.historyChats, env('YAP_TEAMS_HISTORY_CHATS')) ?? TEAMS_HISTORY_CHATS,
+      days: pick(p.days, this.opts.historyDays, env('WAFFLES_TEAMS_HISTORY_DAYS')) ?? TEAMS_HISTORY_DAYS,
+      perChat: pick(p.perChat, this.opts.historyPerChat, env('WAFFLES_TEAMS_HISTORY_PER_CHAT')) ?? TEAMS_HISTORY_PER_CHAT,
+      chats: pick(p.chats, this.opts.historyChats, env('WAFFLES_TEAMS_HISTORY_CHATS')) ?? TEAMS_HISTORY_CHATS,
     }
   }
 
@@ -958,11 +959,6 @@ export class TeamsBridge implements Bridge {
     this.saveState({ enabled: false })
     this.known.clear()
     this.setStatus({ status: 'unlinked', account: null, accountName: null, connected: false, error: null, importing: null, stalled: null, waiting: null, warning: undefined, reason: 'unlinked' }, true)
-  }
-
-  // Read-only: replies stay in Teams.
-  async send(_chatId: string, _text: string): Promise<{ id: string; ts: number }> {
-    throw new TeamsError('teams_read_only', 'Waffles only reads Teams. Reply in Teams itself.')
   }
 }
 

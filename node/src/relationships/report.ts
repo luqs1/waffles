@@ -5,9 +5,9 @@
 //   bun run src/relationships/report.ts --who "Ana Lima"   one person, with every signal
 // Everything stays on this machine; message text is never read.
 //
-// On a Mac only yapping.app's node reads WhatsApp's files (../mac.ts): a
+// On a Mac only Waffles.app's node reads WhatsApp's files (../mac.ts): a
 // terminal reading them makes macOS ask about the terminal. So this reads the
-// real folder only when you say so (YAP_READ_OTHER_APPS=1, and expect the
+// real folder only when you say so (WAFFLES_READ_OTHER_APPS=1, and expect the
 // question), or a copy you point it at with --dir.
 
 import { createRelationships, cuts, scoreAll, readWhatsApp, whatsappDir } from './index'
@@ -18,9 +18,9 @@ const top = Number(arg('--top') || 10)
 const given = arg('--dir')
 const block = given ? null : otherAppsBlock()
 if (block) {
-  console.error(`Not reading WhatsApp's files from this terminal: on a Mac only yapping.app reads them, so macOS asks once, not once per program.
+  console.error(`Not reading WhatsApp's files from this terminal: on a Mac only Waffles.app reads them, so macOS asks once, not once per program.
   The node's own suggestions are in the tier picker (Waffles window, or the sidebar).
-  To run this report anyway: YAP_READ_OTHER_APPS=1 bun run src/relationships/report.ts   (macOS will ask about your terminal)
+  To run this report anyway: WAFFLES_READ_OTHER_APPS=1 bun run src/relationships/report.ts   (macOS will ask about your terminal)
   Or on a copy: --dir <a copy of ${whatsappDir()}>`)
   process.exit(2)
 }

@@ -2,7 +2,7 @@
 //
 // What launchd's KeepAlive and systemd's Restart=always do on the other
 // systems. Started at login by the Run entry `waffles service install` writes
-// (as yapd.exe, which opens no console window), it runs `waffles daemon` with
+// (as wafflesd.exe, which opens no console window), it runs `waffles daemon` with
 // its window hidden, appends what the node prints to daemon.log (as the
 // launchd agent does), and starts it again whenever it stops: at once after
 // a long run, at most once every ten seconds if it keeps stopping.
@@ -18,14 +18,14 @@ import { alive, selfCommand, serviceEnvFile, supervisorFile } from './service'
 export const THROTTLE_MS = 10_000
 export const LOG_LIMIT = 10 * 1024 * 1024
 
-// The node's command: yap.exe beside yapd.exe, or this same program.
+// The node's command: waffles.exe beside wafflesd.exe, or this same program.
 export function daemonCommand(exe = process.execPath): string[] {
-  const m = /^(.*)([\\/])yapd\.exe$/i.exec(exe)
-  if (m) return [`${m[1]}${m[2]}yap.exe`, 'daemon']
+  const m = /^(.*)([\\/])wafflesd\.exe$/i.exec(exe)
+  if (m) return [`${m[1]}${m[2]}waffles.exe`, 'daemon']
   return [...selfCommand(), 'daemon']
 }
 
-// The settings `waffles service install` was run with (YAP_SERVER and the like).
+// The settings `waffles service install` was run with (WAFFLES_SERVER and the like).
 export function serviceEnv(home: string): Record<string, string> {
   try {
     const env = JSON.parse(readFileSync(serviceEnvFile(home), 'utf8')).env
@@ -57,7 +57,7 @@ export async function supervise(o: SuperviseOpts): Promise<void> {
   const cmd = o.command || daemonCommand()
   const throttle = o.throttleMs ?? THROTTLE_MS
   const logPath = join(home, 'daemon.log')
-  const env = { ...process.env, ...serviceEnv(home), YAP_HOME: home }
+  const env = { ...process.env, ...serviceEnv(home), WAFFLES_HOME: home }
   for (let n = 0; o.runs === undefined || n < o.runs; n++) {
     rotate(logPath)
     const fd = openSync(logPath, 'a')

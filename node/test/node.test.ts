@@ -1,5 +1,5 @@
 // The node, end to end, against a fake server: real keys, real SQLite,
-// real WebSockets, real encryption. Each node gets its own YAP_HOME.
+// real WebSockets, real encryption. Each node gets its own WAFFLES_HOME.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, statSync } from 'node:fs'
@@ -13,8 +13,8 @@ import { localToken, saveConfig } from '../src/paths'
 import { plist, systemdUnit, unitName } from '../src/service'
 import { fakeServer, type FakeServer } from './fake-server'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_AGENT
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_AGENT
 
 const ALICE = { id: 'u_alice', name: 'Alice' }
 const BOB = { id: 'u_bob', name: 'Bob' }
@@ -33,7 +33,7 @@ async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 4000)
   }
 }
 
-// A fresh YAP_HOME, signed in through the device-code flow.
+// A fresh WAFFLES_HOME, signed in through the device-code flow.
 async function linkDevice(fake: FakeServer, user: { id: string; name: string }, label: string) {
   const home = mkdtempSync(join(tmpdir(), `yap-${label}-`))
   saveConfig(home, { server: fake.url, deviceName: label })
@@ -282,9 +282,14 @@ describe('the local API', () => {
     const err = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-yap-token': alice.token }, body: JSON.stringify({ method: 'read', params: { chat: 'nobody' } }) })
     expect((await err.json()).error.code).toBe('no_chat')
 
-    const page = await (await fetch(`${alice.base}/`)).text()
+    // The page, with the token and the panel key, only for a caller that shows the token (the app's window) or a one-time code.
+    const closed = await (await fetch(`${alice.base}/`)).text()
+    expect(closed).not.toContain('window.__YAP__')
+    expect(closed).not.toContain(alice.token)
+    const page = await (await fetch(`${alice.base}/`, { headers: { 'x-yap-token': alice.token } })).text()
     expect(page).toContain(`window.__YAP__=`)
     expect(page).toContain(alice.token)
+    expect(page).toMatch(/"panel":"[A-Za-z0-9_-]{20,}"/)
 
     // SSE: subscribe, cause an event, see it arrive.
     const ac = new AbortController()
@@ -305,26 +310,26 @@ describe('the local API', () => {
 
 describe('service', () => {
   test('the launchd plist runs `waffles daemon` at login with KeepAlive', () => {
-    const xml = plist({ args: ['/Users/x/.yapping/bin/yap', 'daemon'], home: '/Users/x/.yapping', env: { YAP_SERVER: 'https://waffles.to' } })
-    expect(xml).toContain('<string>dev.luqmaan.yapping</string>')
+    const xml = plist({ args: ['/Users/x/.waffles/bin/waffles', 'daemon'], home: '/Users/x/.waffles', env: { WAFFLES_SERVER: 'https://waffles.to' } })
+    expect(xml).toContain('<string>dev.luqmaan.waffles</string>')
     expect(xml).toContain('<string>daemon</string>')
     expect(xml).toContain('<key>KeepAlive</key><true/>')
     expect(xml).toContain('<key>RunAtLoad</key><true/>')
   })
 
   test('the systemd user unit runs `waffles daemon`, restarts it, and quotes what systemd would expand', () => {
-    const home = '/home/x/50% off/.yapping'
-    const unit = systemdUnit({ args: ['/home/x/.yapping/bin/yap', 'daemon'], home, env: { YAP_SERVER: 'https://yap.example/$x' } })
-    expect(unit).toContain('ExecStart="/home/x/.yapping/bin/yap" "daemon"')
-    expect(unit).toContain('Environment="YAP_SERVER=https://yap.example/$$x"')
-    expect(unit).toContain('Description=Waffles node (/home/x/50%% off/.yapping)')
+    const home = '/home/x/50% off/.waffles'
+    const unit = systemdUnit({ args: ['/home/x/.waffles/bin/waffles', 'daemon'], home, env: { WAFFLES_SERVER: 'https://yap.example/$x' } })
+    expect(unit).toContain('ExecStart="/home/x/.waffles/bin/waffles" "daemon"')
+    expect(unit).toContain('Environment="WAFFLES_SERVER=https://yap.example/$$x"')
+    expect(unit).toContain('Description=Waffles node (/home/x/50%% off/.waffles)')
     expect(unit).toContain('Restart=always')
     expect(unit).toContain('WantedBy=default.target')
   })
 
-  test('~/.yapping is yapping.service; any other home gets its own unit', () => {
+  test('~/.waffles is waffles.service; any other home gets its own unit', () => {
     const { homedir } = require('node:os')
-    expect(unitName(`${homedir()}/.yapping`)).toBe('yapping.service')
-    expect(unitName('/tmp/other/.yapping')).toMatch(/^yapping-[0-9a-f]{12}\.service$/)
+    expect(unitName(`${homedir()}/.waffles`)).toBe('waffles.service')
+    expect(unitName('/tmp/other/.waffles')).toMatch(/^waffles-[0-9a-f]{12}\.service$/)
   })
 })

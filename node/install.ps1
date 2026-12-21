@@ -2,7 +2,7 @@
 #   irm https://waffles.to/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://waffles.to/install.ps1))) -DryRun
 #
-# Puts `waffles` in %USERPROFILE%\.yapping\bin (and on your PATH), signs you in,
+# Puts `waffles` in %USERPROFILE%\.waffles\bin (and on your PATH), signs you in,
 # then starts it, now and at every login (a "Waffles" entry in Task Manager >
 # Startup apps; no administrator needed). Then adds Waffles to Claude Code if
 # Claude Code is here. Running this again updates it in place.
@@ -11,16 +11,16 @@
 # from WhatsApp for Windows' own files; not the words, which WhatsApp encrypts
 # there. Waffles never links a device and never sends to WhatsApp.
 #
-#   -DryRun      say what it would do, change nothing      (YAP_DRY_RUN=1)
-#   -NoService   don't start it now or at login             (YAP_NO_SERVICE=1)
-#   -NoLogin     don't sign in now                          (YAP_NO_LOGIN=1)
-#   -NoClaude    don't add Waffles to Claude Code           (YAP_NO_CLAUDE=1)
-#   -NoOpen      don't open your chats at the end           (YAP_NO_OPEN=1)
+#   -DryRun      say what it would do, change nothing      (WAFFLES_DRY_RUN=1)
+#   -NoService   don't start it now or at login             (WAFFLES_NO_SERVICE=1)
+#   -NoLogin     don't sign in now                          (WAFFLES_NO_LOGIN=1)
+#   -NoClaude    don't add Waffles to Claude Code           (WAFFLES_NO_CLAUDE=1)
+#   -NoOpen      don't open your chats at the end           (WAFFLES_NO_OPEN=1)
 #   -Uninstall   stop it and remove the program; keeps your keys and messages
 #
 # With `irm … | iex` there are no switches: set the environment variables
-# instead ($env:YAP_DRY_RUN = 1). YAP_SERVER (default https://waffles.to),
-# YAP_HOME (default %USERPROFILE%\.yapping).
+# instead ($env:WAFFLES_DRY_RUN = 1). WAFFLES_SERVER (default https://waffles.to),
+# WAFFLES_HOME (default %USERPROFILE%\.waffles).
 #
 # Works in Windows PowerShell 5.1 (built in) and PowerShell 7.
 param(
@@ -32,34 +32,58 @@ param(
   [switch]$Uninstall
 )
 
-function Install-Yapping {
+function Install-Waffles {
   param([bool]$Dry, [bool]$NoService, [bool]$NoLogin, [bool]$NoClaude, [bool]$NoOpen, [bool]$Uninstall)
   # Not 'Stop': Windows PowerShell 5.1 turns anything a program writes to stderr
   # into a terminating error then. The steps that must succeed say so themselves.
   $ErrorActionPreference = 'Continue'
   $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower with its progress bar
 
-  $Base = if ($env:YAP_SERVER) { $env:YAP_SERVER.TrimEnd('/') } else { 'https://waffles.to' }
-  # Before waffles.to answers everywhere, fall back to the old address (the same server).
-  if (-not $env:YAP_SERVER) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 "$Base/healthz" | Out-Null }
-    catch { $Base = 'https://yap.luqmaan.dev' } # codemod:keep (downloads only: the node falls back by itself and moves to waffles.to once it answers; YAP_SERVER would pin this install)
-  }
-  $Dir = if ($env:YAP_HOME) { $env:YAP_HOME.TrimEnd('\', '/') } else { Join-Path $env:USERPROFILE '.yapping' }
-  $Bin = Join-Path $Dir 'bin'
-  $Yap = Join-Path $Bin 'yap.exe'
-  # The command is waffles: a shim beside yap.exe, which keeps its name (the
-  # login entry and older Claude Code setups point at it), so yap still works.
-  $Waffles = Join-Path $Bin 'waffles.cmd'
-  $ClaudeLine = "claude mcp add -s user waffles `"$Yap`" mcp"
+  $Base = if ($env:WAFFLES_SERVER) { $env:WAFFLES_SERVER.TrimEnd('/') } else { 'https://waffles.to' }
+  $Dir = if ($env:WAFFLES_HOME) { $env:WAFFLES_HOME.TrimEnd('\', '/') } else { Join-Path $env:USERPROFILE '.waffles' }
+  $OldDir = Join-Path $env:USERPROFILE '.yapping'
 
   function Say([string]$s = '') { Write-Host $s }
+
+  # Before the rename the home was %USERPROFILE%\.yapping: move it, once. Move,
+  # never copy; the old path is left as a junction to the new one. (Setup.exe
+  # does the same: node/win-app/Rename.cs.)
+  $oldReal = (Test-Path -LiteralPath $OldDir) -and -not ((Get-Item -LiteralPath $OldDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)
+  if (-not $env:WAFFLES_HOME -and $oldReal -and -not $Uninstall) {
+    if (Test-Path -LiteralPath $Dir) {
+      if (-not (Test-Path (Join-Path $Dir 'config.json')) -and (Test-Path (Join-Path $OldDir 'config.json'))) { $Dir = $OldDir }
+      Say "Both $OldDir and $(Join-Path $env:USERPROFILE '.waffles') exist; using $Dir and leaving both as they are."
+    } elseif ($Dry) {
+      Say "  would move $OldDir to $Dir, once (and leave a junction at the old path)"
+    } else {
+      # Stop the copy that runs from the old folder (it holds it), as the old program knows how.
+      $oldExe = Join-Path $OldDir 'bin\waffles.exe'
+      if (Test-Path $oldExe) { & $oldExe service stop *> $null }
+      try {
+        Move-Item -LiteralPath $OldDir -Destination $Dir -ErrorAction Stop
+        New-Item -ItemType Junction -Path $OldDir -Target $Dir -ErrorAction SilentlyContinue | Out-Null
+        Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'yapping' -ErrorAction SilentlyContinue
+        foreach ($f in @('waffles.exe', 'wafflesd.exe', 'waffles.cmd')) { Remove-Item -LiteralPath (Join-Path $Dir "bin\$f") -Force -ErrorAction SilentlyContinue }
+        $la = Join-Path $env:LOCALAPPDATA 'yapping'
+        if ((Test-Path $la) -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'waffles'))) { Move-Item -LiteralPath $la -Destination (Join-Path $env:LOCALAPPDATA 'waffles') -ErrorAction SilentlyContinue }
+        Say "Moved $OldDir to $Dir (your keys, sign-in and messages came with it)."
+      } catch {
+        Say "Couldn't move $OldDir to $Dir ($($_.Exception.Message)), so Waffles keeps using $OldDir."
+        $Dir = $OldDir
+      }
+    }
+  }
+  # Uninstalling a copy that was never moved: remove it where it is.
+  if ($Uninstall -and -not $env:WAFFLES_HOME -and $oldReal -and -not (Test-Path -LiteralPath $Dir)) { $Dir = $OldDir }
+  $Bin = Join-Path $Dir 'bin'
+  $Exe = Join-Path $Bin 'waffles.exe'
+  $ClaudeLine = "claude mcp add -s user waffles `"$Exe`" mcp"
   # Run a step, or in a dry run just say it.
   function Step([string]$what, [scriptblock]$do) {
     if ($Dry) { Say "  would $what" } else { & $do }
   }
-  # yap itself. YAP_HOME and YAP_SERVER, when set, are already in its environment.
-  function Yap { & $Yap @args }
+  # waffles itself. WAFFLES_HOME and WAFFLES_SERVER, when set, are already in its environment.
+  function Waffles { & $Exe @args }
   # Claude Code's own program (claude.exe or npm's claude.cmd), not a PowerShell shim.
   function Find-Claude {
     $c = Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -68,7 +92,7 @@ function Install-Yapping {
   # The user's PATH (not the machine's), with or without our folder.
   function Set-UserPath([bool]$add) {
     $now = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $parts = @(if ($now) { $now -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ne $Bin) } })
+    $parts = @(if ($now) { $now -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ne $Bin) -and ($_.TrimEnd('\') -ne (Join-Path $OldDir 'bin')) } })
     if ($add) { $parts += $Bin }
     $next = $parts -join ';'
     if ($next -ne $now) {
@@ -89,18 +113,19 @@ function Install-Yapping {
   # ── Uninstall ───────────────────────────────────────────────────────────
   if ($Uninstall) {
     Say 'Removing Waffles from this computer...'
-    if (Test-Path $Yap) { Step "run: waffles service uninstall" { Yap service uninstall | Out-Null } }
+    if (Test-Path $Exe) { Step "run: waffles service uninstall" { Waffles service uninstall | Out-Null } }
+    elseif (Test-Path (Join-Path $Bin 'waffles.exe')) { Step "run: waffles service uninstall" { & (Join-Path $Bin 'waffles.exe') service uninstall | Out-Null } }
     $claude = Find-Claude
     if ($claude) {
-      foreach ($name in @('waffles', 'yapping')) { # codemod:keep (added as yapping before the rename)
+      foreach ($name in @('waffles')) {
         $entry = (& $claude mcp get $name 2>$null) -join "`n"
-        if ($entry -and ($entry.Contains($Yap) -or $entry.Contains($Waffles))) {
+        if ($entry -and $entry.Contains($Exe)) {
           Step 'remove Waffles from Claude Code' { & $claude mcp remove -s user $name 2>$null | Out-Null }
           Say 'Removed Waffles from Claude Code.'
         }
       }
     }
-    foreach ($f in @('yap.exe', 'waffles.cmd', 'yapd.exe', 'WafflesApp.exe', 'WafflesApp.exe.config', 'Waffles-setup.exe', 'yapping.exe', 'yapping.exe.config', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'Microsoft.Web.WebView2.Wpf.dll', 'runtimes')) { $p = Join-Path $Bin $f; if (Test-Path $p) { Step "delete $p" { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue } } }
+    foreach ($f in @('waffles.exe', 'wafflesd.exe', 'waffles.exe', 'wafflesd.exe', 'waffles.cmd', 'WafflesApp.exe', 'WafflesApp.exe.config', 'Waffles-setup.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'Microsoft.Web.WebView2.Wpf.dll', 'runtimes')) { $p = Join-Path $Bin $f; if (Test-Path $p) { Step "delete $p" { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue } } }
     Get-ChildItem $Bin -Filter '*.old' -ErrorAction SilentlyContinue | ForEach-Object { $o = $_.FullName; Step "delete $o" { Remove-Item $o -Force -ErrorAction SilentlyContinue } }
     Set-UserPath $false
     Say ''
@@ -110,23 +135,22 @@ function Install-Yapping {
     return
   }
 
-  $Was = Test-Path $Yap
+  $Was = Test-Path $Exe
   if ($Was) { Say 'Updating Waffles...' } else { Say 'Installing Waffles...' }
 
   # 1. Download, and check it before touching anything.
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $Tmp = Join-Path ([IO.Path]::GetTempPath()) ("waffles-install-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
-  $New = Join-Path $Tmp 'yap.exe'
+  $New = Join-Path $Tmp 'waffles.exe'
   if ($Dry) {
     Say "  would fetch: $Base/dl/waffles-windows.json (the version, and the download's SHA-256)"
-    Say "  would fetch: $Base/dl/yap-windows-x64.exe and check its SHA-256"
+    Say "  would fetch: $Base/dl/waffles-windows-x64.exe and check its SHA-256"
   } else {
     New-Item -ItemType Directory -Force $Tmp | Out-Null
     try {
-      # waffles-windows.json; a server from before the rename has only yapping-windows.json.
-      $info = try { Invoke-RestMethod -UseBasicParsing "$Base/dl/waffles-windows.json" -ErrorAction Stop } catch { Invoke-RestMethod -UseBasicParsing "$Base/dl/yapping-windows.json" -ErrorAction Stop } # codemod:keep
+      $info = Invoke-RestMethod -UseBasicParsing "$Base/dl/waffles-windows.json" -ErrorAction Stop
       $file = $info.x64.file
-      if (-not $file -or $file -match '[\\/]') { $file = 'yap-windows-x64.exe' }
+      if (-not $file -or $file -match '[\\/]') { $file = 'waffles-windows-x64.exe' }
       Say "  downloading Waffles $($info.version)"
       Invoke-WebRequest -UseBasicParsing "$Base/dl/$file" -OutFile $New -ErrorAction Stop
       # The tray app (WafflesApp.exe and the WebView2 parts it needs), when it is published.
@@ -146,29 +170,26 @@ function Install-Yapping {
   }
 
   try {
-    # 2. Stop the copy that is running (it would hold yap.exe). Keys, sign-in
+    # 2. Stop the copy that is running (it would hold waffles.exe). Keys, sign-in
     #    and messages live in $Dir and are not touched.
     if ($Was) {
       Step 'stop Waffles while it is updated' { & $New service stop | Out-Null }
     }
 
-    # 3. Put it in place. A yap.exe still running (Claude Code's `waffles mcp`) can be
+    # 3. Put it in place. A waffles.exe still running (Claude Code's `waffles mcp`) can be
     #    moved aside but not overwritten; the old copy goes next time.
-    Step "put yap.exe in $Bin" {
+    Step "put waffles.exe in $Bin" {
       New-Item -ItemType Directory -Force $Bin -ErrorAction Stop | Out-Null
       Get-ChildItem $Bin -Filter '*.old' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-      if (Test-Path $Yap) {
-        $old = "$Yap.old"
-        if (Test-Path $old) { $old = "$Yap.$([DateTime]::Now.Ticks).old" }
-        Move-Item -Force $Yap $old -ErrorAction Stop
+      if (Test-Path $Exe) {
+        $old = "$Exe.old"
+        if (Test-Path $old) { $old = "$Exe.$([DateTime]::Now.Ticks).old" }
+        Move-Item -Force $Exe $old -ErrorAction Stop
       }
-      Move-Item -Force $New $Yap -ErrorAction Stop
-      Set-Content -Path $Waffles -Value "@`"%~dp0yap.exe`" %*" -Encoding ascii -ErrorAction Stop
+      Move-Item -Force $New $Exe -ErrorAction Stop
       # The tray app beside it: with it there, the app is what starts at login and runs the node.
       $appDir = Join-Path $Tmp 'app'
       if (Test-Path $appDir) { Copy-Item -Path (Join-Path $appDir '*') -Destination $Bin -Recurse -Force -ErrorAction Stop }
-      # Before the rename the tray app was yapping.exe; WafflesApp.exe replaces it.
-      if (Test-Path (Join-Path $Bin 'WafflesApp.exe')) { foreach ($o in @('yapping.exe', 'yapping.exe.config')) { $p = Join-Path $Bin $o; if (Test-Path $p) { Remove-Item -Force $p -ErrorAction SilentlyContinue; if (Test-Path $p) { Move-Item -Force $p "$p.$([DateTime]::Now.Ticks).old" -ErrorAction SilentlyContinue } } } } # codemod:keep
     }
     $App = Join-Path $Bin 'WafflesApp.exe'
     Set-UserPath $true
@@ -182,7 +203,7 @@ function Install-Yapping {
       Say ''
       Say 'Now sign in. A browser window opens: sign in, then press "Link this computer".'
       if ($Dry) { Say '  would run: waffles login' } else {
-        Yap login
+        Waffles login
         if ($LASTEXITCODE -ne 0) {
           Say ''
           Say "Sign-in didn't finish, so Waffles isn't running yet. When you're ready:"
@@ -195,9 +216,9 @@ function Install-Yapping {
     # 5. Start it, now and at every login.
     if (-not $NoService) {
       if ($Dry) { Say '  would run: waffles service install   (starts Waffles now and at every login)' } else {
-        Yap service install | Out-Null
+        Waffles service install | Out-Null
         for ($i = 0; $i -lt 40; $i++) {
-          $line = (Yap status 2>$null) | Where-Object { $_ -like 'Node:*' }
+          $line = (Waffles status 2>$null) | Where-Object { $_ -like 'Node:*' }
           if ($line -and $line -notmatch 'not running' -and $line -notmatch 'not connected') { break }
           Start-Sleep -Milliseconds 500
         }
@@ -210,11 +231,16 @@ function Install-Yapping {
     if ($claude) {
       if ($Dry) { Say "  would run (unless Claude Code already has Waffles): $ClaudeLine" }
       else {
-        & $claude mcp get waffles *> $null
-        if ($LASTEXITCODE -ne 0) { & $claude mcp get yapping *> $null } # codemod:keep (installed before the rename)
-        if ($LASTEXITCODE -eq 0) { $added = 'had' }
+        # An entry this installer added before the rename (under the old name, or by
+        # the old folder or program name): replaced by one for waffles.exe.
+        $old = (& $claude mcp get yapping 2>$null) -join "`n"
+        if ($old -and ($old.Contains($Exe) -or $old.Contains('yap.exe'))) { & $claude mcp remove -s user yapping *> $null }
+        $entry = (& $claude mcp get waffles 2>$null) -join "`n"
+        $had = $LASTEXITCODE -eq 0
+        if ($had -and ($entry.Contains('waffles.exe') -or $entry.Contains("$OldDir\"))) { & $claude mcp remove -s user waffles *> $null; $had = $false }
+        if ($had) { $added = 'had' }
         else {
-          & $claude mcp add -s user waffles $Yap mcp *> $null
+          & $claude mcp add -s user waffles $Exe mcp *> $null
           if ($LASTEXITCODE -eq 0) { $added = 'now' }
         }
       }
@@ -224,7 +250,7 @@ function Install-Yapping {
     if ($Dry) { Say 'Dry run: nothing was changed.' }
     elseif ($Was) { Say 'Waffles is updated.' }
     else { Say 'Waffles is installed.' }
-    if (-not $Dry) { Yap status 2>$null | ForEach-Object { Say "  $_" } }
+    if (-not $Dry) { Waffles status 2>$null | ForEach-Object { Say "  $_" } }
     Say ''
     if (Test-Path $App) {
       Say '  Waffles   in the system tray. It runs Waffles and starts when you log in'
@@ -233,7 +259,7 @@ function Install-Yapping {
       Say '  It runs in the background and starts when you log in (Task Manager > Startup apps: Waffles).'
       Say '  waffles open shows your chats in the browser.'
     }
-    Say '  waffles   the command (yap works too), on your PATH in new terminal windows.'
+    Say '  waffles   the command, on your PATH in new terminal windows.'
     Say ''
     Say "WhatsApp: activity only. From WhatsApp for Windows on this computer, Waffles shows who"
     Say "wrote, when and in which chat, but not the words: WhatsApp encrypts them here. It never"
@@ -257,7 +283,7 @@ function Install-Yapping {
     if (-not $NoService -and -not $NoOpen -and -not $Dry) {
       if (Test-Path $App) {
         if (-not (Get-Process -Name 'WafflesApp' -ErrorAction SilentlyContinue)) { Start-Process $App }
-      } elseif (-not $Was) { Yap open | Out-Null }
+      } elseif (-not $Was) { Waffles open | Out-Null }
     }
   } finally {
     if (Test-Path $Tmp) { Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue }
@@ -265,9 +291,9 @@ function Install-Yapping {
 }
 
 $on = { param($v) $v -and $v -ne '0' }
-Install-Yapping -Dry ($DryRun -or (& $on $env:YAP_DRY_RUN)) `
-  -NoService ($NoService -or (& $on $env:YAP_NO_SERVICE)) `
-  -NoLogin ($NoLogin -or (& $on $env:YAP_NO_LOGIN)) `
-  -NoClaude ($NoClaude -or (& $on $env:YAP_NO_CLAUDE)) `
-  -NoOpen ($NoOpen -or (& $on $env:YAP_NO_OPEN)) `
+Install-Waffles -Dry ($DryRun -or (& $on $env:WAFFLES_DRY_RUN)) `
+  -NoService ($NoService -or (& $on $env:WAFFLES_NO_SERVICE)) `
+  -NoLogin ($NoLogin -or (& $on $env:WAFFLES_NO_LOGIN)) `
+  -NoClaude ($NoClaude -or (& $on $env:WAFFLES_NO_CLAUDE)) `
+  -NoOpen ($NoOpen -or (& $on $env:WAFFLES_NO_OPEN)) `
   -Uninstall ([bool]$Uninstall)

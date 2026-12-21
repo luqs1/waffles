@@ -18,8 +18,8 @@ import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeSlack, ts, type FakeSlack } from './fake-slack'
 
-delete process.env.YAP_SERVER
-delete process.env.YAP_SLACK_CHANNELS
+delete process.env.WAFFLES_SERVER
+delete process.env.WAFFLES_SLACK_CHANNELS
 
 const DAY = 86400
 
@@ -236,7 +236,7 @@ describe('reading', () => {
     expect(r.s.calls.filter((c) => c.method === 'conversations.history').every((c) => c.params.oldest || c.params.limit === '50')).toBe(true)
   })
 
-  test('YAP_SLACK_CHANNELS=all brings in every channel', async () => {
+  test('WAFFLES_SLACK_CHANNELS=all brings in every channel', async () => {
     const r = rig({ channels: 'all' })
     await r.b.link({ token: r.s.userToken })
     r.b.start()
@@ -293,12 +293,10 @@ describe('reading', () => {
     expect(r.messages().some((m) => m.text === 'hey, lunch?')).toBe(true)
   })
 
-  test('send refuses: read-only for now', async () => {
+  test('read-only: the bridge has no way to send', async () => {
     const r = rig()
     await r.b.link({ token: r.s.userToken })
-    const e = await r.b.send('sl:T0TEAM:DANA', 'hi').catch((x) => x)
-    expect(e.code).toBe('slack_read_only')
-    expect(e.message).toContain('Reply in Slack')
+    expect((r.b as any).send).toBeUndefined()
   })
 })
 

@@ -31,9 +31,9 @@ export const BRIDGES = {
 }
 
 const PEOPLE = [
-  { id: 'luqmaan', name: 'Luqmaan', handle: '@luqmaan', agent: 'claude', harness: 'claude', color: '#E8590C' },
+  { id: 'luqmaan', name: 'Alex', handle: '@alex', agent: 'claude', harness: 'claude', color: '#E8590C' },
   { id: 'finn', name: 'Finn', handle: '@finn', agent: 'opencode', harness: 'opencode', color: '#1C7ED6' },
-  { id: 'nikita', name: 'Nikita', handle: '@nikita', agent: 'pi', harness: 'pi', color: '#2F9E44' },
+  { id: 'tom', name: 'Tom', handle: '@tom', agent: 'pi', harness: 'pi', color: '#2F9E44' },
   { id: 'maya', name: 'Maya', handle: '@maya', agent: 'codex', harness: 'codex', color: '#AE3EC9' },
   { id: 'mum', name: 'Mum', handle: '+44 7700 900123', bridge: 'whatsapp', color: '#2B8A3E' },
   { id: 'aisha', name: 'Aisha', handle: 'aisha@icloud.com', bridge: 'imessage', color: '#0B7285' },
@@ -43,9 +43,9 @@ const PEOPLE = [
 // `sees`: whose agent may read this chat. Off for family by default.
 const CHATS = [
   { id: 'dm-finn', kind: 'dm', title: 'Finn', transport: 'yap', members: ['luqmaan', 'finn'], pinned: true, sees: { luqmaan: true, finn: true } },
-  { id: 'grp-cohort', kind: 'group', title: 'fall26 cohort', transport: 'yap', members: ['luqmaan', 'finn', 'nikita', 'maya'], sees: { luqmaan: true, finn: true, nikita: true, maya: false } },
+  { id: 'grp-cohort', kind: 'group', title: 'fall26 cohort', transport: 'yap', members: ['luqmaan', 'finn', 'tom', 'maya'], sees: { luqmaan: true, finn: true, tom: true, maya: false } },
   { id: 'br-theo', kind: 'dm', title: 'Theo', transport: 'slack', members: ['luqmaan', 'theo'], sees: { luqmaan: true } },
-  { id: 'dm-nikita', kind: 'dm', title: 'Nikita', transport: 'yap', members: ['luqmaan', 'nikita'], sees: { luqmaan: true, nikita: true } },
+  { id: 'dm-tom', kind: 'dm', title: 'Tom', transport: 'yap', members: ['luqmaan', 'tom'], sees: { luqmaan: true, tom: true } },
   { id: 'br-mum', kind: 'dm', title: 'Mum', transport: 'whatsapp', members: ['luqmaan', 'mum'], sees: { luqmaan: false } },
   { id: 'br-aisha', kind: 'dm', title: 'Aisha', transport: 'imessage', members: ['luqmaan', 'aisha'], sees: { luqmaan: false } },
 ]
@@ -58,12 +58,12 @@ const HISTORY = [
   ['dm-finn', 'finn', 'i live in claude all day and then have to alt-tab to whatsapp like a caveman', 90],
   ['dm-finn', 'luqmaan', "that's literally the pitch haha", 88, { reactions: { '😂': ['finn'] } }],
   ['grp-cohort', 'maya', "anyone else's board of goals still blank 👀", 240],
-  ['grp-cohort', 'nikita', 'mine says "ship" and nothing else', 238, { reactions: { '💀': ['maya', 'finn'] } }],
+  ['grp-cohort', 'tom', 'mine says "ship" and nothing else', 238, { reactions: { '💀': ['maya', 'finn'] } }],
   ['grp-cohort', 'finn', 'growth office hours at 4 if anyone wants to come roast my funnel', 120],
   ['grp-cohort', 'luqmaan', "i'll come", 117, { reactions: { '🙌': ['finn'] } }],
-  ['dm-nikita', 'nikita', 'h2h worked first try btw. wild', 1440],
-  ['dm-nikita', 'luqmaan', 'it only shares the wNikita folder, promise', 1438],
-  ['dm-nikita', 'nikita', 'cute. scary. cute.', 1436, { reactions: { '❤️': ['luqmaan'] } }],
+  ['dm-tom', 'tom', 'h2h worked first try btw. wild', 1440],
+  ['dm-tom', 'luqmaan', 'it only shares the one folder, promise', 1438],
+  ['dm-tom', 'tom', 'cute. scary. cute.', 1436, { reactions: { '❤️': ['luqmaan'] } }],
   ['br-mum', 'mum', 'Did you eat', 300],
   ['br-mum', 'luqmaan', 'yes mum', 299],
   ['br-mum', 'mum', 'What did you eat', 299],
@@ -74,9 +74,59 @@ const HISTORY = [
   ['br-theo', 'theo', "hey, could you send over the API docs before thursday's call?", 40],
 ]
 
+// ?busy=1 (the A/B page): a full inbox across every provider, so filtering,
+// scrolling and searching have something to do. Fictional first names only.
+const BUSY_PEOPLE = [
+  { id: 'sam', name: 'Sam', handle: '@sam', agent: 'codex', harness: 'codex', color: '#5C940D' },
+  { id: 'matt', name: 'Matt', handle: '@matt_t', bridge: 'telegram', color: '#1971C2' },
+  { id: 'ali', name: 'Ali', handle: 'Ali · Northwind', bridge: 'teams', color: '#7048E8' },
+  { id: 'jane', name: 'Jane', handle: 'jane@example.com', bridge: 'email', color: '#E67700' },
+  { id: 'ayesha', name: 'Ayesha', handle: '+44 7700 900456', bridge: 'whatsapp', color: '#C2255C' },
+]
+const BUSY_CHATS = [
+  { id: 'dm-sam', kind: 'dm', title: 'Sam', transport: 'yap', members: ['luqmaan', 'sam'], sees: { luqmaan: true, sam: true } },
+  { id: 'dm-maya', kind: 'dm', title: 'Maya', transport: 'yap', members: ['luqmaan', 'maya'], sees: { luqmaan: true, maya: true } },
+  { id: 'br-matt', kind: 'dm', title: 'Matt', transport: 'telegram', members: ['luqmaan', 'matt'], sees: { luqmaan: false } },
+  { id: 'tg-lisbon', kind: 'group', title: 'Lisbon trip', transport: 'telegram', members: ['luqmaan', 'matt', 'sam', 'jane'], sees: { luqmaan: false } },
+  { id: 'tg-books', kind: 'group', title: 'Book club', transport: 'telegram', members: ['luqmaan', 'matt', 'aisha'], sees: { luqmaan: false } },
+  { id: 'br-ali', kind: 'dm', title: 'Ali', transport: 'teams', members: ['luqmaan', 'ali'], sees: { luqmaan: true } },
+  { id: 'tm-weekly', kind: 'group', title: 'Weekly sync', transport: 'teams', members: ['luqmaan', 'ali', 'jane'], sees: { luqmaan: true } },
+  { id: 'br-jane', kind: 'dm', title: 'Jane', transport: 'email', members: ['luqmaan', 'jane'], sees: { luqmaan: true } },
+  { id: 'em-invoice', kind: 'group', title: 'Invoice 2041', transport: 'email', members: ['luqmaan', 'jane', 'ali'], sees: { luqmaan: true } },
+  { id: 'br-ayesha', kind: 'dm', title: 'Ayesha', transport: 'whatsapp', members: ['luqmaan', 'ayesha'], sees: { luqmaan: false } },
+  { id: 'wa-family', kind: 'group', title: 'Family', transport: 'whatsapp', members: ['luqmaan', 'mum', 'ayesha'], sees: { luqmaan: false } },
+  { id: 'wa-football', kind: 'group', title: 'Sunday football', transport: 'whatsapp', members: ['luqmaan', 'matt', 'tom', 'ali'], sees: { luqmaan: false } },
+  { id: 'sl-design', kind: 'group', title: 'design-crit', transport: 'slack', members: ['luqmaan', 'theo', 'ali'], sees: { luqmaan: true } },
+  { id: 'sl-launch', kind: 'group', title: 'launch', transport: 'slack', members: ['luqmaan', 'theo', 'jane'], sees: { luqmaan: true } },
+  { id: 'im-jane', kind: 'group', title: 'Saturday', transport: 'imessage', members: ['luqmaan', 'aisha', 'jane'], sees: { luqmaan: false } },
+]
+const BUSY_HISTORY = [
+  ['dm-sam', 'sam', 'did the pricing page go live?', 30],
+  ['dm-sam', 'luqmaan', 'tonight, fingers crossed', 28],
+  ['dm-maya', 'maya', 'sending you the moodboard later', 400],
+  ['br-matt', 'matt', 'you still have my tent?', 12],
+  ['tg-lisbon', 'matt', 'flights are up again', 55],
+  ['tg-lisbon', 'sam', 'book tonight then', 50],
+  ['tg-books', 'aisha', 'chapter 9 was a lot', 900],
+  ['br-ali', 'ali', 'can you share the roadmap before the review?', 18],
+  ['tm-weekly', 'jane', 'moving the sync to 11 tomorrow', 75],
+  ['tm-weekly', 'ali', 'works for me', 70],
+  ['br-jane', 'jane', 'Contract attached, let me know if anything looks off', 140],
+  ['em-invoice', 'jane', 'Paid today, receipt to follow', 2000],
+  ['br-ayesha', 'ayesha', 'are you coming to the dinner on friday?', 6],
+  ['wa-family', 'ayesha', 'mum says sunday at 1', 160],
+  ['wa-family', 'mum', '🍲', 158],
+  ['wa-football', 'matt', 'need one more for sunday', 35],
+  ['wa-football', 'tom', "i'm in", 33],
+  ['sl-design', 'theo', 'new onboarding screens are in figma', 65],
+  ['sl-launch', 'jane', 'press list is final', 230],
+  ['im-jane', 'aisha', 'brunch first?', 1500],
+]
+const BUSY_UNREAD = { 'br-ayesha': 2, 'br-matt': 1, 'tg-lisbon': 3, 'br-ali': 1, 'wa-football': 4, 'sl-design': 1 }
+
 const INSIGHTS = {
   'dm-finn': { relation: 'Cohort-mates, friendly rivals', vibe: ['banter', 'builders', 'late-night'], facts: ['Both in the Fall26 EF cohort', 'Finn is building a consumer social app', 'You talk most days, usually after 10pm', 'Finn would use Waffles inside Claude'], warmth: 0.82 },
-  'dm-nikita': { relation: 'Friend, trusted peer', vibe: ['trust', 'tinkering'], facts: ['First h2h connection', 'His agent may read wNikita/ only', 'Prefers text over voice notes'], warmth: 0.74 },
+  'dm-tom': { relation: 'Friend, trusted peer', vibe: ['trust', 'tinkering'], facts: ['First h2h connection', 'His agent may read one folder only', 'Prefers text over voice notes'], warmth: 0.74 },
   'grp-cohort': { relation: 'Your cohort', vibe: ['support', 'deadlines'], facts: ['Board of Goals due Thursday', 'Finn runs growth office hours at 4pm'], warmth: 0.68 },
   'br-theo': { relation: 'Work contact at Acme', vibe: ['formal', 'deadlines'], facts: ['Wants the API docs before Thursday', 'Replies within working hours'], warmth: 0.35 },
 }
@@ -89,7 +139,7 @@ const PERSONA = {
     [/\?$/, ['hmm good q', 'honestly no idea', 'yes. ship it.']],
     [/.*/, ['haha', 'real', 'ok this is sick', 'wait say more', 'lol']],
   ],
-  nikita: [[/.*/, ['nice', 'checking', 'ha', 'cute. scary. cute.']]],
+  tom: [[/.*/, ['nice', 'checking', 'ha', 'cute. scary. cute.']]],
   maya: [[/.*/, ['love this', 'omw', '😂']]],
   mum: [
     [/\b(eat|ate|food|hungry)\b/i, ['Good. What did you eat', 'Eat properly']],
@@ -97,6 +147,14 @@ const PERSONA = {
   ],
   aisha: [[/.*/, ['haha yes', 'perfect', 'see you there 🎻', 'omg']]],
   theo: [[/.*/, ['Thanks, will review and circle back.', 'Great, appreciate it.', 'Perfect, thanks.']]],
+  sam: [
+    [/\b(meet|call|coffee|catch ?up|thurs(day)?|fri(day)?|tomorrow|sync|30 ?min)\b/i, ['yes, thursday works', 'sure, let our agents sort a time']],
+    [/.*/, ['nice', 'ha, fair', 'on it']],
+  ],
+  matt: [[/.*/, ['legend', 'ok cool', 'cheers']]],
+  ali: [[/.*/, ['Thanks, will take a look.', 'Great, thank you.']]],
+  jane: [[/.*/, ['Thanks, noted.', 'Perfect, thank you.']]],
+  ayesha: [[/.*/, ['yay!', 'see you there', 'ok 😊']]],
 }
 
 // What an agent can do about a message. `ask` matches the message that
@@ -153,20 +211,25 @@ export function createSim(opts = {}) {
   let seq = 0
   let rolling = 0
 
-  const users = Object.fromEntries(PEOPLE.map((p) => [p.id, { ...p, status: p.bridge ? 'bridged' : 'away', clients: [] }]))
-  const chats = Object.fromEntries(CHATS.map((c) => [c.id, { ...c, members: [...c.members], sees: { ...c.sees }, unread: {} }]))
-  const messages = Object.fromEntries(CHATS.map((c) => [c.id, []]))
+  const busy = !!opts.busy
+  const PEOPLE_ = busy ? [...PEOPLE, ...BUSY_PEOPLE] : PEOPLE
+  const CHATS_ = busy ? [...CHATS, ...BUSY_CHATS] : CHATS
+  const HISTORY_ = busy ? [...HISTORY, ...BUSY_HISTORY] : HISTORY
+  const users = Object.fromEntries(PEOPLE_.map((p) => [p.id, { ...p, status: p.bridge ? 'bridged' : 'away', clients: [] }]))
+  const chats = Object.fromEntries(CHATS_.map((c) => [c.id, { ...c, members: [...c.members], sees: { ...c.sees }, unread: {} }]))
+  const messages = Object.fromEntries(CHATS_.map((c) => [c.id, []]))
   const assists = {}
   const insights = JSON.parse(JSON.stringify(INSIGHTS))
   const live = new Map()
   const waiting = [] // assists parked until the other person says yes
 
   const t0 = now()
-  for (const [chatId, from, text, ago, extra = {}] of HISTORY) {
+  for (const [chatId, from, text, ago, extra = {}] of HISTORY_) {
     messages[chatId].push({ id: uid('m'), chatId, from, kind: 'text', text, ts: t0 - ago * 60000, reactions: {}, via: chats[chatId].transport, ...extra })
   }
   chats['grp-cohort'].unread.luqmaan = 2
   chats['br-theo'].unread.luqmaan = 1
+  if (busy) for (const [id, n] of Object.entries(BUSY_UNREAD)) chats[id].unread.luqmaan = n
 
   // Theo's request is already sitting there with the doc found.
   const theoMsg = messages['br-theo'].at(-1)
@@ -424,7 +487,7 @@ export function createSim(opts = {}) {
   // People drift in and out so a room left open stays alive.
   const AMBIENT = [
     ['grp-cohort', 'maya', 'board of goals: "ship". stealing it'],
-    ['dm-nikita', 'nikita', 'lisbon next week btw'],
+    ['dm-tom', 'tom', 'lisbon next week btw'],
     ['grp-cohort', 'finn', 'office hours moved to 4:30'],
   ]
   let ambientIdx = 0

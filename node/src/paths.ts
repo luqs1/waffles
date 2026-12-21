@@ -1,5 +1,5 @@
 // Where a node keeps its things. Everything lives in one folder,
-// ~/.yapping by default; YAP_HOME moves it, so tests (or two people on one
+// ~/.waffles by default; WAFFLES_HOME moves it, so tests (or two people on one
 // Mac) can run two nodes side by side.
 //
 //   keys.json    device keypairs (mode 600)
@@ -9,73 +9,18 @@
 //   bridges/     bridge sidecars' state (next phase)
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir, hostname } from 'node:os'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
+import { moveOffOldServer } from './migrate'
+import { defaultHome } from './rename-migrate'
 
 export const DEFAULT_SERVER = 'https://waffles.to'
-// The server's old address. It keeps answering (server YAP_ORIGINS), so an
-// install made before the rename stays on it: no forced migration.
-export const LEGACY_SERVER = 'https://yap.luqmaan.dev' // codemod:keep
 export const DEFAULT_PORT = 7790
 
-// ── Which server, when none is named ─────────────────────────────────────
-// The default is waffles.to. Until it answers (its DNS goes live on launch
-// day), a client that hasn't been told a server uses the old address, which
-// is the same server with the same accounts. The rule:
-//   - YAP_SERVER, or a server in config.json other than the default: used as is.
-//   - Otherwise probeServer() asks DEFAULT_SERVER/healthz (3 s). If it answers,
-//     the default; if not, FALLBACK_SERVER. The answer is kept for 10 minutes in
-//     <home>/server-reach.json (not config.json), and the daemon asks again
-//     every 5 minutes, so clients move to waffles.to by themselves once it is live.
-//   - config.json never gets the fallback written into it: saveConfig writes the
-//     default in its place.
-// Sign-in links come from the host the client reached (the server builds them per request).
-export const FALLBACK_SERVER = LEGACY_SERVER
-const REACH_TTL_MS = 10 * 60_000
-let autoServer: string | null = null // what loadConfig put in place of DEFAULT_SERVER, in this process
-
-const reachFile = (home: string) => join(home, 'server-reach.json')
-function cachedReach(home: string): { server: string; at: number } | null {
-  try {
-    const r = JSON.parse(readFileSync(reachFile(home), 'utf8'))
-    return typeof r.server === 'string' && typeof r.at === 'number' ? r : null
-  } catch { return null }
-}
-
-// Is this home's server the automatic one (nothing named)?
-export function serverIsAutomatic(home: string, env = process.env): boolean {
-  if (env.YAP_SERVER) return false
-  const path = join(home, 'config.json')
-  if (!existsSync(path)) return true
-  try {
-    const c = JSON.parse(readFileSync(path, 'utf8'))
-    return typeof c.server === 'string' && c.server.replace(/\/+$/, '') === DEFAULT_SERVER
-  } catch { return false }
-}
-
-// Ask whether the default server answers; remember the answer for this home.
-export async function probeServer(home: string, o: { timeoutMs?: number; fetch?: typeof fetch } = {}): Promise<string> {
-  const f = o.fetch || fetch
-  let server = FALLBACK_SERVER
-  try {
-    const r = await f(`${DEFAULT_SERVER}/healthz`, { signal: AbortSignal.timeout(o.timeoutMs ?? 3000) })
-    if (r.ok) server = DEFAULT_SERVER
-  } catch {}
-  try { if (existsSync(home)) writePrivate(reachFile(home), JSON.stringify({ server, at: Date.now() })) } catch {}
-  return server
-}
-
-// Before a command talks to the server: make sure the automatic choice is fresh (at most 3 s, then cached).
-export async function settleServer(home: string, env = process.env): Promise<void> {
-  if (env.YAP_NO_SERVER_PROBE || !serverIsAutomatic(home, env)) return
-  const c = cachedReach(home)
-  if (c && Date.now() - c.at < REACH_TTL_MS) return
-  await probeServer(home)
-}
-
-export function yapHome(env = process.env): string {
-  return env.YAP_HOME || join(homedir(), '.yapping')
+// ~/.waffles, moved there from its old name the first time (rename-migrate.ts).
+export function wafflesHome(env = process.env): string {
+  return env.WAFFLES_HOME || defaultHome()
 }
 
 // The folder is the owner's alone: messages and keys live here.
@@ -109,25 +54,16 @@ export function loadConfig(home: string, env = process.env): Config {
   const path = join(home, 'config.json')
   let cfg: Config = { server: DEFAULT_SERVER }
   if (existsSync(path)) {
-    // A config from before the rename that never named a server meant the old address.
-    cfg.server = LEGACY_SERVER
     try { cfg = { ...cfg, ...JSON.parse(readFileSync(path, 'utf8')) } } catch {}
   }
   // The environment wins, so tests and staging can point anywhere.
-  if (env.YAP_SERVER) cfg.server = env.YAP_SERVER
-  cfg.server = cfg.server.replace(/\/+$/, '')
-  // Nothing named: the default, or the fallback while the default doesn't answer (probeServer).
-  if (!env.YAP_SERVER && cfg.server === DEFAULT_SERVER && !env.YAP_NO_SERVER_PROBE) {
-    const r = cachedReach(home)
-    if (r && r.server !== DEFAULT_SERVER && Date.now() - r.at < 3 * REACH_TTL_MS) { cfg.server = r.server; autoServer = r.server }
-  }
+  if (env.WAFFLES_SERVER) cfg.server = env.WAFFLES_SERVER
+  cfg.server = moveOffOldServer(home, cfg.server.replace(/\/+$/, ''), DEFAULT_SERVER, writePrivate)
   return cfg
 }
 
 export function saveConfig(home: string, cfg: Config) {
   ensureHome(home)
-  // Never write the fallback in: the default stays, so the client moves over by itself.
-  if (autoServer && cfg.server === autoServer) cfg = { ...cfg, server: DEFAULT_SERVER }
   writePrivate(join(home, 'config.json'), JSON.stringify(cfg, null, 2))
 }
 
@@ -146,7 +82,7 @@ export function localToken(home: string): string {
 
 // The port the local API actually got. 7790 is the default, but another
 // program may hold it (agentbus does on some Macs), so the node takes the
-// next free one and says which in YAP_HOME/api.json.
+// next free one and says which in WAFFLES_HOME/api.json.
 export function apiPort(home: string): number | undefined {
   try {
     const p = Number(JSON.parse(readFileSync(join(home, 'api.json'), 'utf8')).port)
@@ -166,7 +102,7 @@ export function apiInfo(home: string): { port: number; pid?: number } | undefine
   }
 }
 
-// Which YAP_HOME a node serves, without saying the path: /health carries it
+// Which WAFFLES_HOME a node serves, without saying the path: /health carries it
 // so a client never talks to another home's node.
 export const homeId = (home: string) => createHash('sha256').update(home).digest('hex').slice(0, 12)
 
@@ -175,7 +111,7 @@ export function saveApiPort(home: string, port: number) {
 }
 
 export function localPort(env = process.env): number {
-  return env.YAP_PORT ? Number(env.YAP_PORT) : DEFAULT_PORT
+  return env.WAFFLES_PORT ? Number(env.WAFFLES_PORT) : DEFAULT_PORT
 }
 
 export function deviceName(): string {
