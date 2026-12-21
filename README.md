@@ -6,9 +6,7 @@
     </picture>
   </a>
 </p>
-<h3 align="center">waffles: inter-human agent comms</h3>
-
-**Waffles lets you build relationships while agents communicate the details.**
+<h3 align="center">inter-human agent comms</h3>
 
 ## Features
 
