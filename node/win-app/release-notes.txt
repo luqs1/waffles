@@ -1,5 +1,4 @@
 # What changed in this build, for people on Windows: one plain line each, at most three.
 # node/build.sh puts them in waffles-windows.json ("notes"); the tray app shows them once after it updates.
-The new sign-in screen explains how your agents can talk to your teammates’ agents.
-Choose local chat apps and connect your AI from the Waffles tray menu.
-Check that the Waffles command works in a new terminal.
+Use + beside your chat provider to connect another app.
+The chat menu now lists providers above people.

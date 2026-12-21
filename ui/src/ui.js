@@ -277,16 +277,22 @@ export function mount(root, conn) {
     const pickerWrap = $('.provider-w')
     const chipsEl = $('.prov-chips')
     pickerWrap.hidden = providers.length < 2 || ui.variant.filter !== 'select'
-    chipsEl.hidden = providers.length < 2 || ui.variant.filter !== 'chips'
+    chipsEl.hidden = !providers.length || ui.variant.filter !== 'chips'
     const options = '<option value="">All</option>' + providers.map(n => `<option value="${esc(n)}">${esc(netName(n))}</option>`).join('')
     if (picker.innerHTML !== options) picker.innerHTML = options
     if (picker.value !== ui.provider) picker.value = ui.provider
     // Variant B: one row of chips that scrolls sideways, never wraps.
-    const chipHTML = (n, label) => `<button class="pchip ${n ? `net-ink-${esc(n)}` : ''}" data-prov="${esc(n)}" aria-pressed="${ui.provider === n}">${n ? netGlyph(n, 12) : ''}<span>${esc(label)}</span></button>`
+    const chipHTML = (n, label) => `<button class="pchip ${n ? `net-ink-${esc(n)}` : ''}" data-prov="${esc(n)}" aria-pressed="${providers.length === 1 || ui.provider === n}">${n ? netGlyph(n, 12) : ''}<span>${esc(label)}</span></button>`
     // Redrawn only when the providers change, so focus and the scroll position stay put.
-    const key = providers.join(',')
-    if (chipsEl.dataset.key !== key) { chipsEl.dataset.key = key; chipsEl.innerHTML = chipHTML('', 'All') + providers.map((n) => chipHTML(n, netName(n))).join('') }
-    else for (const el of chipsEl.children) el.setAttribute('aria-pressed', String(el.dataset.prov === ui.provider))
+    const key = [ui.canBridge, ...providers].join(',')
+    if (chipsEl.dataset.key !== key) {
+      chipsEl.dataset.key = key
+      const add = ui.canBridge ? `<button class="pchip pchip-add" data-menu="providers" title="Add provider" aria-label="Add provider">${I.plus}</button>` : ''
+      chipsEl.innerHTML = (providers.length > 1 ? chipHTML('', 'All') : '') + providers.map((n) => chipHTML(n)).join('') + add
+    } else {
+      // A lone provider represents all chats, so a second source appears unfiltered.
+      for (const el of chipsEl.querySelectorAll('[data-prov]')) el.setAttribute('aria-pressed', String(providers.length === 1 || el.dataset.prov === ui.provider))
+    }
     const scoped = ui.provider ? chats.filter(c => transport(c) === ui.provider) : chats
     const all = scoped.filter((c) => !q || `${title(c)} ${c.title || ''} ${netName(transport(c))}`.toLowerCase().includes(q))
     // Chats archived in WhatsApp stay out of the way, as they do there, unless searched for or asked for.
@@ -600,16 +606,15 @@ export function mount(root, conn) {
     // row leads to the desktop app.
     const waHere = wa.st === 'linked' || !(ui.noWhatsApp && onLinux())
     const ppl = people()
-    el.innerHTML = `${ppl.length ? `<div class="mn-k">Message someone</div><div class="mn-people">${ppl.map((u) => `<button class="mn-row" data-dm="${esc(u.id)}">${av(u, 30)}<span class="mn-b"><b>${esc(u.name || u.email || 'Someone')}</b><small>Start a chat</small></span>${I.chev}</button>`).join('')}</div>` : ''}
-      <button class="mn-row" data-invite="1"><span class="mn-ic mn-inv">${I.link}</span><span class="mn-b"><b>Invite someone</b><small>Get a link for a friend to join you</small></span>${I.chev}</button>
-      ${ui.invite ? `<div class="mn-invite">${inviteHTML()}</div>` : ''}
-      ${ui.canBridge ? `<div class="mn-k mn-sep">Bring in your other chats</div>
+    el.innerHTML = `${ui.canBridge ? `<div class="mn-k">Bring in your other chats</div>
       ${waHere ? `<button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? esc(bridgeNote('whatsapp')) || `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : S.bridges?.whatsapp?.activityOnly ? 'Activity only on Windows (no message text)' : `Uses WhatsApp on ${THIS}`}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
       ${gp.menuLine('whatsapp')}
       <button class="mn-row" data-link="slack"><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? esc(bridgeNote('slack')) || `Reading ${esc(sl.account || 'your workspace')}` : S.bridges?.slack?.available ? `Uses Slack on ${THIS}` : 'Read-only, through a small app you add'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       ${gp.menuLine('slack')}
       ${MORE_SOURCES.map((n) => { const r = sourceRow(n, S.bridges?.[n], { THIS, note: bridgeNote(n) }); return r ? `<button class="mn-row" data-link="${n}"><span class="mn-ic net-bg-${n}">${netGlyph(n, 14)}</span><span class="mn-b"><b>${esc(r.title)}</b><small>${esc(r.note)}</small></span>${r.linked ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>${gp.menuLine(n)}` : '' }).join('')}` : ''}
-      <div class="mn-foot">${mark(HOST(), { state: 'sleeping', size: 13 })}<span>${esc(HOST_NAME())} can read your chats and send short messages for you.</span></div>`
+      ${ppl.length ? `<div class="mn-k${ui.canBridge ? ' mn-sep' : ''}">Message someone</div><div class="mn-people">${ppl.map((u) => `<button class="mn-row" data-dm="${esc(u.id)}">${av(u, 30)}<span class="mn-b"><b>${esc(u.name || u.email || 'Someone')}</b><small>Start a chat</small></span>${I.chev}</button>`).join('')}</div>` : ''}
+      <button class="mn-row" data-invite="1"><span class="mn-ic mn-inv">${I.link}</span><span class="mn-b"><b>Invite someone</b><small>Get a link for a friend to join you</small></span>${I.chev}</button>
+      ${ui.invite ? `<div class="mn-invite">${inviteHTML()}</div>` : ''}`
   }
   function renderLink() {
     const el = $('.linkv')
@@ -1206,7 +1211,16 @@ export function mount(root, conn) {
       return
     }
     if (d.closeSheet) { ui.observeFollow = false; ui.observe = null; return layout() === 'compact' ? renderCompact() : renderSheet() }
-    if (d.menu) { ui.menu = !ui.menu; if (ui.menu) { refreshContacts(); refreshBridges() } return renderMenu() }
+    if (d.menu) {
+      ui.menu = !ui.menu
+      renderMenu()
+      if (ui.menu) {
+        $('.menu').scrollTop = 0
+        refreshContacts()
+        refreshBridges()
+      }
+      return
+    }
     if (d.search) { ui.searching = !ui.searching; if (ui.searching) refreshContacts(); renderList(); if (ui.searching) $('.l-search').focus(); else { ui.query = ''; $('.l-search').value = ''; renderList() } return }
     if (d.link) return startLink(d.link)
     if (d.slackUnlink) return unlinkSlack(d.slackUnlink)
