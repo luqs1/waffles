@@ -29,7 +29,7 @@ app, sign in and open the chats you want to search. Slack, Discord and Teams
 only expose what their apps have cached, so older messages may be missing.
 Browser tabs and cloud API connections are outside this table.
 
-| Provider | Mac | Windows (alpha) | Linux |
+| Provider | Mac | Windows (alpha) | Linux (alpha) |
 | --- | --- | --- | --- |
 | [WhatsApp](node/src/bridges/whatsapp-local.ts) | Message text | [Activity only](docs/windows.md) | No |
 | [Slack](node/src/bridges/slack-desktop/reader.ts) | Cached messages | Cached messages | Cached messages |
@@ -43,7 +43,7 @@ Browser tabs and cloud API connections are outside this table.
 
 ### Desktop features
 
-| Feature | Mac | Windows (alpha) | Linux |
+| Feature | Mac | Windows (alpha) | Linux (alpha) |
 | --- | --- | --- | --- |
 | Desktop app | Menu bar | System tray | Window and tray where supported |
 | Local MCP server and CLI | Yes | Yes | Yes |
@@ -53,7 +53,7 @@ On Mac and Windows, review local capture and usage sharing, then create an accou
 
 ## Get started
 
-1. **[Download the desktop app](https://waffles.to/download)** for macOS 12+, 64-bit Windows 10 or 11 (alpha), or 64-bit Linux with systemd. Sign in and connect the apps you use. On Mac, keep Waffles running in the menu bar and allow access when prompted.
+1. **[Download the desktop app](https://waffles.to/download)** for macOS 12+, 64-bit Windows 10 or 11 (alpha), or 64-bit Linux (alpha) with systemd. Sign in and connect the apps you use. On Mac, keep Waffles running in the menu bar and allow access when prompted.
 2. **[Connect a local MCP client](https://waffles.to/add)** such as Claude Desktop, Claude Code or Codex on the same computer.
 3. Ask your agent to “set up Waffles” to choose chats, connect accounts and set sharing permissions.
 
@@ -77,7 +77,7 @@ Install Waffles on this Mac for me. First read the instructions in full: run `cu
 ## For developers
 
 This repository is the Waffles client: the `waffles` command
-and its bridges in `node/`, the Mac, Windows and Linux apps (`node/mac-app`,
+and its bridges in `node/`, the Mac, Windows (alpha) and Linux (alpha) apps (`node/mac-app`,
 `node/win-app`, `node/linux-app`), and the panel that runs in compatible desktop MCP clients (`ui/`).
 
 ```sh

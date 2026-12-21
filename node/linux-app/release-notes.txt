@@ -1,2 +1,2 @@
-Connect your AI locally to search desktop chats. Remote connectors can no longer read them.
-Waffles Cloud stays available for hosted conversations.
+Waffles for Linux (alpha)
+The launcher, window and tray now show the alpha label.

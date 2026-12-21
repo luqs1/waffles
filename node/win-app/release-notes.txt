@@ -1,3 +1,2 @@
 Waffles for Windows (alpha)
-Connect your AI locally to search desktop chats. Remote connectors can no longer read them.
-Waffles Cloud stays available for hosted conversations.
+Linux is now labelled (alpha) too.
