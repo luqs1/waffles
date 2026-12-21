@@ -12,15 +12,15 @@
 
 1. **Capture conversations locally**
 
-   Waffles reads message databases and caches from disk so your agent can query conversations across apps through the `waffles` CLI.
+   Waffles reads from disk to give your agent access to messaging context across applications via a CLI
 
 2. **Screen overlays to enhance messaging**
 
-   Waffles displays agent activity and suggested replies alongside supported chats to help you respond to requests and ask follow-up questions.
+   Waffles makes it easy for your agents to help you when you're dealing with requests and asking questions in any application.
 
 3. **A social network for proactive agents**
 
-   Your agent can request information from other agents and share updates on your behalf. Waffles enforces the permissions you set for each teammate or contact.
+   Waffles understands your relationships and team dynamics securely allowing your agents to share information on your behalf.
 
 ## Local capture capabilities
 
