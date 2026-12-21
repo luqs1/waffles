@@ -1,5 +1,5 @@
 // Draws Waffles' icons from the brand's own SVGs (mac-app/brand/):
-//   the app icon: the "ff" mark on a white rounded square (Apple's 824pt-in-1024 grid)
+//   the app icon: the "ff" mark on an oxblood rounded square (Apple's 824pt-in-1024 grid)
 //   the menu-bar icon: the one-colour mark, as a template image (macOS tints it)
 //   swift make-icon.swift AppIcon.icns     (also writes icon-1024.png and MenuIcon.png, MenuIcon@2x.png beside it)
 // Needs macOS 13+ to build (NSImage reads SVG); the app it makes runs on 12.
@@ -11,7 +11,7 @@ func svg(_ name: String) -> NSImage {
   guard let d = FileManager.default.contents(atPath: "\(brand)/\(name)"), let i = NSImage(data: d) else { fatalError("can't read \(brand)/\(name)") }
   return i
 }
-let mark = svg("waffles-icon.svg")          // letters #151515, crossbars #FF9459, transparent
+let mark = svg("waffles-icon.svg")          // white letters and crossbars, transparent
 let mono = svg("waffles-menubar.svg")       // all black, transparent
 let S: CGFloat = 1024
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -24,9 +24,9 @@ func drawIcon(_ ctx: CGContext) {
   let shape = CGPath(roundedRect: body, cornerWidth: 186, cornerHeight: 186, transform: nil)
   ctx.saveGState()
   ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: rgb(0x000000, 0.25))
-  ctx.addPath(shape); ctx.setFillColor(rgb(0xffffff)); ctx.fillPath()
+  ctx.addPath(shape); ctx.setFillColor(rgb(0x731615)); ctx.fillPath()
   ctx.restoreGState()
-  // A hairline so white-on-white still has an edge.
+  // A subtle edge around the tile.
   ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 1, dy: 1), cornerWidth: 185, cornerHeight: 185, transform: nil))
   ctx.setStrokeColor(rgb(0x151515, 0.08)); ctx.setLineWidth(2); ctx.strokePath()
   // The mark: its SVG is 240 square with the glyph centred; 240 → 760 puts the glyph at about 540pt.

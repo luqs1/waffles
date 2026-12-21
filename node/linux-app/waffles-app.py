@@ -36,7 +36,7 @@ HOME_ID = hashlib.sha256(HOME.encode()).hexdigest()[:12]
 BIN = os.path.join(HOME, 'bin', 'waffles')
 APP = os.path.join(HOME, 'bin', 'waffles-app')
 UNIT = 'waffles.service' if HOME == os.path.join(os.path.expanduser('~'), '.waffles') else f'waffles-{HOME_ID}.service'
-ICON = os.path.join(os.path.expanduser('~'), '.local', 'share', 'icons', 'hicolor', 'scalable', 'apps', 'waffles.svg')
+ICON = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'icons', 'hicolor', 'scalable', 'apps', 'waffles.svg')
 AUTOSTART = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config'), 'autostart', 'waffles.desktop')
 SETTINGS = os.path.join(HOME, 'app-settings.json')
 NOTE = os.path.join(HOME, 'update-note.json')
@@ -442,6 +442,23 @@ def write_autostart():
         f.write(f'[Desktop Entry]\nType=Application\nName=Waffles\nExec={os.path.join(HOME, "bin", "waffles-app")} --background\nIcon=waffles\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n')
 
 
+def refresh_icon():
+    # Updates replace this launcher without running the installer again.
+    from pathlib import Path
+    icon = Path(ICON)
+    artwork = '''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="240" viewBox="0 0 240 240"><rect width="240" height="240" rx="53" fill="#731615"/><defs><g id="ff2" fill="#fff"><g transform="matrix(1 0 -0.14 1 0 0)"><g transform="translate(0.000 0.000) scale(1.000000)"><path d="M0 -102 C0 -132 14 -157 42 -157 C71 -157 68 -122 51 -122 C40 -122 44 -137 38 -137 Q38 -137 38 -102 V-100 H0Z M0 -66 h38 V-9 Q38 28 -7 28 C-30 28 -29 0 -16 0 C-6 0 -8 10 -4 10 Q0 10 0 -10Z"/></g><g transform="translate(70.000 0.000) scale(1.000000)"><path d="M0 -102 C0 -132 14 -157 42 -157 C71 -157 68 -122 51 -122 C40 -122 44 -137 38 -137 Q38 -137 38 -102 V-51 H0Z M0 -17 h38 V-9 Q38 28 -7 28 C-30 28 -29 0 -16 0 C-6 0 -8 10 -4 10 Q0 10 0 -10Z"/></g><g fill="#fff"><path d="M66 -96 H-18 Q-31 -96 -31 -83 V-83 Q-31 -70 -18 -70 H66Z"/><path d="M112 -96 H126 Q139 -96 139 -83 V-83 Q139 -70 126 -70 H112Z"/><path d="M-4 -47 H-18 Q-31 -47 -31 -34 V-34 Q-31 -21 -18 -21 H-4Z"/><path d="M42 -47 H126 Q139 -47 139 -34 V-34 Q139 -21 126 -21 H42Z"/></g></g></g></defs><g transform="translate(59.490 184.000) scale(1.000000)"><use xlink:href="#ff2"/></g></svg>'''
+    try:
+        if icon.is_file() and icon.read_bytes().strip() == artwork.encode():
+            return
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        from tempfile import NamedTemporaryFile
+        with NamedTemporaryFile(dir=icon.parent, delete=False) as tmp:
+            tmp.write(artwork.encode())
+        os.replace(tmp.name, icon)
+    except OSError:
+        pass  # A read-only icon directory shouldn't prevent launch.
+
+
 def main():
     background = '--background' in sys.argv
     # One copy per home: a second one asks the first to show its window, then leaves.
@@ -463,6 +480,7 @@ def main():
             pass
         return
     s.listen(4)
+    refresh_icon()
     app = App(background)
 
     def serve():

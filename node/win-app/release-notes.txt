@@ -1,4 +1,3 @@
 # What changed in this build, for people on Windows: one plain line each, at most three.
 # node/build.sh puts them in waffles-windows.json ("notes"); the tray app shows them once after it updates.
-Waffles now reads Discord on Windows too.
-Suggested tiers for your contacts are now worked out by Waffles from counts and dates only, never names, numbers or messages.
+Look for the new white double f on a dark red background.

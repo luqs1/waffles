@@ -2,6 +2,4 @@
 # build.sh puts the first three in the update manifest (waffles-macos.json: "notes")
 # and in the app (Resources/notes.json). After an update the app shows them once, under
 # "Updated to Waffles <version>". Lines starting with # are ignored. Rewrite before each release.
-What Waffles draws over your chat apps now follows the window while you resize it, and works over Microsoft Teams too.
-You can ask your AI to change the colour Waffles draws in: peach, oxblood, midnight or mono.
-Suggested tiers for your contacts are now worked out by Waffles from counts and dates only, never names, numbers or messages.
+Look for the new white double f on a dark red background.
