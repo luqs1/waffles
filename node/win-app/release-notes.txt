@@ -1,2 +1,2 @@
 Waffles for Windows (alpha)
-Nothing new on Windows this time: this update fixes a crash on Mac.
+Your AI looks in Waffles first when you ask about your messages.

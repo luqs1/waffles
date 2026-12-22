@@ -233,3 +233,32 @@ describe.skipIf(process.platform === 'win32')('one node per home', () => {
     expect(r.stderr.toString()).toContain('Waffles.app runs the node')
   })
 })
+
+describe('whatsapp-access: the attempt the Mac app makes before it opens Files & Folders', () => {
+  const run = (env: Record<string, string>) => {
+    const h = home('access')
+    const r = Bun.spawnSync([process.execPath, CLI, 'whatsapp-access'], { env: { PATH: process.env.PATH!, HOME: h, WAFFLES_HOME: join(h, 'w'), ...env } })
+    return { h, code: r.exitCode, out: r.stdout.toString().trim() }
+  }
+  test('says readable, denied or missing, and makes no home', () => {
+    const dir = join(home('wa'), 'container')
+    fakeWhatsApp(dir)
+    const ok = run({ WAFFLES_APP: '/Applications/Waffles.app', WAFFLES_WA_DIR: dir })
+    expect(ok).toMatchObject({ code: 0, out: 'readable' })
+    expect(existsSync(join(ok.h, 'w'))).toBe(false)
+    chmodSync(dir, 0o000)
+    try { expect(run({ WAFFLES_APP: '/Applications/Waffles.app', WAFFLES_WA_DIR: dir }).out).toBe('denied') } finally { chmodSync(dir, 0o700) }
+    expect(run({ WAFFLES_APP: '/Applications/Waffles.app', WAFFLES_WA_DIR: join(dir, 'none') }).out).toBe('missing')
+  })
+  test('refuses outside the app, where macOS would ask about the terminal', () => {
+    expect(run({ WAFFLES_WA_DIR: home('wa') })).toMatchObject({ code: 2, out: '' })
+  })
+  test('a refused folder is reported as unreadable, not as WhatsApp having no chats', async () => {
+    const dir = join(home('wa'), 'container')
+    fakeWhatsApp(dir)
+    chmodSync(dir, 0o000)
+    try {
+      await expect(new WhatsAppLocalBridge({ home: home('br'), dataDir: dir }).link()).rejects.toMatchObject({ code: 'wa_db_unreadable' })
+    } finally { chmodSync(dir, 0o700) }
+  })
+})

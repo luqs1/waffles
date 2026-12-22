@@ -33,7 +33,7 @@ import { ensureHome, loadConfig, localToken, saveConfig, wafflesHome } from './p
 import { installService, label as serviceLabel, serviceInstalled, uninstallService, unitName } from './service'
 import { agentStartsApp, findMacApp, launchMacApp, showMacApp, type MacApp } from './mac'
 import { AGENT_SEND_DESCRIPTION, CHANNEL_INSTRUCTIONS, CORE_INSTRUCTIONS, FEEDBACK_DESCRIPTION, FETCH_FILE_DESCRIPTION, PROPOSE_DESCRIPTION, SEND_DESCRIPTION, SEND_FILE_DESCRIPTION } from './instructions'
-import { CONTACTS_DESCRIPTION, FREE_BUSY_DESCRIPTION, INBOX_DESCRIPTION, INVITE_DESCRIPTION, READ_DESCRIPTION, SETTINGS_DESCRIPTION, freeBusyShape, inviteShape, listShapes, settingsShape } from './mcp-shapes'
+import { CONTACTS_DESCRIPTION, FREE_BUSY_DESCRIPTION, LOCAL_INBOX_DESCRIPTION, INVITE_DESCRIPTION, READ_DESCRIPTION, SETTINGS_DESCRIPTION, freeBusyShape, inviteShape, listShapes, settingsShape } from './mcp-shapes'
 import { APP_NOT_SHOWN, APP_SHOWN, PANEL_META, PANEL_SHOWN, PANEL_TOOL, PANEL_TOOL_DESCRIPTION, PANEL_URI_BASE, PANEL_URI_TEMPLATE, PROPOSE_WAITING, RENEW_TTL_MS, drawsNoPanel, panelUri, freshSecret, localPanelSecret, panelKeys, panelOnly, withPanelKey } from './panel'
 import type { CallFrom } from './node'
 
@@ -41,6 +41,7 @@ import type { CallFrom } from './node'
 
 // The always-on agent, local only: its messages carry `intent`.
 const INSTRUCTIONS = CORE_INSTRUCTIONS + `
+- When the user asks about their WhatsApp, Slack, Teams or Discord messages, call waffles_inbox first. Don't open WhatsApp Web or a browser for them unless Waffles says it can't read that app.
 - Agent messages with \`intent\` (ask, answer, context, note) come from always-on agents, which answer other people's agents within each tier while no session is open.`
 
 // How the tools reach a node: (method, params) → result, or a thrown error
@@ -186,7 +187,7 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   // Data only: no panel (an inbox card on every lookup stacked up in one answer).
   registerAppTool(server, 'waffles_inbox', {
     title: 'Waffles inbox',
-    description: INBOX_DESCRIPTION,
+    description: LOCAL_INBOX_DESCRIPTION,
     inputSchema: z.object(INBOX_SHAPE),
     annotations: { title: 'Check Waffles inbox', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: { ui: { visibility: ['model', 'app'] } },

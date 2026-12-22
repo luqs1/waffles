@@ -31,6 +31,9 @@
 //     list, switched off, so there is nothing to add by hand). macOS 27 no
 //     longer lets apps open that database: there, the node's own status says
 //     whether it can read.
+//   - macOS 27 lists an app under Files & Folders only once it has tried to
+//     read. So before opening that list, `tryReading` has the node's binary
+//     try once; without that, first-run setup opened a list with no Waffles in it.
 
 import AppKit
 
@@ -88,6 +91,36 @@ enum Permissions {
   static func probeJSON() -> String {
     let fda = hasFullDiskAccess().map { "\($0)" } ?? "null"
     return "{\"fullDiskAccess\":\(fda),\"asksEveryLaunch\":\(asksEveryLaunch),\"macos\":\"\(ProcessInfo.processInfo.operatingSystemVersionString)\"}"
+  }
+
+  enum Access: String { case readable, denied, missing }
+
+  // One attempt at WhatsApp's database by the node's binary, as our child, so
+  // macOS counts it as Waffles.app (cli.ts, `whatsapp-access`). Only where an
+  // attempt raises no prompt: macOS 27, not 15–26. nil: it couldn't be run.
+  static func tryReading(_ done: @escaping (Access?) -> Void) {
+    guard major >= 27 else { return DispatchQueue.main.async { done(nil) } }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let p = Process()
+      p.executableURL = URL(fileURLWithPath: AppConfig.nodeBinary)
+      p.arguments = ["whatsapp-access"]
+      var env = AppConfig.env
+      env["WAFFLES_APP"] = Bundle.main.bundlePath
+      p.environment = env
+      let pipe = Pipe()
+      p.standardOutput = pipe
+      p.standardError = FileHandle.nullDevice
+      p.standardInput = FileHandle.nullDevice
+      var result: Access?
+      if (try? p.run()) != nil {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { if p.isRunning { p.terminate() } }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        result = Access(rawValue: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+      }
+      AppConfig.log("tried WhatsApp's files before opening Files & Folders: \(result?.rawValue ?? "couldn't run")")
+      DispatchQueue.main.async { done(result) }
+    }
   }
 
   static func fullDiskAccessInChild(_ done: @escaping (Bool?) -> Void) {

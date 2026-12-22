@@ -21,7 +21,7 @@
 // for the database. `link` checks it and says what is missing.
 
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { writePrivate } from '../paths'
@@ -31,6 +31,20 @@ import type { ChatInfo } from './choice'
 export const WHATSAPP_APP_ID = 'net.whatsapp.WhatsApp'
 // WhatsApp's group container. WAFFLES_WA_DIR points somewhere else (tests point it nowhere, so they never read real chats).
 export const defaultWhatsAppDataDir = (env = process.env) => env.WAFFLES_WA_DIR || join(homedir(), 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared')
+
+// Try to open WhatsApp's database, once, and say what macOS answered. Reads no
+// messages. On macOS 27 this attempt is also what puts Waffles in the Files &
+// Folders list, so the Mac app makes it before opening that list.
+export type WhatsAppAccess = 'readable' | 'denied' | 'missing'
+export function tryWhatsAppAccess(dataDir = defaultWhatsAppDataDir()): WhatsAppAccess {
+  try {
+    closeSync(openSync(join(dataDir, 'ChatStorage.sqlite'), 'r'))
+    return 'readable'
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'EPERM' || code === 'EACCES' ? 'denied' : 'missing'
+  }
+}
 
 // Core Data counts seconds from 2001-01-01.
 const APPLE_EPOCH = 978307200
@@ -312,7 +326,8 @@ export class WhatsAppLocalBridge implements Bridge {
       return db
     } catch (e) {
       const msg = (e as Error).message || ''
-      if (!existsSync(path) && !/authoriz|permit|denied/i.test(msg)) {
+      // A refused folder can look like a missing file, so ask what macOS said.
+      if (!existsSync(path) && !/authoriz|permit|denied/i.test(msg) && tryWhatsAppAccess(dirname(path)) !== 'denied') {
         throw new BridgeError('wa_not_signed_in', "WhatsApp for Mac hasn't got any chats yet. Open it, sign in, then try again.")
       }
       throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's messages on this Mac (${path}). ${accessHint()}`)

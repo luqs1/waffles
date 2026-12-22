@@ -92,6 +92,15 @@ if (argv[0] === 'capabilities') {
   console.log('one-reader')
   process.exit(0)
 }
+// The Mac app's first-run window asks this before it opens Files & Folders
+// (macOS 27 lists only apps that have tried). Only as the app's own child:
+// from a terminal, macOS would ask about the terminal instead. No home needed.
+if (argv[0] === 'whatsapp-access') {
+  if (!process.env.WAFFLES_APP) { console.error('Only the Waffles app runs this.'); process.exit(2) }
+  const { tryWhatsAppAccess } = await import('./bridges/whatsapp-local')
+  console.log(tryWhatsAppAccess())
+  process.exit(0)
+}
 const home = ensureHome(wafflesHome())
 const say = (s = '') => console.log(s)
 

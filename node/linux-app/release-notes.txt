@@ -1,2 +1,2 @@
 Waffles for Linux (alpha)
-Nothing new on Linux this time: this update fixes a crash on Mac.
+Your AI looks in Waffles first when you ask about your messages.

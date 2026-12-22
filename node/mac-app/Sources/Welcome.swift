@@ -34,6 +34,8 @@ struct Welcome: View {
   @State private var disk = Permissions.hasFullDiskAccess() == true
   @State private var trusted = AXRead.trusted
   @State private var probing = false
+  @State private var access: Permissions.Access?
+  @State private var openedFiles = false
 
   var body: some View {
     VStack(spacing: 20) {
@@ -47,11 +49,13 @@ struct Welcome: View {
         if Permissions.route != .none {
           if disk { enabled }
           else {
-            Button("Disk Access") {
-              NSWorkspace.shared.open(Permissions.paneURL)
-            }
+            Button("Disk Access", action: openDiskAccess).disabled(probing && Permissions.route == .filesAndFolders)
           }
         }
+      }
+      if Permissions.route == .filesAndFolders, !disk, let hint = filesHint {
+        Text(hint).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
       Divider()
       row("Accessibility", "Lets waffles see which chat applications are open to enhance your communication") {
@@ -87,6 +91,33 @@ struct Welcome: View {
         probing = true
         Permissions.fullDiskAccessInChild { disk = $0 == true; probing = false }
       }
+      // macOS 27: back from Files & Folders, see whether the switch took.
+      .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        if openedFiles { tryReading() }
+      }
+  }
+
+  // macOS 27 lists Waffles under Files & Folders only after it has tried to
+  // read, so try first and open the list when that has been answered.
+  private func openDiskAccess() {
+    guard Permissions.route == .filesAndFolders else { NSWorkspace.shared.open(Permissions.paneURL); return }
+    tryReading {
+      // WhatsApp is installed but its chats look missing: macOS may be hiding them, so open the list anyway.
+      guard !disk, access != .missing || Permissions.whatsAppInstalled else { return }
+      openedFiles = true
+      NSWorkspace.shared.open(Permissions.paneURL)
+    }
+  }
+
+  private func tryReading(_ then: @escaping () -> Void = {}) {
+    guard !probing else { return }
+    probing = true
+    Permissions.tryReading { access = $0; disk = $0 == .readable; probing = false; then() }
+  }
+
+  private var filesHint: String? {
+    if openedFiles { return "In Files & Folders, find Waffles and switch on WhatsApp under it, then come back here." + (access == .missing ? " Not in the list? Open WhatsApp, check you’re signed in, then press Disk Access again." : "") }
+    return access == .missing ? "Waffles can’t find WhatsApp on this Mac. Install it, sign in, then press Disk Access again. Or press Continue and do this later." : nil
   }
 
   private var enabled: some View { Label("Enabled", systemImage: "checkmark.circle.fill").foregroundColor(.green) }
