@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       if !AppConfig.background { DistributedNotificationCenter.default().postNotificationName(showNote, object: nil, userInfo: nil, deliverImmediately: true) }
       exit(0)
     }
+    AppConfig.keepLog()
     NSApp.setActivationPolicy(AppConfig.background || ShellWindow.offscreen ? .accessory : .regular)
   }
 

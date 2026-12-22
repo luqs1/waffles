@@ -28,6 +28,26 @@ import AppKit
 import ScreenCaptureKit
 import ApplicationServices
 
+// Core Animation throws (and the app dies) when a layer is given a size that isn't a number or is
+// infinite, so a frame is used only if every part of it is a place a window could really be.
+extension CGRect {
+  var usable: Bool { [origin.x, origin.y, size.width, size.height].allSatisfy { $0.isFinite && abs($0) < 1_000_000 } }
+}
+
+// Says in app.log which app gave a frame that can't be used, at most every ten seconds: frames,
+// roles and view names only, never a title or a message. Called on the main thread and the reading one.
+enum OverlayTrouble {
+  private static let lock = NSLock()
+  private static var last: [String: Date] = [:]
+  static func note(_ key: String, _ what: @autoclosure () -> String) {
+    lock.lock()
+    let due = Date().timeIntervalSince(last[key] ?? .distantPast) > 10
+    if due { last[key] = Date() }
+    lock.unlock()
+    if due { AppConfig.log("overlay: unusable frame, not drawn: \(what())") }
+  }
+}
+
 struct Bubble: Equatable {
   var frame: CGRect // relative to the window's top left
   var mine: Bool
@@ -44,6 +64,10 @@ struct ChatGeometry: Equatable {
   // Slack and Discord: no bubbles to count, so a mark sits just above the text box.
   var composerOnly = false
   static let empty = ChatGeometry(window: .zero, pane: .zero, composer: nil, bubbles: [], atEnd: true, dark: true)
+
+  var usable: Bool { window.usable && pane.usable && (composer?.usable ?? true) && bubbles.allSatisfy { $0.frame.usable } }
+  // For app.log: frames only.
+  var shape: String { "window \(window) pane \(pane) text box \(composer.map { "\($0)" } ?? "none"), \(bubbles.count) bubbles (\(bubbles.filter { !$0.frame.usable }.count) unusable)" }
 
   func bubble(fromEnd n: Int) -> Bubble? { bubbles.first { $0.fromEnd == n } }
 
@@ -138,7 +162,7 @@ final class GeometryReader {
     guard let arr = ids.withUnsafeBufferPointer({ CFArrayCreate(kCFAllocatorDefault, UnsafeMutablePointer(mutating: $0.baseAddress), 1, nil) }),
           let list = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]],
           let d = list.first, let b = d[kCGWindowBounds as String] as? [String: Any],
-          let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+          let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.usable else { return nil }
     return (r, (d[kCGWindowIsOnscreen as String] as? Bool) != false)
   }
 

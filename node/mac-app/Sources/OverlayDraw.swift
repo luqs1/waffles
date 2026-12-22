@@ -581,10 +581,17 @@ class StyleRenderer {
 
   // ── Shared: every frame ──
   func layout(_ g: ChatGeometry) {
-    geo = g
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
+    // The last check before Core Animation, which ends the app over a frame it can't take.
+    host.isHidden = !g.usable
+    guard g.usable else {
+      OverlayTrouble.note("draw", g.shape)
+      if popOpen { closePop() }
+      return
+    }
+    geo = g
     pane.frame = g.pane
     dock.frame = CGRect(origin: .zero, size: g.window.size)
     markFrameInWindow = nil

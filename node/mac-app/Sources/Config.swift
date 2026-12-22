@@ -63,6 +63,20 @@ enum AppConfig {
     return s
   }
 
+  // launchd sends our output to app.log, but only when launchd starts us: after an update, or opened
+  // by hand, `open` gives us /dev/null and every line is lost. Then app.log is opened here.
+  static func keepLog() {
+    var out = stat(), null = stat()
+    if fstat(STDERR_FILENO, &out) == 0, stat("/dev/null", &null) == 0, out.st_rdev == null.st_rdev, out.st_mode & S_IFMT == S_IFCHR {
+      let fd = open(home + "/app.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
+      if fd >= 0 { dup2(fd, STDERR_FILENO); close(fd) }
+    }
+    // macOS's crash report leaves out what an exception said.
+    NSSetUncaughtExceptionHandler { e in
+      AppConfig.log("crashed: \(e.name.rawValue): \((e.reason ?? "no reason given").prefix(400))")
+    }
+  }
+
   static func log(_ items: Any...) {
     let f = ISO8601DateFormatter()
     FileHandle.standardError.write(Data("\(f.string(from: Date())) app: \(items.map { "\($0)" }.joined(separator: " "))\n".utf8))

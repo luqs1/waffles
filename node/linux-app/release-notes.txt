@@ -1,2 +1,2 @@
 Waffles for Linux (alpha)
-Slack chats you switch off and on again now get their messages back.
+Nothing new on Linux this time: this update fixes a crash on Mac.

@@ -1,1 +1,1 @@
-Slack chats you switch off and on again now get their messages back.
+Fixed a crash on Mac when Waffles draws over your chat apps, often as a chat window changed size.

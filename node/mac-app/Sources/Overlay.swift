@@ -93,7 +93,15 @@ enum AXRead {
     guard let p = attr(e, kAXPositionAttribute), let s = attr(e, kAXSizeAttribute) else { return nil }
     var pt = CGPoint.zero, sz = CGSize.zero
     guard AXValueGetValue(p as! AXValue, .cgPoint, &pt), AXValueGetValue(s as! AXValue, .cgSize, &sz) else { return nil }
-    return CGRect(origin: pt, size: sz)
+    let r = CGRect(origin: pt, size: sz)
+    guard r.usable else {
+      var pid: pid_t = 0
+      AXUIElementGetPid(e, &pid)
+      let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid \(pid)"
+      OverlayTrouble.note("read \(app)", "\(app) says \(r) for \(str(e, kAXRoleAttribute)) \(str(e, "AXIdentifier"))")
+      return nil
+    }
+    return r
   }
   static func find(_ e: AXUIElement, id: String, depth: Int = 0) -> AXUIElement? {
     if str(e, "AXIdentifier") == id { return e }
@@ -456,6 +464,10 @@ final class OverlayController {
         let grew = f.size != g.window.size
         if grew { g = g.resized(to: f.size) }
         g.window = f
+        guard g.usable else {
+          OverlayTrouble.note("resize", "\(r.app.name), window now \(f): \(g.shape); before: \(geo?.shape ?? "nothing")")
+          return drop()
+        }
         geo = g
         canvas.follow(g)
         if grew { hotUntil = Date().addingTimeInterval(0.4); resizedAt = Date(); relayout(g) }
@@ -494,12 +506,7 @@ final class OverlayController {
       lastDebug = Date()
       AppConfig.log("overlay debug: \(read.map { "window \($0.window) pane \($0.pane) bubbles \($0.bubbles.map { "\($0.fromEnd ?? -1):\(Int($0.frame.minY))-\(Int($0.frame.maxY))\($0.mine ? "r" : "l")" }) text box \($0.composer.map { "\($0)" } ?? "none")" } ?? "no geometry"); canvas \(canvas.isVisible ? "shown \(canvas.frame)" : "hidden"); mark \(canvas.renderer?.mark.map { $0.isHidden ? "hidden" : "at \($0.frame)" } ?? "none")")
     }
-    guard var g = read, trusted else {
-      geo = nil
-      laidOut = nil
-      canvas.orderOut(nil)
-      return
-    }
+    guard var g = read, trusted else { return drop() }
     // Keep the window server's frame (it is the newer one mid-drag); a read taken at another size
     // is moved to this one the same way a resize moves it.
     let axSize = g.window.size, axBox = g.composer?.minY ?? -1
@@ -509,6 +516,11 @@ final class OverlayController {
     // window has been still a moment, learn where the text box sits.
     if Date().timeIntervalSince(resizedAt) < 1.5 { g = g.unstale(gaps: gaps) } else if let gp = g.composerGaps() { gaps = gp }
     if debug, Date().timeIntervalSince(resizedAt) < 3 { AppConfig.log("overlay debug: read: Accessibility \(Int(axSize.width))x\(Int(axSize.height)) text box at \(Int(axBox)); used \(Int(g.window.width))x\(Int(g.window.height)) text box at \(Int(g.composer?.minY ?? -1))") }
+    guard g.usable else {
+      OverlayTrouble.note("layout", "\(reader?.app.name ?? "?"): \(g.shape); as read: \(read.map(\.shape) ?? "nothing"); gaps \(gaps.map { "\($0)" } ?? "none")")
+      gaps = nil
+      return drop()
+    }
     if g != geo { hotUntil = max(hotUntil, Date().addingTimeInterval(0.3)) }
     geo = g
     canvas.follow(g)
@@ -525,6 +537,13 @@ final class OverlayController {
     let r = canvas.renderer
     if r?.composerEmpty != composerEmpty { r?.composerEmpty = composerEmpty; laidOut = nil }
     relayout(g)
+  }
+
+  // Nothing to draw on until the next good read.
+  private func drop() {
+    geo = nil
+    laidOut = nil
+    canvas.orderOut(nil)
   }
 
   private func relayout(_ g: ChatGeometry) {
@@ -808,6 +827,36 @@ enum OverlaySelfTest {
       let truth = OverlayMock.geometry(dark: true, size: CGSize(width: 480, height: 400))
       check(fixed.composer.map { abs($0.maxY - truth.composer!.maxY) < 0.5 && abs($0.maxX - truth.composer!.maxX) < 0.5 } == true, "resize: a read with the old layout in the new size puts the text box where the app will (\(fixed.composer.map { "\(Int($0.minY))" } ?? "none") vs \(Int(truth.composer!.minY)))")
       check(truth.unstale(gaps: still.composerGaps()) == truth, "resize: a read already laid out for its size is left alone")
+    }
+    // Frames no layer can take (Core Animation would end the app): nothing drawn, and drawn again after.
+    do {
+      let inf = CGFloat.infinity
+      let bad: [CGRect] = [.null, .infinite, CGRect(x: 0, y: 60, width: 500, height: inf), CGRect(x: 0, y: 60, width: CGFloat.nan, height: 400), CGRect(x: CGFloat.nan, y: 0, width: 5, height: 5), CGRect(x: 0, y: 0, width: 5, height: -inf)]
+      check(bad.allSatisfy { !$0.usable } && CGRect.zero.usable && CGRect(x: -1800, y: 40, width: 900, height: 700).usable, "unusable frames are told from real ones, a screen to the left included")
+      let good = OverlayMock.geometry(dark: true)
+      for style in OverlayStyleName.allCases {
+        let canvas = OverlayCanvas()
+        canvas.use(style)
+        let r = canvas.renderer!
+        r.set(OverlayMock.scene("suggestion"), theme: OverlayTheme(dark: true))
+        var hid = true
+        for b in bad {
+          for part in 0..<4 {
+            var g = good
+            switch part {
+            case 0: g.window = b
+            case 1: g.pane = b
+            case 2: g.composer = b
+            default: g.bubbles[g.bubbles.count - 1].frame = b
+            }
+            r.layout(good)
+            r.layout(g)
+            hid = hid && r.host.isHidden
+          }
+        }
+        r.layout(good)
+        check(hid && !r.host.isHidden && r.mark?.isHidden == false, "\(style.rawValue): an unusable frame draws nothing and the next good one draws again")
+      }
     }
     // Tints: every colour drawn, in every style and state, light and dark, is the tint's own (no apricot left behind).
     func rgb(_ c: CGColor?) -> String? {
