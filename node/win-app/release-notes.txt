@@ -1,2 +1,2 @@
 Waffles for Windows (alpha)
-Your AI looks in Waffles first when you ask about your messages.
+The version number now goes up with each update, so you can tell which one you have.

@@ -61,7 +61,7 @@ case "$ONLY" in all | windows)
     ssh "$WAFFLES_WIN_BUILD_HOST" "rm -rf $R && mkdir -p $R/node/dist"
     COPYFILE_DISABLE=1 tar --no-xattrs -cf - --exclude 'setup/bin' --exclude 'setup/obj' --exclude 'bin' --exclude 'obj' win-app | ssh "$WAFFLES_WIN_BUILD_HOST" "tar -xf - -C $R/node"
     scp -q dist/waffles-windows-x64.exe "$WAFFLES_WIN_BUILD_HOST:$R/node/dist/"
-    ssh "$WAFFLES_WIN_BUILD_HOST" "cd $R/node && WAFFLES_BUILD=$WAFFLES_BUILD sh win-app/build.sh >/dev/null && tar -cf - -C dist win-app Waffles-setup.exe" | tar -xf - -C dist
+    ssh "$WAFFLES_WIN_BUILD_HOST" "cd $R/node && WAFFLES_BUILD=$WAFFLES_BUILD WAFFLES_VERSION=$VERSION sh win-app/build.sh >/dev/null && tar -cf - -C dist win-app Waffles-setup.exe" | tar -xf - -C dist
     ssh "$WAFFLES_WIN_BUILD_HOST" "rm -rf $R"
   else
     echo "skipping the Windows tray app and setup: needs the .NET SDK (or WAFFLES_WIN_BUILD_HOST)"
