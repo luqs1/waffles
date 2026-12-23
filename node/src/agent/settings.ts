@@ -136,17 +136,17 @@ export function readSettings(ctx: SettingsCtx): Json {
   if (ctx.home) {
     const o = readOverlay(ctx.home)
     settings.push({
-      key: 'overlay', label: 'Waffles over your chat apps', value: { on: o.on, apps: o.apps },
+      key: 'overlay', label: 'Overlay', value: { on: o.on, apps: o.apps },
       explain: o.on
         ? `On: on this Mac, Waffles draws lightly over ${overlayAppsText(o)} while you use them: under the message your agents are on, and words you could send by the text box, to copy. You keep messaging in those apps; nothing is sent from Waffles.`
         : 'Off: Waffles stays in its own window. On, it draws lightly over WhatsApp, Slack, Discord and Teams while you use them: under the message your agents are on, for the chat you have open.',
       ifChanged: o.on
-        ? 'Off: the drawing goes away at once. Per app: {"overlay": {"slack": false}}. Style: overlayStyle.'
+        ? 'Off: the overlay goes away at once. Per app: {"overlay": {"slack": false}}. Style: overlayStyle.'
         : 'On: the Mac app asks for Accessibility (to see which chat is open in those apps, by its name). Nothing is sent into those apps. Needs confirm: true.',
       recommended: false,
     })
     settings.push({
-      key: 'overlayStyle', label: 'How Waffles draws over your chat apps', value: o.style,
+      key: 'overlayStyle', label: 'Overlay style', value: o.style,
       explain: {
         thread: 'thread: a fine line down the edge of the conversation that blooms at the message your agents are on.',
         halo: 'halo: a fine outline that draws itself around the message your agents are on.',
@@ -157,7 +157,7 @@ export function readSettings(ctx: SettingsCtx): Json {
       recommended: null,
     })
     settings.push({
-      key: 'overlayTint', label: 'The colour Waffles draws in', value: o.tint,
+      key: 'overlayTint', label: 'Overlay colour', value: o.tint,
       explain: {
         oxblood: 'oxblood: the dark red of the Waffles site; a lighter red on a dark chat.',
         midnight: 'midnight: a near-black blue; a pale blue on a dark chat.',
@@ -301,7 +301,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
     try { style = parseOverlayStyle(c.overlayStyle) } catch (e) { throw new SettingsError('bad_request', (e as Error).message) }
     if (style !== was.style) {
       overlayNext = { ...was, style }
-      did.push(`How Waffles draws over your chat apps: ${was.style} → ${style}`)
+      did.push(`Overlay style: ${was.style} → ${style}`)
     }
   }
   if ('overlayTint' in c) {
@@ -311,7 +311,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
     try { tint = parseOverlayTint(c.overlayTint) } catch (e) { throw new SettingsError('bad_request', (e as Error).message) }
     if (tint !== was.tint) {
       overlayNext = { ...was, tint }
-      did.push(`The colour Waffles draws in: ${was.tint} → ${tint}`)
+      did.push(`Overlay colour: ${was.tint} → ${tint}`)
     }
   }
   if ('overlay' in c) {
@@ -321,7 +321,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
     try { next = parseOverlay(c.overlay, was) } catch (e) { throw new SettingsError('bad_request', (e as Error).message) }
     if (JSON.stringify(next) !== JSON.stringify(was)) {
       overlayNext = next
-      did.push(`Waffles over your chat apps: ${next.on ? `on (${overlayAppsText(next)})` : 'off'}`)
+      did.push(`Overlay: ${next.on ? `on (${overlayAppsText(next)})` : 'off'}`)
       const widened = next.on && (!was.on || OVERLAY_APPS.some((a) => next.apps[a] && !was.apps[a]))
       if (widened) needs.push({ key: 'overlay', why: `Waffles would draw over ${overlayAppsText(next)} on this Mac, and the Mac app would ask for Accessibility so it can see which chat is open there (the chat's name only; nothing is sent into those apps).` })
     }

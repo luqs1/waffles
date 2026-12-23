@@ -125,7 +125,7 @@ namespace Waffles {
       Copy("WhatsApp • Partial", 181, 27).Font = new Font(Font, FontStyle.Bold);
       Copy("See who wrote, when and in which chat. Message text coming soon!", 211, 58);
       bool previous = SetupState.Overlay;
-      var overlay = new CheckBox { Text = "Show agent activity alongside WhatsApp", Checked = previous,
+      var overlay = new CheckBox { Text = "Show the overlay in WhatsApp", Checked = previous,
         Left = 36, Top = 278, AutoSize = true };
       Controls.Add(overlay);
       var share = new CheckBox { Text = "Share usage data", Checked = first || SetupState.Sharing,

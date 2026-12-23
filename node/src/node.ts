@@ -1879,7 +1879,7 @@ export async function startNode(opts: NodeOpts) {
     // waffles_settings (agent/settings.ts): the person's settings, for their
     // own AI to explain and, when they ask, change. Widening changes need
     // confirm: true; nothing changes without it.
-    // The strip the Mac app draws beside WhatsApp, Slack and Discord (overlay.ts):
+    // The overlay the Mac app draws on WhatsApp, Slack, Discord and Teams (overlay.ts):
     // which of our chats is open there, and its agent activity. Read-only.
     overlay(p) {
       const myId = needMe()

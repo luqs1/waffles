@@ -9,6 +9,7 @@ import { bridgeUnavailable, probeBridge } from './bridge-gate.js'
 import { CLI, MORE_SOURCES, sourceRow, machineWord, onLinux } from './sources.js'
 import { assistsUnder, loadChat, reduce } from './store.js'
 import { chatsPicker } from './chats-picker.js'
+import { connectDesktop, settingsHTML, updateBarHTML } from './desktop.js'
 
 const params = new URLSearchParams(location.search)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -587,10 +588,28 @@ export function mount(root, conn) {
       })
     }
   }
+  // The desktop app's update button and settings (desktop.js); nothing anywhere else.
+  function renderDesktop() {
+    const st = desktop.state
+    $('.l-head [data-menu="settings"]').hidden = !st
+    const bar = $('.upd'), html = updateBarHTML(st)
+    bar.hidden = !html
+    if (bar.innerHTML !== html) bar.innerHTML = html
+    if (ui.menu === 'settings') renderMenu()
+  }
   function renderMenu() {
     const el = $('.menu')
     el.hidden = !ui.menu
+    $('.l-head [data-menu="settings"]').setAttribute('aria-expanded', String(ui.menu === 'settings'))
     if (!ui.menu) return
+    if (ui.menu === 'settings') {
+      if (!desktop.state) { ui.menu = false; el.hidden = true; return }
+      // Drawn again on every change: keep the keyboard where it was.
+      const f = el.contains(document.activeElement) ? document.activeElement.dataset : null
+      el.innerHTML = settingsHTML(desktop.state)
+      if (f) [...el.querySelectorAll('button')].find((b) => (f.desktopSet && b.dataset.desktopSet === f.desktopSet) || (f.desktop && b.dataset.desktop === f.desktop))?.focus()
+      return
+    }
     const wa = bridgeStatus('whatsapp')
     const sl = bridgeStatus('slack')
     // Linux has no WhatsApp app, and its node says so (not_set_up): no row, rather than one that can't work.
@@ -1195,10 +1214,17 @@ export function mount(root, conn) {
       renderMenu()
       if (ui.menu) {
         $('.menu').scrollTop = 0
+        if (ui.menu === 'settings') return
         if (ui.menu !== 'providers') refreshContacts()
         refreshBridges()
       }
       return
+    }
+    if (d.desktopSet) return desktop.set(d.desktopSet, d.on === '1')
+    if (d.desktop) {
+      // These open a window of the app's own, over the menu.
+      if (d.desktop === 'connect' || d.desktop === 'permissions') { ui.menu = false; renderMenu() }
+      return desktop.do(d.desktop)
     }
     if (d.search) { ui.searching = !ui.searching; if (ui.searching) refreshContacts(); renderList(); if (ui.searching) $('.l-search').focus(); else { ui.query = ''; $('.l-search').value = ''; renderList() } return }
     if (d.link) return startLink(d.link)
@@ -1222,6 +1248,8 @@ export function mount(root, conn) {
     if (gp.open) { gp.close(); ui.menu = false; return renderMenu() }
     if (ui.link) { clearInterval(linkPoll); ui.link = null; renderLink() } else if (ui.observe) { ui.observe = null; ui.observeFollow = false; layout() === 'compact' ? renderCompact() : renderSheet() } else if (ui.menu) { ui.menu = false; renderMenu() }
   })
+
+  const desktop = connectDesktop(window, renderDesktop)
 
   return { ui, renderAll, open, setVariant }
 }
@@ -1274,7 +1302,9 @@ export const SKELETON = `
     <span class="provider-w" hidden><select class="provider" aria-label="Provider"></select></span>
     <button class="ib" data-search="1" title="Search chats and people" aria-label="Search chats and people">${I.search}</button>
     <button class="ib" data-menu="1" title="New chat" aria-label="New chat">${I.plus}</button>
+    <button class="ib" data-menu="settings" title="Settings" aria-label="Settings" hidden>${I.gear}</button>
   </header>
+  <div class="upd" role="status" hidden></div>
   <input class="l-search" placeholder="Search chats and people" autocomplete="off" aria-label="Search chats and people">
   <div class="prov-chips" role="toolbar" aria-label="Provider" hidden></div>
   <div class="rows"></div>

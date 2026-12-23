@@ -1,1 +1,3 @@
 When you invite someone, you now choose how you know them: close, team, group or acquaintance. They see it before they accept.
+Settings are now in the Waffles window: press the gear beside New chat.
+When an update is ready, a Restart to update button shows over your chats.

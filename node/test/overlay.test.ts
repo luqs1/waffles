@@ -1,4 +1,4 @@
-// The overlay strip beside WhatsApp, Slack and Discord (src/overlay.ts):
+// The overlay on WhatsApp, Slack, Discord and Teams (src/overlay.ts):
 // which of the node's chats is open in the app (from its window title and
 // the name in its open chat's header), what the strip shows for it, the
 // off-by-default setting, and that it never sends: a suggestion is text

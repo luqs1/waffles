@@ -125,6 +125,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   private var failed = false
   var onVisibility: ((Bool) -> Void)?
   var onResume: (() -> Void)?
+  // The page's update button and settings (ui/src/desktop.js): what it asked for, {op, id, on}.
+  var onDesktop: (([String: Any]) -> Void)?
+  private var desktopSent = ""
 
   override init() {
     let w = ShellWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
@@ -133,7 +136,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     w.titleVisibility = .hidden
     w.titlebarAppearsTransparent = true
     w.isReleasedWhenClosed = false
-    w.minSize = NSSize(width: 400, height: 480)
+    w.minSize = NSSize(width: 400, height: 500) // under 500 the page draws its small card, without the header and its settings
     w.backgroundColor = Brand.paper
     w.tabbingMode = .disallowed
     w.center()
@@ -158,6 +161,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     web.uiDelegate = self
     w.delegate = self
     conf.userContentController.add(WeakScriptHandler(self), name: "dragRegions")
+    conf.userContentController.add(WeakScriptHandler(self), name: "desktop")
     w.grabsWindow = { [weak self] e in self?.grabsWindow(e) ?? false }
     // The page, the cover over it, and under both the update note when there is one.
     let root = NSView()
@@ -186,6 +190,13 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   // ── Moving the window ───────────────────────────────────────────────────
 
   func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+    // Only the node's own page may press the app's buttons, never a frame inside it.
+    if message.name == "desktop" {
+      guard message.frameInfo.isMainFrame, isOurs(message.frameInfo.request.url), let m = message.body as? [String: Any] else { return }
+      if m["op"] as? String == "hello" { desktopSent = "" } // a fresh page has nothing yet
+      onDesktop?(m)
+      return
+    }
     guard message.name == "dragRegions", let s = message.body as? String, let d = s.data(using: .utf8),
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: [[Double]]] else { return }
     let rects = { (k: String) in (j[k] ?? []).compactMap { $0.count == 4 ? NSRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil } }
@@ -336,6 +347,13 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     cover.isHidden = true
     if url.isFileURL { web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) } else { web.load(URLRequest(url: url)) }
   }
+  // Tell the page what its update button and settings should show, when that changed.
+  func showDesktop(_ state: [String: Any]) {
+    guard let d = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]), let json = String(data: d, encoding: .utf8), json != desktopSent else { return }
+    desktopSent = json
+    web.evaluateJavaScript("window.wafflesDesktop && window.wafflesDesktop(\(json)); 0", completionHandler: nil)
+  }
+
   func evaluate(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
 }
 

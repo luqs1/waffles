@@ -22,6 +22,9 @@ Waffles.app/Contents/
   the same sidebar Claude shows, in its full layout: chat list beside the open
   chat) in a web view under a transparent title bar. Links to anywhere else
   open in the browser. Closing the window leaves the app in the menu bar.
+  The gear beside New chat has the menu's settings and Check for updates, and a
+  bar over the chat list offers **Restart to update** when an update is ready
+  (`ui/src/desktop.js`; the app answers it in `main.swift`, `fromPage`).
 - **A menu-bar item.** Who is signed in, connected or not, what WhatsApp is
   doing; Open Waffles, Pause / Resume, Start at Login, updates, Quit.
 - **The one reader of WhatsApp.** Only its node reads WhatsApp's files; every
@@ -184,7 +187,7 @@ with a failure status (the agent restarts it), otherwise, and always into a
 new identity (the agent still names the old executable), with `open`.
 
 With **Update Automatically** on (the default) that happens while the window
-is closed; otherwise the menu says **Restart to Update**. If the app's folder
+is closed; otherwise the menu and the window say **Restart to Update**. If the app's folder
 can't be written the menu says to run the install line again, which always
 works. `kill -USR1 <pid>` makes it look and install now.
 

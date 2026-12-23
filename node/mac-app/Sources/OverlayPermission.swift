@@ -3,7 +3,7 @@
 // when the person turns the overlay on and Waffles doesn't have it yet.
 // Accessibility is what lets Waffles see which chat is open in WhatsApp
 // (its header) and in Slack and Discord (their window titles). Without it
-// the strip still sits beside those apps and shows the latest activity
+// the overlay still shows in those apps, with the latest activity
 // across each. Screen Recording is never asked for.
 //
 // Every string in this window: the title, the body, the three steps,
@@ -69,7 +69,7 @@ final class OverlayPermissionController: NSObject, NSWindowDelegate {
     title.isSelectable = false
 
     let body = NSTextField(wrappingLabelWithString: "")
-    body.attributedStringValue = Brand.prose("To sit beside WhatsApp, Slack, Discord and Teams and show what your agents did in the chat you have open, Waffles needs Accessibility. It uses it to read the open chat's name and where the app's window is.\n\nWithout it, Waffles still sits beside those apps and shows your agents' latest activity in each.")
+    body.attributedStringValue = Brand.prose("For the overlay to show what your agents did in the chat you have open in WhatsApp, Slack, Discord or Teams, Waffles needs Accessibility. It uses it to read the open chat's name and where the app's window is.\n\nWithout it, the overlay still shows your agents' latest activity in each app.")
     body.preferredMaxLayoutWidth = 416
     body.isSelectable = false
 
