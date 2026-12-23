@@ -25,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs
 import { join } from 'node:path'
 import { decodeStructuredClone, defaultFirefoxWaStore, FirefoxWaIdb, type MsgRowOpaque, type WaStore } from '../lib/firefox-idb'
 import { decryptOpaque, looksLikeProto, messageText } from '../lib/wa-ear'
+import { parseExport, type ArchiveMessage } from '../lib/wa-archive'
 import { writePrivate } from '../paths'
 import type { ChatInfo } from './choice'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
@@ -348,6 +349,102 @@ export class WhatsAppWebBridge implements Bridge {
     }
     if (chats.length && !this.deliver({ network: 'whatsapp', messages: [], chats })) { this.retry = true; return }
     this.chatsSent = true
+  }
+
+  // ── History backfill from an exported chat ─────────────────────────────────
+  // WhatsApp Web only syncs a recent window to the browser, so older history
+  // comes from WhatsApp's own "Export chat" (.txt). Each file is one chat. We
+  // map it to a live chat (explicit `chatId`, else a DM matched by the other
+  // person's name), keep only messages OLDER than anything already in the live
+  // store for that chat (so the live window and the archive never overlap), and
+  // emit them as history with synthetic ids (the export has no stanza ids).
+  async importArchive(
+    entries: { path: string; chatId?: string; me?: string; dayFirst?: boolean }[],
+    opts: { me?: string } = {},
+  ): Promise<{ imported: number; chats: number; skipped: { path: string; reason: string }[] }> {
+    const idb = this.open()
+    this.loadNames(idb)
+    const earliest = this.earliestLiveTs(idb) // jid → oldest live message time (s)
+    const byName = this.jidsByName() // lowercased display name → jid (DMs/contacts)
+    const skipped: { path: string; reason: string }[] = []
+    const out: BridgedMessage[] = []
+    const chatsHit = new Set<string>()
+    for (const e of entries) {
+      let text: string
+      try { text = readFileSync(e.path, 'utf8') } catch (err) { skipped.push({ path: e.path, reason: `unreadable (${(err as Error).message})` }); continue }
+      const me = e.me ?? opts.me
+      const { messages, senders } = parseExport(text, { me, dayFirst: e.dayFirst })
+      if (!messages.length) { skipped.push({ path: e.path, reason: 'no messages parsed' }); continue }
+      // Resolve which live chat this file is.
+      let chat = e.chatId ? normJid(e.chatId.replace(/^wa:/, '')) : ''
+      if (!chat) {
+        const others = senders.filter((s) => !me || s.toLowerCase() !== me.toLowerCase())
+        if (others.length === 1 && byName.has(others[0].toLowerCase())) chat = byName.get(others[0].toLowerCase())!
+      }
+      if (!chat || !(isDm(chat) || isGroup(chat))) {
+        skipped.push({ path: e.path, reason: 'could not match a chat — pass chatId (wa:<jid>)' }); continue
+      }
+      const bound = (earliest.get(chat) ?? Infinity) * 1000 // ms; keep strictly older
+      let idx = 0, lastTs = -1
+      for (const am of messages.sort((a, b) => a.ts - b.ts)) {
+        if (am.ts >= bound) continue
+        idx = am.ts === lastTs ? idx + 1 : 0; lastTs = am.ts
+        out.push(this.archiveMessage(chat, am, idx))
+        chatsHit.add(chat)
+      }
+    }
+    if (!out.length) { this.log('whatsapp-web: archive import: nothing to add (all newer than the live store, or no chat matched)'); return { imported: 0, chats: 0, skipped } }
+    out.sort((a, b) => a.ts - b.ts)
+    const size = Math.max(1, this.opts.batch ?? 1000)
+    this.log(`whatsapp-web: archive import: ${out.length} messages across ${chatsHit.size} chats (history)`)
+    for (let i = 0; i < out.length; i += size) {
+      if (!this.deliver({ network: 'whatsapp', messages: out.slice(i, i + size), history: true })) { this.retry = true; break }
+    }
+    return { imported: out.length, chats: chatsHit.size, skipped }
+  }
+
+  // Oldest live message time (seconds) per chat jid, for the overlap bound.
+  private earliestLiveTs(idb: FirefoxWaIdb): Map<string, number> {
+    const min = new Map<string, number>()
+    for (const r of idb.records('message')) {
+      const v = r.value as any; if (typeof v?.t !== 'number' || !v?.id) continue
+      const k = parseMsgKey(String(v.id)); if (!k) continue
+      const jid = normJid(k.chat); const cur = min.get(jid)
+      if (cur === undefined || v.t < cur) min.set(jid, v.t)
+    }
+    return min
+  }
+  // Display name (lowercased) → jid, from contacts and DM chats, for matching an
+  // export file to a live chat by the other person's name.
+  private jidsByName(): Map<string, string> {
+    const m = new Map<string, string>()
+    for (const jid of this.names.contact.keys()) { if (!isDm(jid)) continue; const n = this.nameOf(jid).toLowerCase(); if (n && !m.has(n)) m.set(n, jid) }
+    for (const [jid, c] of this.names.chat) { if (!isDm(jid)) continue; const n = (str(c.name) || this.titleOf(jid)).toLowerCase(); if (n && !m.has(n)) m.set(n, jid) }
+    return m
+  }
+  private jidByName(name: string): string {
+    const n = name.trim().toLowerCase(); if (!n) return ''
+    for (const jid of this.names.contact.keys()) if (this.nameOf(jid).toLowerCase() === n) return jid
+    return ''
+  }
+  private archiveMessage(chat: string, am: ArchiveMessage, idx: number): BridgedMessage {
+    const group = isGroup(chat)
+    let sender: BridgedPerson | undefined
+    if (!am.fromMe) {
+      if (!group) sender = this.person(chat)
+      else { const jid = this.jidByName(am.sender); sender = jid ? this.person(jid) : { id: `wa:arch:${am.sender.replace(/[^0-9A-Za-z]+/g, '-').toLowerCase()}`, name: am.sender } }
+    }
+    return {
+      network: 'whatsapp',
+      chat: { id: `wa:${chat}`, kind: group ? 'group' : 'dm', title: this.titleOf(chat), members: group ? (sender ? [sender] : []) : [this.person(chat)] },
+      id: `wa:arch:${chat}:${am.ts}${idx ? `:${idx}` : ''}`,
+      from: sender ? sender.id : '',
+      fromMe: am.fromMe,
+      ...(sender ? { sender } : {}),
+      ts: am.ts,
+      text: am.media ? '[Media]' : am.text,
+      history: true,
+    }
   }
 
   // Every chat the picker can show (from the chat/contact/group stores).
