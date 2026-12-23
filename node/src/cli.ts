@@ -6,7 +6,7 @@
 //   waffles open [--browser]          bring the Mac app's window forward; without the app (or with --browser), open the sidebar in your browser
 //   waffles mcp                       stdio MCP server for Claude Code / Codex CLI
 //   waffles contacts [whatsapp [name]] who you can message
-//   waffles invite                    make an invite link for someone new
+//   waffles invite <level>            make an invite link for someone new
 //   waffles whatsapp status           what Waffles has of your WhatsApp, and whether it is keeping up
 //   waffles whatsapp reimport         read WhatsApp history again (--days N, --all, --per-chat N, --chats N)
 //   waffles <source> chats [connect|disconnect <name>…]  which chats come in (`groups`: only groups)
@@ -19,6 +19,7 @@
 //                                 a Run entry and `waffles supervise` on Windows)
 //   waffles daemon                    run the node in the foreground
 
+import { TIERS, TIER_PEOPLE, isTier } from './policy'
 import { appendFileSync, existsSync, openSync, readSync, closeSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { localClient } from './client'
@@ -38,7 +39,7 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
                                    --browser (always the browser)
   waffles contacts               list the people you can message
                                    waffles contacts whatsapp [name]
-  waffles invite                 make an invite link for someone new
+  waffles invite <level>         make an invite link for someone new: close, team, group or acquaintance
   waffles mcp                    MCP server for Claude Code and Codex
                                    claude mcp add waffles -- waffles mcp
   waffles whatsapp status        what Waffles has of your WhatsApp
@@ -682,8 +683,7 @@ async function agentCmd(sub = 'status', args: string[]) {
     case 'audit': {
       const who = positional(args).join(' ')
       const a = await nodeRpc('agent_audit', { user: who })
-      say(`${a.name}: your tier ${a.tier}${a.actsAs !== a.tier ? `, your agent acts as ${a.actsAs}` : ''}; sharing ${a.sharing}`)
-      if (a.why) say(`  ${a.why}`)
+      say(`${a.name}: your tier ${a.tier}; sharing ${a.sharing}`)
       say(`  may volunteer: ${a.volunteers.enrich ? 'context after your messages' : 'nothing unprompted'}${a.volunteers.notesEveryDays ? `, a "what's new" note every ${a.volunteers.notesEveryDays} days at most` : ''}${a.volunteers.freeBusy ? ', free/busy' : ''}`)
       say(`  may pass on: ${a.mayShare.length ? a.mayShare.join(' · ') : 'nothing from your picture'}`)
       say(`\nShared with them (${a.shared.length}):`)
@@ -772,8 +772,11 @@ async function main() {
     case 'invite': {
       const cfg = loadConfig(home)
       if (!cfg.deviceToken) return say('Not signed in. Run `waffles login`.')
-      const { url } = await serverApi(cfg.server, cfg.deviceToken).invite()
-      return say(`Send this link to someone you want on Waffles:\n  ${url}`)
+      const level = sub
+      const levels = TIERS.map((t) => `  ${t.padEnd(13)} ${TIER_PEOPLE[t].who}`).join('\n')
+      if (!isTier(level)) return say(`How do you know them? \`waffles invite <level>\`:\n${levels}`)
+      const { url } = await serverApi(cfg.server, cfg.deviceToken).invite({ tier: level })
+      return say(`Send this link to someone you want on Waffles:\n  ${url}\n\nYou'll be on each other's list as ${TIER_PEOPLE[level].name}. ${TIER_PEOPLE[level].shares}`)
     }
     case 'supervise': {
       const { supervise } = await import('./supervise')

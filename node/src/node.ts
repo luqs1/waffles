@@ -19,9 +19,7 @@
 import { normName, overlayView, readOverlay, type ChatLike } from './overlay'
 import { randomUUID } from 'node:crypto'
 import { BRIDGES, HARNESSES } from '../../shared/sim.js'
-import { createRelationships, type RelationshipsOptions } from './relationships'
 import { redactBatch } from './redact'
-import { otherAppsBlock } from './mac'
 import { nodeChats, ChoiceError } from './chat-choice'
 import { createBridges, NETWORKS, notSetUp, type BridgeBatch, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
 import { createConnection, type Frame } from './conn'
@@ -46,7 +44,7 @@ import { SettingsError, changeSettings, readSettings, settingsGuide, type Settin
 import { isIntent, isItemShare, NETWORK_SOURCES, type Intent } from './agent/rules'
 import { isItemKind } from './agent/state'
 import { daysNamed, freeBusyForDays, freeBusyText, loadCalendar } from './agent/calendar'
-import { tierRules, type Tier } from './policy'
+import { TIERS, TIER_PEOPLE, isTier, tierRules, type Tier } from './policy'
 // The rules for the tiers in an answer, beside each `tier` (instead of a preamble in the MCP instructions).
 const withTierRules = (tiers: unknown[]) => { const r = tierRules(tiers); return r ? { tierRules: r } : {} }
 import { CHANNELS_NOTE, compactIdentity, reachSteps } from './reach'
@@ -99,9 +97,6 @@ export type NodeOpts = {
   // How bridges run. `whatsapp: false` turns the WhatsApp bridge off; tests
   // pass a fake sidecar command here.
   bridges?: Omit<BridgeOptions, 'home' | 'log'>
-  // Tier suggestions from the WhatsApp app's own history on this Mac
-  // (relationships/). `whatsappDir: false` turns them off; tests pass a fixture.
-  relationships?: Pick<RelationshipsOptions, 'whatsappDir' | 'now'>
   openUrl?: (url: string) => void // how sign-in links get opened (default: the browser)
   loginPollMs?: number // tests poll faster
   // May `send_file` read a path on this machine? A Mac's node: yes. A node
@@ -114,11 +109,9 @@ export type NodeOpts = {
     now?: () => number
     tickMs?: number
     debounceScale?: number
-    suggestTier?: (userId: string) => Tier | null
     // Which AI CLIs are on this computer (agent/detect.ts). Default: asked of
-    // the CLIs themselves, unless a harness is passed in (tests, hosted nodes).
+    // the CLIs themselves, unless a harness is passed in (tests, embedders).
     detect?: () => Promise<Detection>
-    hosted?: boolean // the server runs this node for someone: no CLI of theirs here
   }
 }
 
@@ -207,20 +200,6 @@ export async function startNode(opts: NodeOpts) {
   }
   const api = () => serverApi(cfg.server, cfg.deviceToken)
   const policy = policyGate(store, () => needMe()) // relationship tiers and send limits (policy.ts)
-  // What the owner's WhatsApp history suggests for a contact's tier. Advice only: `set_tier` is still the one way a tier changes.
-  // On a Mac only Waffles.app's node reads WhatsApp's files (mac.ts); anywhere else they are "unavailable", and say why.
-  // Read and matched here; scored by the server from counts and times only (relationships/wire.ts).
-  const readBlock = opts.relationships?.whatsappDir ? null : otherAppsBlock()
-  const relationships = createRelationships({
-    // Email evidence only while the person has email switched on here.
-    mailDir: () => { const b = bridges.get('email') as (ReturnType<typeof bridges.get> & { mailDir?: string }) | undefined; return b?.current?.().status === 'linked' && b.mailDir ? b.mailDir : false },
-    ...(readBlock ? { whatsappDir: false as const, unavailable: readBlock.message } : {}),
-    ...(opts.relationships || {}),
-    links: { get: (id) => store.get(`wa_person:${id}`) || undefined, set: (id, key) => store.set(`wa_person:${id}`, key || '') },
-    suggest: (req) => api().suggestRelationships(req),
-  })
-  const asContact = (u: { id: string; name?: string | null; handle?: string | null; email?: string | null; bridge?: string | null }) =>
-    ({ id: u.id, name: u.name, handle: u.handle, email: u.email, bridge: u.bridge })
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => { timers.delete(t); if (!stopped) fn() }, ms)
     timers.add(t)
@@ -292,8 +271,6 @@ export async function startNode(opts: NodeOpts) {
       if (Array.isArray((c as Json).identities)) store.set(`ids:${c.user.id}`, JSON.stringify((c as Json).identities))
     }
     contactsAt = Date.now()
-    // Scores for the agent's tier check (suggestTier below), at most hourly per contact; best effort.
-    relationships.refresh(list.map((c) => c?.user?.id && store.user(c.user.id)).filter((u): u is NonNullable<typeof u> => !!u && !u.bridge).map(asContact)).catch(() => {})
     return list
   }
   // For the tools: the contacts we have now, refreshed in the background when
@@ -701,16 +678,6 @@ export async function startNode(opts: NodeOpts) {
       case 'group':
         serial(async () => syncGroup(f.group))
         break
-      case 'rpc': {
-        // Only the in-process cloud runtime opts in. Desktop clients ignore all relay calls.
-        if (opts.agentRuntime?.hosted !== true || f.via?.gate !== 1) return
-        const person = f.via.person === true
-        void call(f.method, f.params || {}, { person, panel: person }).then(
-          result => conn.send({ t: 'rpc_result', id: f.id, result }),
-          (e: Error) => conn.send({ t: 'rpc_result', id: f.id, error: e.message, code: (e as RpcError).code }),
-        )
-        break
-      }
       case 'error':
         log('server error:', f.code, f.message || '', f.to || '')
         break
@@ -773,7 +740,7 @@ export async function startNode(opts: NodeOpts) {
   // code (WAF-XXXX-XXXX). This Mac sees it arrive, from a number WhatsApp
   // itself knows, and tells the server: "this code came from this number".
   // Only messages carrying a code-shaped string are looked at, and only the
-  // code, the number and the chat go to the server; it keeps nothing for a
+  // code and the number go to the server; it keeps nothing for a
   // code it didn't issue to this person. Then the WhatsApp person is linked
   // to the Waffles contact, so the agent knows they're the same.
   const WA_CODE = /\bWAF-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b/i
@@ -797,12 +764,10 @@ export async function startNode(opts: NodeOpts) {
       void attest(code, phone, m, 0)
     }
   }
-  // The owner's name for that WhatsApp chat (their phone's contact name), for their own tools.
-  const chatTitle = (chat: string, m: BridgedMessage) => store.chat(chat)?.title || (m.chat.kind === 'dm' ? m.chat.title : m.sender?.name) || undefined
   async function attestHidden(code: string, m: BridgedMessage) {
     try {
       const chat = m.chat.kind === 'dm' ? m.chat.id : m.from
-      const r = await api().attestWhatsApp({ code, hidden: true, chat, title: chatTitle(chat, m) })
+      const r = await api().attestWhatsApp({ code, hidden: true })
       store.set(`wa_code:${code}`, 'hidden')
       store.set(`wa_chat:${r.user.id}`, chat)
       store.set(`wa_person:${r.user.id}`, String(m.from || chat).replace(/^wa:/, ''))
@@ -816,10 +781,10 @@ export async function startNode(opts: NodeOpts) {
   }
   async function attest(code: string, phone: string, m: BridgedMessage, tries: number): Promise<void> {
     try {
-      const r = await api().attestWhatsApp({ code, phone, chat: m.chat.kind === 'dm' ? m.chat.id : m.from, title: chatTitle(m.chat.kind === 'dm' ? m.chat.id : m.from, m) })
+      const r = await api().attestWhatsApp({ code, phone })
       store.set(`wa_code:${code}`, 'done')
-      // This Waffles contact is this WhatsApp person (relationships/, and the contacts tool).
-      relationships.link(r.user.id, `${phone}@s.whatsapp.net`)
+      // This Waffles contact is this WhatsApp person (the contacts tool, and the agent).
+      store.set(`wa_person:${r.user.id}`, `${phone}@s.whatsapp.net`)
       store.set(`wa_chat:${r.user.id}`, m.chat.kind === 'dm' ? m.chat.id : m.from)
       upsertUser(r.user)
       await refreshContacts().catch(() => {})
@@ -1686,22 +1651,7 @@ export async function startNode(opts: NodeOpts) {
       const r = await api().setTier(userId, String(p.tier))
       policy.setTier(userId, r.tier)
       // The owner chose: the always-on agent stops second-guessing it with history-based suggestions.
-      store.set(`tier_confirmed:${userId}`, '1')
       return { user: userId, tier: r.tier }
-    },
-
-    // What the owner's WhatsApp history (and email, when it's on) suggests for this contact's tier, with
-    // reasons to show beside the picker. Never changes anything: accepting it
-    // is a `set_tier` call the person makes. `whatsapp` (a WhatsApp person's
-    // key, or null to clear) says which WhatsApp person this contact is.
-    async tier_suggestion(p) {
-      needMe()
-      const userId = String(p.user ?? p.userId ?? '')
-      const u = store.user(userId)
-      if (!u || userId === me()) throw new RpcError('bad_request', 'Which contact? Pass `user`.')
-      if (p.whatsapp !== undefined) { relationships.link(userId, p.whatsapp ? String(p.whatsapp) : null) }
-      const r = await relationships.forContact(asContact(u))
-      return { user: userId, tier: u.bridge ? null : policy.tierOf(userId), ...r }
     },
 
     // An invite link. `for: 'group'` makes one link for a group chat that many
@@ -1712,13 +1662,17 @@ export async function startNode(opts: NodeOpts) {
       const kind = p?.for ?? p?.kind
       const label = p?.name ?? p?.label
       const max = p?.max_uses ?? p?.maxUses
-      return api().invite({
+      // How they know each other is the person's to say: never assumed.
+      if (kind !== 'group' && !isTier(p?.tier)) throw new RpcError('choose_level', `Ask the user how they know this person, then pass it as \`tier\`: ${TIERS.map((t) => `${t} (${TIER_PEOPLE[t].who})`).join(', ')}.`)
+      const made = await api().invite({
         ...(kind === 'group' || kind === 'person' ? { kind } : {}),
         ...(typeof p?.tier === 'string' ? { tier: p.tier } : {}),
         ...(typeof label === 'string' && label ? { label } : {}),
         ...(p?.days ? { days: Number(p.days) } : {}),
         ...(max ? { maxUses: Number(max) } : {}),
       })
+      const t: Tier = isTier(made.tier) ? made.tier : isTier(p?.tier) ? p.tier : 'group'
+      return { ...made, relationship: `${TIER_PEOPLE[t].name} (${TIER_PEOPLE[t].who}), on both sides. ${TIER_PEOPLE[t].shares}` }
     },
 
     async bridge(p) {
@@ -1989,7 +1943,6 @@ export async function startNode(opts: NodeOpts) {
   const settingsCtx: SettingsCtx = {
     get runtime() { return runtime },
     whatsapp: () => { const w = bridgesState().whatsapp; return w && w.status && w.status !== 'unlinked' ? { linked: true } : null },
-    hosted: !!opts.agentRuntime?.hosted,
     home,
   }
 
@@ -2081,13 +2034,6 @@ export async function startNode(opts: NodeOpts) {
     home, store, log,
     me,
     tierOf: policy.tierOf,
-    suggestTier: opts.agentRuntime?.suggestTier ?? ((userId) => {
-      const u = store.user(userId)
-      if (!u || u.bridge) return null
-      // The last score the server gave (refreshed with the contacts); none yet means none.
-      const r = relationships.cached(u.id)
-      return r?.suggestion && r.suggestion.level !== 'low' ? r.suggestion.tier : null
-    }),
     dmWith: (userId) => resolveChatFresh(userId, true),
     agentSend: async (chat, text, o) => ((await methods.send({ chat: chat.id, text, to: 'agent', agent: true, intent: o.intent, ...(o.replyTo ? { replyTo: o.replyTo } : {}), harness: agent() })) as Json).message,
     propose: (chat, p) => methods.propose({ chat: chat.id, ...p, harness: agent() }) as Json,
@@ -2100,8 +2046,7 @@ export async function startNode(opts: NodeOpts) {
   }, {
     harness: opts.agentRuntime?.harness ?? ((name) => (name === 'claude' ? claudeHarness() : name === 'codex' ? codexHarness({ features: () => runtime.lastDetection()?.clis.find((c) => c.name === 'codex')?.features || [] }) : null)),
     // Which CLI is signed in, and how (subscription or API key): asked of the CLIs' own status commands.
-    detect: opts.agentRuntime?.detect ?? (opts.agentRuntime?.harness || opts.agentRuntime?.hosted ? undefined : () => detectHarnesses()),
-    ...(opts.agentRuntime?.hosted ? { unavailable: 'This Waffles runs on our server (there is no desktop app on this account), and the always-on agent runs on Claude Code or Codex on your own computer. Install the Waffles desktop app to use it.' } : {}),
+    detect: opts.agentRuntime?.detect ?? (opts.agentRuntime?.harness ? undefined : () => detectHarnesses()),
     now: opts.agentRuntime?.now,
     tickMs: opts.agentRuntime?.tickMs,
     debounceScale: opts.agentRuntime?.debounceScale,

@@ -237,9 +237,10 @@ export function mount(root, conn) {
   function inviteHTML() {
     const v = ui.invite
     if (!v) return `<button class="btn-ghost invite-btn" data-invite="1">${I.link}<span>Invite someone to Waffles</span></button>`
+    if (v.phase === 'choose') return `<div class="invite-box"><span class="dim">How do you know them? This is what your AIs will share, both ways.</span><div class="pc-tiers">${TIER_COPY.map(([t, name, , line, who]) => `<button class="pc-t" data-invite-tier="${t}"><b>${name}</b><small>${who}. ${line}</small></button>`).join('')}</div></div>`
     if (v.phase === 'loading') return `<p class="invite-box dim">Making a link<span class="ell"><i></i><i></i><i></i></span></p>`
-    if (v.phase === 'ready') return `<div class="invite-box"><span class="dim">Send them this link. Once they open it, you can message each other.</span><span class="invite-url"><code>${esc(v.url)}</code><button class="btn-dark" data-copy="${esc(v.url)}">Copy</button></span><button class="btn-dark wa-btn" data-url="${esc(waLink(v.url))}">Send on WhatsApp</button></div>`
-    return `<p class="invite-box dim">Run <code>waffles invite</code> in Terminal to get a link to send someone.</p>`
+    if (v.phase === 'ready') return `<div class="invite-box"><span class="dim">Send them this link. You’ll be on each other’s list as <b>${esc((TIER_COPY.find(([t]) => t === v.tier) || [])[1] || 'Team')}</b>, and they’ll see that before they accept.</span><span class="invite-url"><code>${esc(v.url)}</code><button class="btn-dark" data-copy="${esc(v.url)}">Copy</button></span><button class="btn-dark wa-btn" data-url="${esc(waLink(v.url))}">Send on WhatsApp</button></div>`
+    return `<p class="invite-box dim">Run <code>waffles invite team</code> (or close, group, acquaintance) in Terminal to get a link to send someone.</p>`
   }
   // The always-on agent's digest: one quiet line above the chats, opened on a tap. Never a notification.
   let digestAt = 0
@@ -256,15 +257,6 @@ export function mount(root, conn) {
     if (!ui.digest.open) return `<div class="digest">${head}</div>`
     const rows = items.map((d) => `<li><p>${esc(d.text)}</p>${d.why ? `<small>${esc(d.why)}</small>` : ''}<time>${helpers.ago ? esc(helpers.ago(d.at)) : ''}</time></li>`).join('')
     return `<div class="digest open">${head}<ol class="dg-list">${rows}</ol><div class="dg-foot"><span>From other people's agents, within what you share with each. Only you see this.</span><button class="btn-text" data-digest-seen="1">Mark read</button></div></div>`
-  }
-
-  // No desktop app yet (the remote MCP says so): one quiet card, until dismissed.
-  const DESKTOP_KEY = 'waffles.desktopNudge.dismissedAt'
-  const desktopDismissed = () => { try { return Date.now() - Number(localStorage.getItem(DESKTOP_KEY) || 0) < 7 * 86400_000 } catch { return !!ui.desktopDismissed } }
-  function desktopHTML() {
-    const d = S.desktop
-    if (!d?.download || ui.desktopDismissed || desktopDismissed()) return ''
-    return `<div class="dk-nudge"><b>Search chats on <em>your computer</em></b><span>Connect your AI locally in the desktop app. Chats captured there stay out of this cloud inbox.</span>${d.account ? `<span class="dk-acct">Already have it? Check it's signed in as <b>${esc(d.account)}</b>.</span>` : ''}<div class="dk-row"><button class="dk-go" data-url="${esc(d.download)}">Get the desktop app</button><button class="dk-no" data-desktop-dismiss="1">Not now</button></div></div>`
   }
 
   function renderList() {
@@ -300,7 +292,7 @@ export function mount(root, conn) {
     const rows = q || ui.showArchived ? all : all.filter((c) => !c.archived || c.id === ui.cur)
     const cap = q ? 200 : ui.listCap || LIST_PAGE
     const note = q ? '' : (ui.provider ? [ui.provider] : ['whatsapp', 'slack', 'teams', 'email', 'discord']).map(bridgeNote).filter(Boolean)[0]
-    let html = (q || ui.provider ? '' : desktopHTML() + digestHTML()) + (note ? `<div class="rows-k rows-note">${esc(note)}</div>` : '') + rows.slice(0, cap).map((c) => rowHTML(c)).join('')
+    let html = (q || ui.provider ? '' : digestHTML()) + (note ? `<div class="rows-k rows-note">${esc(note)}</div>` : '') + rows.slice(0, cap).map((c) => rowHTML(c)).join('')
     if (rows.length > cap) html += `<button class="cp-more" data-more-chats="1">Show more (${count(rows.length - cap)} more chats)</button>`
     if (archived.length) html += `<button class="cp-more" data-archived="1">${ui.showArchived ? 'Hide archived' : `${count(archived.length)} archived`}</button>`
     if (q) {
@@ -309,7 +301,7 @@ export function mount(root, conn) {
       if (ppl.length) html += `<div class="rows-k">Start a chat</div>${ppl.map((u) => personRow(u, `Start a chat with ${String(u.name || 'them').split(/\s+/)[0]}`)).join('')}`
       if (!html) html = `<p class="empty">No chats or people match “${esc(ui.query.trim())}”.</p>`
     } else if (!rows.length && !archived.length) {
-      html = desktopHTML() + welcomeHTML()
+      html = welcomeHTML()
     }
     $('.rows').innerHTML = html
     const total = scoped.reduce((a, c) => a + totalOf(c), 0)
@@ -602,8 +594,6 @@ export function mount(root, conn) {
     const wa = bridgeStatus('whatsapp')
     const sl = bridgeStatus('slack')
     // Linux has no WhatsApp app, and its node says so (not_set_up): no row, rather than one that can't work.
-    // Only on Linux: a node without the desktop app (the hosted one) says not_set_up too, and there the
-    // row leads to the desktop app.
     const waHere = wa.st === 'linked' || !(ui.noWhatsApp && onLinux())
     const providers = ui.canBridge ? `<div class="mn-k">Bring in your other chats</div>
       ${waHere ? `<button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? esc(bridgeNote('whatsapp')) || `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : S.bridges?.whatsapp?.activityOnly ? 'Activity only on Windows (no message text)' : `Uses WhatsApp on ${THIS}`}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
@@ -661,11 +651,12 @@ export function mount(root, conn) {
   }
   // A person's card: who they are, and what your AI shares with theirs (a
   // private tier, docs/permissions.md).
+  // tier, name, what your AI shares with theirs, what both share (an invite), who it is for (node: policy.ts TIER_PEOPLE).
   const TIER_COPY = [
-    ['close', 'Close', 'Shares freely: what you’re working on, when you’re free, files.'],
-    ['team', 'Team', 'Shares work context and files. Nothing personal without asking you.'],
-    ['group', 'Group', 'Shares only what you’ve already said in the group. Asks you first.'],
-    ['acquaintance', 'Acquaintance', 'Only answers their AI, briefly. Never starts a conversation.'],
+    ['close', 'Close', 'Shares freely: what you’re working on, when you’re free, files.', 'Shares freely, files included.', 'Co-founder, partner, best friend'],
+    ['team', 'Team', 'Shares work context and files. Nothing personal without asking you.', 'Shares work context. Nothing personal without asking.', 'People you work or build with'],
+    ['group', 'Group', 'Shares only what you’ve already said in the group. Asks you first.', 'Shares only what’s already been said there.', 'People you know from a group'],
+    ['acquaintance', 'Acquaintance', 'Only answers their AI, briefly. Never starts a conversation.', 'Only brief answers.', 'People you barely know'],
   ]
   function personHTML(L) {
     const u = S.users[L.person] || { id: L.person, name: 'Someone' }
@@ -674,24 +665,10 @@ export function mount(root, conn) {
       <div class="lk-head person-head">${av(u, 34)}<b>${esc(u.name || 'Someone')}${u.email ? `<small class="pc-mail">${esc(u.email)}</small>` : ''}</b><button class="ib" data-close-link="1" title="Close">${I.close}</button></div>
       <p class="pc-k">What your AI shares with ${first}’s AI</p>
       <div class="pc-tiers" role="radiogroup">${TIER_COPY.map(([t, name, line]) => `<button class="pc-t ${L.tier === t ? 'on' : ''}" role="radio" aria-checked="${L.tier === t}" data-tier="${t}" ${L.saving ? 'disabled' : ''}><b>${name}</b><small>${line}</small></button>`).join('')}</div>
-      ${suggestionHTML(L, first)}
       ${agentHTML(L, first)}
       ${L.error ? `<p class="pc-err">${esc(L.error)}</p>` : ''}
       <p class="pc-note">Only you see this. ${first} never sees which one you picked.</p>
     </div>`
-  }
-  // What the person's WhatsApp history suggests (node: tier_suggestion). It is
-  // advice: "Use this" goes through setTier like any other pick. Shown only
-  // when it differs from the current tier.
-  function suggestionHTML(L, first) {
-    const s = L.suggestion
-    if (!s || !L.tier || s.tier === L.tier) return ''
-    const name = (TIER_COPY.find(([t]) => t === s.tier) || [])[1] || s.tier
-    const who = s.matched?.by === 'name' ? `Going by your WhatsApp chats with ${esc(s.matched.name)}${s.matched.number ? ` (${esc(s.matched.number)})` : ''}.` : `From ${s.weeks} weeks of your WhatsApp history with ${first}.`
-    return `<div class="pc-sug"><p><b>WhatsApp suggests ${esc(name)}</b>${s.level === 'low' ? ' <small>(a guess)</small>' : ''}</p>
-      <ul>${(s.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-      <p class="pc-sug-who">${who} Read on ${THIS}. Only counts and dates went to Waffles to score it, never names, numbers or messages.</p>
-      <button class="btn-text" data-tier="${esc(s.tier)}" ${L.saving ? 'disabled' : ''}>Use ${esc(name)}</button></div>`
   }
   // The always-on agent with this person (node: agent_audit / agent_share): the dial,
   // what it may pass on, and the latest of what went each way. Only when the node has one.
@@ -711,7 +688,6 @@ export function mount(root, conn) {
       <p class="pc-k">Your always-on agent with ${first}</p>
       <p class="pc-note pc-explain">While you're away it answers ${first}'s agent and adds context after you talk, on your own Claude or ChatGPT plan. It never messages ${first}.</p>
       <div class="pc-share" role="radiogroup">${SHARE_COPY.map(([v, name]) => `<button class="pc-s ${a.sharing === v ? 'on' : ''}" role="radio" aria-checked="${a.sharing === v}" data-agent-share="${v}" title="${SHARE_TIP[v](first)}">${name}</button>`).join('')}</div>
-      ${a.why ? `<p class="pc-note">${esc(a.why)}</p>` : ''}
       <p class="pc-note">${a.mayShare.length ? `May pass on: ${a.mayShare.map(esc).join(' · ')}` : 'Passes on nothing from your list.'}</p>
       ${latest.length ? `<ol class="pc-audit">${latest.map(row).join('')}</ol><p class="pc-note">${a.shared.length} shared, ${a.received.length} received in all.</p>` : `<p class="pc-note">Your agents haven’t talked yet.</p>`}
     </div>`
@@ -731,10 +707,6 @@ export function mount(root, conn) {
     ui.link = { person: userId, tier: null }
     renderLink()
     loadAudit(userId)
-    // Best effort: a node without WhatsApp history (or an older one) just shows the picker.
-    conn.call('tier_suggestion', { user: userId }).then((r) => {
-      if (ui.link?.person === userId && r?.suggestion) { ui.link = { ...ui.link, suggestion: r.suggestion }; renderLink() }
-    }).catch(() => {})
     try {
       const list = asList(await conn.call('contacts'))
       const me = list.find((x) => x.id === userId)
@@ -862,7 +834,6 @@ export function mount(root, conn) {
     const a = ui.observe && S.assists[ui.observe]
     if (a) { el.innerHTML = sheetHTML(a); return }
     el.innerHTML = `<header class="cp-h"><span class="cp-t"><b>Chats</b><small>${esc(bits.join(' · '))}</small></span><button class="ib" data-open-all="1" title="${conn.supports('fullscreen') ? 'Open full screen' : 'Open'}">${I.expand}</button></header>
-      ${desktopHTML()}
       ${props.map(({ a, c }) => `<div class="cp-prop">
         <button class="cb" data-observe="${esc(a.id)}" title="What ${esc(agentLabel(a.agents?.[0]?.harness))} did">${mark(a.agents?.[0]?.harness, { state: 'ready', size: 24 })}</button>
         <div class="cp-pb"><button class="cp-who" data-chat="${esc(c.id)}">${esc(c.kind === 'group' ? c.title : title(c))}${chip(net(c) || 'waffles')}</button>${proposalHTML(a)}</div></div>`).join('')}
@@ -1062,18 +1033,20 @@ export function mount(root, conn) {
       return open(draft.id)
     }
   }
-  async function makeInvite() {
+  const showInvite = () => { renderList(); renderMenu(); if (layout() === 'compact') renderCompact() }
+  // First how they know each other, then the link.
+  async function makeInvite(tier) {
+    if (!tier) { ui.invite = { phase: 'choose' }; return showInvite() }
     ui.invite = { phase: 'loading' }
-    const again = () => { renderList(); renderMenu(); if (layout() === 'compact') renderCompact() }
-    again()
+    showInvite()
     try {
-      const r = await conn.call('invite')
+      const r = await conn.call('invite', { tier })
       if (!r?.url) throw new Error('No link came back')
-      ui.invite = { phase: 'ready', url: r.url }
+      ui.invite = { phase: 'ready', url: r.url, tier }
     } catch (e) {
       ui.invite = { phase: 'error', error: e.message }
     }
-    again()
+    showInvite()
   }
 
   // Assists already settled when we arrived show as quiet marks.
@@ -1181,6 +1154,7 @@ export function mount(root, conn) {
     if (d.archived) { ui.showArchived = !ui.showArchived; return renderList() }
     if (d.older) { ui.keepPlace = true; t.textContent = 'Loading…'; return loadChat(conn.store, conn.call, ui.cur, { older: true }).then((ok) => { if (!ok) { ui.keepPlace = false; renderMsgs() } }) }
     if (d.dm) return startDM(d.dm)
+    if (d.inviteTier) return makeInvite(d.inviteTier)
     if (d.invite) return makeInvite()
     if (d.copy) {
       navigator.clipboard?.writeText(d.copy).then(() => { t.textContent = 'Copied' }, () => {
@@ -1234,7 +1208,7 @@ export function mount(root, conn) {
     if (d.tier) return setTier(d.tier)
     if (d.agentShare) return setShare(d.agentShare)
     if (d.closeLink) { clearInterval(linkPoll); ui.link = null; return renderLink() }
-    if (d.desktopDismiss) { ui.desktopDismissed = true; try { localStorage.setItem(DESKTOP_KEY, String(Date.now())) } catch {} renderList(); return renderCompact() }
+
     if (d.url) { e.preventDefault(); return conn.openLink ? conn.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
   })
   root.querySelector('.scrim').addEventListener('click', () => {

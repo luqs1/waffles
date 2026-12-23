@@ -317,11 +317,8 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   app('waffles_create_chat', 'create_chat', 'Start a chat', z.object({ members: z.array(z.string()).min(1), title: z.string().optional() }), { openWorld: true })
   // Only the person picks a tier (from the sidebar); the model never can.
   app('waffles_set_tier', 'set_tier', 'Choose what your AI shares with someone', z.object({ user: z.string(), tier: z.enum(['close', 'team', 'group', 'acquaintance']) }), { idempotent: true })
-  // What the person's own WhatsApp history suggests for a tier (read here, scored by the server). Sidebar only:
-  // the reasons are about their private life, and the model can't set tiers.
-  app('waffles_tier_suggestion', 'tier_suggestion', 'What your WhatsApp and email history suggest for someone', z.object({ user: z.string(), whatsapp: z.string().nullable().optional() }), { readOnly: true })
-  // Who the person can message, and invite links: safe for the model too
-  // (same as the remote MCP). Neither widens what it can see.
+  // Who the person can message, and invite links: safe for the model too.
+  // Neither widens what it can see.
   // Data for the model (and callable by the panel); they draw no panel themselves.
   const modelToo = { ui: { visibility: ['model', 'app'] }, 'openai/widgetAccessible': true }
   registerAppTool(server, 'waffles_contacts', {

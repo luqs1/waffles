@@ -1,1 +1,1 @@
-The version number now goes up with each update, so you can tell which one you have.
+When you invite someone, you now choose how you know them: close, team, group or acquaintance. They see it before they accept.

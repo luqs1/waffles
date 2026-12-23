@@ -18,7 +18,7 @@ import { machineWord } from './sources.js'
 // connect({ onWaiting }) keeps retrying the first load while Waffles is
 // signed out or unreachable, calling onWaiting(err, { openLink }) each time,
 // so a sign-in finishing elsewhere just makes the sidebar appear.
-import { createStore, normDesktop, unwrap } from './store.js'
+import { createStore, unwrap } from './store.js'
 
 const params = new URLSearchParams(location.search)
 
@@ -365,8 +365,6 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
       else if (r.reset) store.set((await load()).state)
       else {
         for (const ev of r.events || []) store.apply(ev)
-        // Desktop app linked (or not) since the panel opened: the card follows.
-        if (r && 'desktop' in r && JSON.stringify(normDesktop(r.desktop)) !== JSON.stringify(store.state.desktop ?? null)) store.apply({ type: 'desktop', desktop: r.desktop })
         // A history import landed: one reload instead of an event a message.
         if ((r.events || []).some((ev) => ev.type === 'resync')) store.set((await load()).state)
       }

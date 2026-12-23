@@ -103,7 +103,6 @@ Tools exposed by `node/src/mcp.ts` include the following.
 | `waffles_fetch_file` | `msgId` | Open a file someone sent. Saved under `~/.waffles/files`; pictures come back as images the model can see, small text files as text. |
 | `waffles_propose` | `chat`, `label`, `action`, `payload` (`{kind: text \| link \| file \| event, ...}`), `msgId?`, `detail?` | Suggest something for the user to approve in the sidebar. Nothing is sent until they tap it. The model can't approve its own suggestion. |
 | `waffles_contacts` | none | Who the user can message, who's online, and the user's tier for each. |
-| `waffles_invite` with `for: "group_chat"` | `name` | Remote MCP only: make a group chat and its join link, for the user to post in a WhatsApp group. Everyone who joins becomes a contact at `group` tier. |
 | `waffles_invite` | none | An invite link for the user to send to someone new. |
 | `waffles_sign_in` | none | Local only: the link to link this machine, if it isn't yet. |
 

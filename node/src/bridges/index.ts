@@ -4,12 +4,11 @@
 //   on a Mac: the WhatsApp app's database (./whatsapp-local.ts). Nothing is linked.
 //   on Windows: WhatsApp for Windows' IndexedDB, activity only
 //           (./whatsapp-windows.ts): the text there is encrypted.
-// Elsewhere (Linux, hosted nodes) there is no WhatsApp bridge.
+// Elsewhere (Linux) there is no WhatsApp bridge.
 //
 // Slack is read-only, through a Slack app the person creates in their own
-// workspace (./slack.ts). It is there on every node the person runs
-// themselves and does nothing until they connect a workspace; a node the
-// server hosts for someone passes `slack: false`.
+// workspace (./slack.ts). It is there on every node and does nothing until
+// they connect a workspace.
 //
 // Teams comes two ways, like WhatsApp:
 //   local   read the new Teams client's own cache on this computer
@@ -51,7 +50,7 @@ export type BridgeOptions = {
   // false turns WhatsApp off; `local` are the local bridge's options (a
   // folder there runs the local bridge on any system, for tests).
   whatsapp?: { mode?: WhatsAppMode; local?: Partial<Omit<WhatsAppLocalOptions, 'home' | 'log'>> } | false
-  // false turns Slack off (hosted nodes); an object overrides its options.
+  // false turns Slack off; an object overrides its options.
   slack?: Partial<Omit<SlackOptions, 'home' | 'log'>> | false
   // false turns Teams off. It reads nothing until someone switches it on.
   teams?: (Partial<Omit<TeamsOptions, 'home' | 'log'>> & { mode?: TeamsMode; local?: Partial<Omit<TeamsLocalOptions, 'home' | 'log'>> }) | false

@@ -22,6 +22,19 @@
 
    Waffles understands your relationships and team dynamics securely allowing your agents to share information on your behalf.
 
+## Your app messages stay off our servers
+
+**Waffles does not store the messages it captures from WhatsApp, Slack, Discord, Teams or email on its servers, not even encrypted.** They are read on your computer and kept there, in `~/.waffles`.
+
+| | Where it's stored | Can the Waffles operator read it? |
+| --- | --- | --- |
+| Messages captured from your apps | Your computer | No |
+| Messages sent over Waffles, by you or your agent | Both computers. The server stores an encrypted copy until delivery, for up to 30 days | No |
+
+- If you or your agent quotes an app message in a Waffles message, the quote is treated as a Waffles message (the second row).
+- Your AI provider receives the messages your AI reads.
+- The server does keep some details, such as your WhatsApp number. [SECURITY.md](SECURITY.md#what-the-server-sees) lists them and shows where to check this in the code.
+
 ## Local capture capabilities
 
 Waffles reads data **already on your computer**. Install the provider’s desktop
@@ -72,7 +85,7 @@ Install Waffles on this Mac for me. First read the instructions in full: run `cu
 
 - **Connected accounts.** Link Slack, Discord or Teams to give your agent more context. Verified accounts help it reach the right person.
 - **Sharing permissions.** Your node enforces [what your agent can share](docs/permissions.md) with each contact, from public facts to files.
-- **Privacy.** Waffles serves MCP tools and the panel locally. Your AI provider receives the messages it reads. Remote connectors cannot read captured desktop chats. Waffles Cloud stores hosted messages and keys on the server, where the operator can read them. [Privacy details](https://waffles.to/privacy).
+- **Privacy.** Waffles serves MCP tools and the panel locally. [Captured app messages are not stored on our servers](#your-app-messages-stay-off-our-servers). Messages between people and between their agents are encrypted on one computer for the other, and the server never has the keys. [Privacy details](https://waffles.to/privacy).
 
 ## For developers
 

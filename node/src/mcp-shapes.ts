@@ -1,13 +1,10 @@
 // The three tools that answer with lists (waffles_inbox, waffles_read, waffles_contacts):
-// what they say and take. `waffles mcp` (./mcp.ts) and the remote MCP
-// (the server's) both build their tools from this, so the two say the
-// same thing. Each passes its own zod. The defaults keep an answer to a few
+// what they say and take, for `waffles mcp` (./mcp.ts). The defaults keep an answer to a few
 // thousand characters on an account with hundreds of chats and thousands of
 // WhatsApp people.
 
 export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thirty at a time: each with its unread count, last message, tier and whether you may read it (`sees`). Narrow with unread_only, since, network or query, and pass `next` as cursor for more; `agent` holds what the user\'s always-on agent picked up, and `notices` anything to tell the user.'
-// `waffles mcp` on the user's own computer, where the chat apps' messages are. (The
-// remote MCP has none of them, so it must not say this.) Without it, an agent asked
+// `waffles mcp` on the user's own computer, where the chat apps' messages are. Without it, an agent asked
 // about WhatsApp went to the settings tool, or to WhatsApp Web in a browser.
 export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams and Discord: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
 export const READ_DESCRIPTION = 'Read the latest messages in one chat the user lets you see; pass `before` for older ones. Each message\'s `author` says whether a person (human) or an agent wrote it.'
@@ -39,13 +36,11 @@ export function listShapes(z: any) {
 }
 
 // waffles_invite: one person, or one link for a whole group chat.
-export const INVITE_DESCRIPTION = 'Make an invite link for the user to send: `for` "person" (one person, joins at `tier`, default team) or "group" (one link for a group chat; whoever opens it joins at the group tier). Returns the link: give it to the user, never send it anywhere yourself.'
-// groupChat (the remote MCP): for "group_chat" also makes a Waffles group chat that everyone who opens the link joins.
-export const INVITE_GROUP_CHAT = ' "group_chat" also makes a Waffles group chat (named by `name`) that everyone who opens the link joins.'
-export function inviteShape(z: any, o: { groupChat?: boolean } = {}) {
+export const INVITE_DESCRIPTION = 'Make an invite link for the user to send: `for` "person" (one person, joins at `tier`, which is required) or "group" (one link for a group chat; whoever opens it joins at the group tier). `tier` is how the user knows the person: ask them, never assume it. Returns the link and `relationship`: give the user both, so they know what the two AIs will share. Never send it anywhere yourself.'
+export function inviteShape(z: any) {
   return {
-    for: z.enum(o.groupChat ? ['person', 'group', 'group_chat'] : ['person', 'group']).optional().describe(`person: one person. group: one link for a group chat, many people can join (group tier).${o.groupChat ? ' group_chat: the same, and they all join a new Waffles group chat' : ''}`),
-    tier: z.enum(['close', 'team', 'group', 'acquaintance']).optional().describe('Only the tier the user asked for. Default: team for a person, group for a group link'),
+    for: z.enum(['person', 'group']).optional().describe('person: one person. group: one link for a group chat, many people can join (group tier).'),
+    tier: z.enum(['close', 'team', 'group', 'acquaintance']).optional().describe('How the user knows the person, in their own words mapped to a level. Required for a person; a group link is group'),
     name: z.string().max(80).optional().describe('Who it is for, or the group chat\'s name, so the user can tell links apart'),
     days: z.number().int().min(1).max(90).optional().describe('How long it works. Default 14 days (person) or 30 (group)'),
     max_uses: z.number().int().min(1).max(500).optional().describe('How many people can take it. Default: no cap (person), 100 (group)'),

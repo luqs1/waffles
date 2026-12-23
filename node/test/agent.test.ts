@@ -7,8 +7,7 @@
 // (b), "what's new" notes at a polite cadence and the receiving agent's
 // digest; the policy gate under a hostile message and a fully compromised
 // model; the turn token through the local API and the real agent MCP
-// server; budgets, quiet hours, per-person dials, the audit list, and the
-// tier cap from history-based suggestions.
+// server; budgets, quiet hours, per-person dials and the audit list.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -24,7 +23,6 @@ import { claudeArgs, scriptedHarness, type Script, type TurnRun } from '../src/a
 import { turnEnv } from '../src/agent/detect'
 import { figuresIn, inQuiet, mayReceive, promisesForOwner, saysWhatItLacks, unverifiedClaim, warrantsContext } from '../src/agent/rules'
 import { freeBusyText, parseIcs } from '../src/agent/calendar'
-import type { Tier } from '../src/policy'
 import { fakeServer, type FakeServer } from './fake-server'
 
 delete process.env.WAFFLES_SERVER
@@ -40,7 +38,6 @@ type Running = {
   rpc: (m: string, p?: Record<string, unknown>) => Promise<any>
   model: Script // what this node's "model" does in a turn; tests swap it
   runs: TurnRun[]
-  suggest: Record<string, Tier> // history-based tier suggestions, by user id
 }
 
 async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 5000): Promise<NonNullable<T>> {
@@ -65,12 +62,12 @@ async function linkDevice(fake: FakeServer, user: { id: string; name: string }, 
 async function boot(fake: FakeServer, user: { id: string; name: string }): Promise<Running> {
   const home = await linkDevice(fake, user, user.name.split(' ')[0].toLowerCase())
   let base = ''
-  const r = { name: user.name, home, base: '', model: (() => {}) as Script, suggest: {} as Record<string, Tier> } as Running
+  const r = { name: user.name, home, base: '', model: (() => {}) as Script } as Running
   const harness = scriptedHarness((t) => r.model(t), (token, tool, args) => r.node.call('agent_tool', { turn: token, tool, args }))
   r.runs = harness.runs
   r.node = await startNode({
-    home, readingMs: 50, bridges: { whatsapp: false }, relationships: { whatsappDir: false },
-    agentRuntime: { harness, apiBase: () => base, debounceScale: 0, tickMs: 1e9, suggestTier: (id) => r.suggest[id] ?? null },
+    home, readingMs: 50, bridges: { whatsapp: false },
+    agentRuntime: { harness, apiBase: () => base, debounceScale: 0, tickMs: 1e9 },
   })
   r.api = startApi({ node: r.node, token: localToken(home), port: 0, home })
   base = r.base = `http://127.0.0.1:${r.api.port}`
@@ -584,27 +581,6 @@ describe('relationships as the comfort mechanism', () => {
     bob.model = nothing
   })
 
-  test('a contact the owner never placed starts where their own history suggests, until the owner chooses', async () => {
-    // Dan came in by invite (team), but Alice's WhatsApp history says acquaintance.
-    alice.suggest[DAN.id] = 'acquaintance'
-    let a = await alice.rpc('agent_audit', { user: DAN.id })
-    expect(a.tier).toBe('team')
-    expect(a.actsAs).toBe('acquaintance')
-    expect(a.why).toContain('acquaintance')
-    expect(a.mayShare).toEqual([])
-    const kinds: string[] = []
-    alice.model = async (t) => { kinds.push(t.kind) }
-    await dan.rpc('send', { chat: ALICE.id, text: 'want to grab lunch on monday?' })
-    await until(() => humanMsgs(alice, dmId(ALICE.id, DAN.id)).some((m) => m.text.includes('lunch')), 'the message')
-    await alice.node.agent.idle()
-    expect(kinds).toEqual([]) // an acquaintance gets nothing unprompted
-    await alice.rpc('set_tier', { user: DAN.id, tier: 'team' })
-    a = await alice.rpc('agent_audit', { user: DAN.id })
-    expect(a.actsAs).toBe('team')
-    expect(a.mayShare).toContain('Hiring a product designer for Waffles')
-    delete alice.suggest[DAN.id]
-    alice.model = nothing
-  })
 })
 
 describe('claims an agent cannot check (e2e-enrich bug 1)', () => {

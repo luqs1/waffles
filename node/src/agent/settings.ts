@@ -35,7 +35,6 @@ export type SettingsCtx = {
   runtime: Runtime
   // The WhatsApp bridge on this computer, if any: linked, and whether it can send (it can't, normally).
   whatsapp: () => { linked: boolean } | null
-  hosted?: boolean
   // This node's folder, for settings kept beside it (the overlay, which the Mac app reads too).
   home?: string
 }
@@ -182,7 +181,6 @@ export function readSettings(ctx: SettingsCtx): Json {
   return {
     settings,
     notHere,
-    ...(ctx.hosted ? { note: 'This account has no desktop app: Waffles runs on our server for it, and the always-on agent needs Claude Code or Codex on the person\'s own computer. Get the desktop app to use it.' } : {}),
     howToChange: 'Tell the user what a change does (ifChanged), and change only what they asked for: action "change" with changes {key: value}. Widening changes need confirm: true, set only after they said yes.',
   }
 }
@@ -365,7 +363,7 @@ export function settingsGuide(ctx: SettingsCtx): Json {
   const s = rt.state.settings()
   const which = rt.resolved()
   const clis = detected(ctx)
-  const canRun = !!which.name && !ctx.hosted
+  const canRun = !!which.name
   return {
     howToUse: 'Walk the user through these steps one at a time, in your own words, a sentence or two each. Ask, wait for their answer, and change only what they chose (action "change"; confirm: true only for what they said yes to). Skip a step if they don\'t care; the recommended choice is already what they have unless it says otherwise. At the end, say what you set and that they can ask you to change any of it later.',
     whatItIs: 'Waffles gives your AI your conversations as context, and lets your AI talk to the AIs of people you know. The always-on agent is the part that keeps going when you aren\'t in a chat with your AI: someone\'s agent asks yours if you\'re free Thursday, and yours answers within what you share with them.',
@@ -380,7 +378,7 @@ export function settingsGuide(ctx: SettingsCtx): Json {
         ask: 'Do you want an always-on agent that answers other people\'s agents and adds context while you\'re away?',
         choices: { true: 'Yes: it answers within each person\'s tier and keeps a digest for you. Never messages a person for you.', false: 'Not now: your AI still uses Waffles whenever you talk to it.' },
         recommended: canRun ? true : false,
-        ...(canRun ? {} : { cantYet: ctx.hosted ? 'It needs the Waffles desktop app and Claude Code or Codex on the person\'s computer.' : which.why }),
+        ...(canRun ? {} : { cantYet: which.why }),
         needsConfirm: true,
       },
       {
