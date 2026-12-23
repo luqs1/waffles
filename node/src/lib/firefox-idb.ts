@@ -112,14 +112,16 @@ export function decodeStructuredClone(buf: Buffer): unknown {
 
 // ── The store on disk ────────────────────────────────────────────────────────
 // Where Firefox keeps WhatsApp Web's IndexedDB. WAFFLES_WA_WEB_DIR overrides
-// (tests point it at a fixture; nowhere real).
+// (tests point it at a fixture; nowhere real). WAFFLES_FIREFOX_DIR is the folder
+// of Firefox profiles to look in instead of the usual ones.
 export function defaultFirefoxWaStore(env = process.env): string | null {
   if (env.WAFFLES_WA_WEB_DIR) return env.WAFFLES_WA_WEB_DIR
-  const roots = [
+  const home = env.HOME || homedir()
+  const roots = env.WAFFLES_FIREFOX_DIR ? [env.WAFFLES_FIREFOX_DIR] : [
     join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Mozilla', 'Firefox', 'Profiles'), // Windows
-    join(homedir(), 'Library', 'Application Support', 'Firefox', 'Profiles'), // macOS
-    join(homedir(), '.mozilla', 'firefox'), // Linux
-    join(env.HOME || homedir(), 'snap', 'firefox', 'common', '.mozilla', 'firefox'), // Linux snap
+    join(home, 'Library', 'Application Support', 'Firefox', 'Profiles'), // macOS
+    join(home, '.mozilla', 'firefox'), // Linux
+    join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox'), // Linux snap
   ]
   for (const root of roots) {
     let names: string[]
