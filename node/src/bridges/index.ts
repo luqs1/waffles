@@ -30,7 +30,7 @@
 
 import type { Bridge, Network } from './types'
 import { whatsappLocalBridge, type WhatsAppLocalOptions } from './whatsapp-local'
-import { defaultWindowsStoreDir, isWindowsStore, whatsappWindowsBridge } from './whatsapp-windows'
+import { hasWindowsStore, isWindowsStore, whatsappWindowsBridge } from './whatsapp-windows'
 import { defaultFirefoxWaStore } from '../lib/firefox-idb'
 import { whatsappWebBridge, type WhatsAppWebOptions } from './whatsapp-web'
 import { emailBridge, type EmailOptions } from './email'
@@ -102,20 +102,12 @@ export function whatsappMode(wa: Exclude<BridgeOptions['whatsapp'], false | unde
   if (platform === 'darwin') return 'local'
   if (platform === 'win32') {
     // Prefer the installed app's store; fall back to Firefox WhatsApp Web.
-    const winDir = env.WAFFLES_WA_DIR
-    if ((!winDir || isWindowsStore(winDir))) {
-      const hasWin = !!(winDir ? isWindowsStore(winDir) : false) || hasWindowsWhatsApp(env)
-      if (!hasWin && defaultFirefoxWaStore(env)) return 'web'
-    }
+    // A folder named on purpose (WAFFLES_WA_DIR) is always the local bridge's.
+    if (!env.WAFFLES_WA_DIR && !hasWindowsStore(env) && defaultFirefoxWaStore(env)) return 'web'
     return 'local'
   }
   // Linux and hosted nodes: WhatsApp Web in Firefox if it is there.
   return defaultFirefoxWaStore(env) ? 'web' : null
-}
-
-// Is WhatsApp for Windows (the LevelDB store) present on this computer?
-function hasWindowsWhatsApp(env = process.env): boolean {
-  try { return isWindowsStore(defaultWindowsStoreDir(env)) } catch { return false }
 }
 
 export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {

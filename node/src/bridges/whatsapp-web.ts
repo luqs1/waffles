@@ -117,7 +117,7 @@ export class WhatsAppWebBridge implements Bridge {
     this.state = this.readState()
     this.key = this.readKey()
     this.st = {
-      network: 'whatsapp', mode: 'local', readOnly: true, activityOnly: false, note: WA_WEB_NOTE,
+      network: 'whatsapp', mode: 'local', readOnly: true, activityOnly: false, via: 'firefox', note: WA_WEB_NOTE,
       status: this.state.enabled ? 'linked' : 'unlinked', account: this.state.account ?? null, accountName: null, connected: false,
     }
   }
@@ -482,7 +482,7 @@ export class WhatsAppWebBridge implements Bridge {
       if (existsSync(drop)) this.importCapture(drop)
     }
     if (!this.key) {
-      const err = new BridgeError(NEEDS_KEY, 'WhatsApp Web text needs a one-time key capture. Load the Waffles add-on in Firefox, open web.whatsapp.com, save the capture file, then link with its path (or drop it at bridges/whatsapp-web/capture.json).')
+      const err = new BridgeError(NEEDS_KEY, `WhatsApp Web in Firefox was found, but its messages need a one-time key. With the Waffles add-on in Firefox, open web.whatsapp.com, copy the capture, save it as ${join(this.dir, 'capture.json')}, then try again.`)
       this.st = { ...this.st, error: { code: err.code, message: err.message }, waiting: 'not captured yet' }
       throw err
     }

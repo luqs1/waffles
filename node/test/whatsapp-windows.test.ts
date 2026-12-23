@@ -2,7 +2,7 @@
 // Windows (test/fake-wa-windows.ts). Who wrote, when, in which chat, unread
 // and archive; never words (the real app keeps them encrypted).
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
@@ -42,6 +42,22 @@ describe('reading WhatsApp for Windows', () => {
       const b = createBridges({ home, platform: 'win32', whatsapp: { local: { dataDir: join(home, 'nowhere', 'IndexedDB') } } }).get('whatsapp')
       expect(b).toBeInstanceOf(WhatsAppWindowsBridge)
       expect(b!.current!()).toMatchObject({ mode: 'local', readOnly: true, activityOnly: true, note: ACTIVITY_NOTE, status: 'unlinked', available: false })
+    } finally { rmSync(home, { recursive: true, force: true }) }
+  })
+
+  test('on Windows, Firefox is read when the WhatsApp app has no data here', () => {
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-ff-'))
+    try {
+      const env = { LOCALAPPDATA: join(home, 'Local'), APPDATA: join(home, 'Roaming'), HOME: home }
+      expect(whatsappMode({}, env, 'win32')).toBe('local') // neither
+      const store = join(env.APPDATA, 'Mozilla', 'Firefox', 'Profiles', 'x.default-release', 'storage', 'default', 'https+++web.whatsapp.com')
+      mkdirSync(join(store, 'idb'), { recursive: true })
+      expect(whatsappMode({}, env, 'win32')).toBe('web') // Firefox only
+      const b = createBridges({ home, platform: 'win32', whatsapp: { mode: 'web', web: { dataDir: store } } }).get('whatsapp')
+      expect(b!.current!()).toMatchObject({ via: 'firefox', activityOnly: false, available: true })
+      const app = join(env.LOCALAPPDATA, 'Packages', '5319275A.WhatsAppDesktop_cv1g1gvanyjgm', 'LocalCache', 'EBWebView', 'Default', 'IndexedDB', 'https_web.whatsapp.com_0.indexeddb.leveldb')
+      mkdirSync(app, { recursive: true })
+      expect(whatsappMode({}, env, 'win32')).toBe('local') // both: the app
     } finally { rmSync(home, { recursive: true, force: true }) }
   })
 

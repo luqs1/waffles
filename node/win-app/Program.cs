@@ -353,8 +353,9 @@ namespace Waffles {
       var code = Get<string>(Get<Dictionary<string, object>>(w, "error"), "code");
       if (st == "linked") {
         var imp = Get<Dictionary<string, object>>(w, "importing");
-        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : "WhatsApp: partial (activity only)";
+        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : Get<string>(w, "via") == "firefox" ? "WhatsApp: connected (Firefox)" : "WhatsApp: partial (activity only)";
       }
+      if (code == "wa_web_needs_key") return "WhatsApp: needs a key from Firefox";
       if (code == "wa_not_installed") return "WhatsApp: the app isn't installed";
       return null; // not connected and nothing wrong: the window's + menu offers it
     }
