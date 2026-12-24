@@ -80,7 +80,7 @@ These figures are from before the key was read (structure and counts only). The 
 
 ### Message text: connecting takes the key
 
-On a branch, checked on 24 December 2026; not released. There is no activity-only mode any more: the bridge is not connected until it has the key. The same code reads ZapZap on Linux, which keeps WhatsApp Web's store the same way.
+Released in 0.2.3 (24 December 2026). There is no activity-only mode any more: the bridge is not connected until it has the key. The same code reads ZapZap on Linux, which keeps WhatsApp Web's store the same way.
 
 - **What connecting does.** WhatsApp's page derives the AES-CBC key for `msgRowOpaqueData` with Web Crypto every time it starts. Connecting (the Connect button, or `waffles whatsapp link`) restarts the app once with a debugging port on this computer, adds one script to the page that wraps `SubtleCrypto.deriveKey`, and reads the derived key (`node/src/lib/wa-capture.ts`, `node/src/bridges/whatsapp-unlock.ts`). It then restarts the app without the port. The page is never reloaded or paused. Because it restarts the person's WhatsApp, it never happens by itself.
 - **No administrator.** On Windows the port is asked for with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` in the person's own environment. Every WebView2 app started in those seconds would see it too, so it is set only while the key is read and then put back. ZapZap gets `QTWEBENGINE_REMOTE_DEBUGGING` for that one run.
@@ -130,4 +130,3 @@ The owner asked for this so he can decide knowingly. This route (deriving the ke
 - Publish: copy `waffles-windows-x64.exe`, `waffles-windows-app.zip` and then `waffles-windows.json` to `$WAFFLES_DATA/dl/`, and deploy the `/install.ps1` route and the "this computer" link-page wording.
 - Code signing (Azure Trusted Signing, or an OV certificate), so a browser download doesn't get the SmartScreen prompt.
 - Tray app polish: updates, a first-run hint to pin the icon, a designed icon (the current one is drawn in code).
-- WhatsApp text is on a branch (above). Before release: the risks listed above still apply, and people already connected on Windows have to connect WhatsApp again.

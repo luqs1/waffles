@@ -150,7 +150,7 @@ namespace Waffles {
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
     string loaded = "";
     public MainWindow() {
-      Text = "Waffles (alpha)";
+      Text = "Waffles";
       Icon = App.MakeIcon(32);
       ClientSize = new Size(1100, 760);
       MinimumSize = new Size(560, 420);
@@ -299,7 +299,7 @@ namespace Waffles {
 
     public App(bool background, EventWaitHandle show) {
       tray.Icon = MakeIcon(16);
-      tray.Text = "Waffles (alpha)";
+      tray.Text = "Waffles";
       tray.ContextMenuStrip = menu;
       menu.Items.Add("Starting…");
       menu.Opening += (s, e) => { BuildMenu(); e.Cancel = false; };
@@ -333,10 +333,10 @@ namespace Waffles {
     async Task Refresh() {
       var h = paused ? null : await api.HealthAsync();
       last = h;
-      if (h == null) { status = null; whatsapp = null; tray.Text = paused ? "Waffles (alpha): paused" : "Waffles (alpha)"; return; }
+      if (h == null) { status = null; whatsapp = null; tray.Text = paused ? "Waffles: paused" : "Waffles"; return; }
       try { status = await api.RpcAsync(h.Base, "status") as Dictionary<string, object>; } catch { status = null; }
       try { whatsapp = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" }) as Dictionary<string, object>; } catch { whatsapp = null; }
-      tray.Text = h.Connected ? "Waffles (alpha): connected" : "Waffles (alpha)";
+      tray.Text = h.Connected ? "Waffles: connected" : "Waffles";
       PromoteTrayIconOnce();
       if (!first && h.SignedIn && window?.Visible == true && SetupState.Offer && (setup == null || setup.IsDisposed)) ShowSetup(true);
     }
@@ -430,7 +430,7 @@ namespace Waffles {
         case Updater.Phase.Ready: break;
         default: Add(more, "Check for updates…", () => _ = updater.Check(true)); break;
       }
-      Add(more, "About Waffles (alpha)", ShowAbout);
+      Add(more, "About Waffles", ShowAbout);
       menu.Items.Add(settings);
       menu.Items.Add(new ToolStripSeparator());
       Add(menu, "Quit Waffles", Quit);
@@ -453,7 +453,7 @@ namespace Waffles {
       var inst = Updater.Installed();
       var when = inst != null && inst.TryGetValue("at", out var at) && DateTime.TryParse(at as string, out var t) ? "\nInstalled " + t.ToLocalTime().ToString("d MMMM yyyy, HH:mm") : "";
       var notes = LastNote();
-      MessageBox.Show($"Waffles (alpha) {AppVersion}{when}" + (notes.Length > 0 ? "\n\nWhat changed last:\n• " + string.Join("\n• ", notes) : ""), "About Waffles (alpha)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+      MessageBox.Show($"Waffles {AppVersion}{when}" + (notes.Length > 0 ? "\n\nWhat changed last:\n• " + string.Join("\n• ", notes) : ""), "About Waffles", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     static string NoteFile => Path.Combine(Config.Home, "update-note.json");

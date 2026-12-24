@@ -197,14 +197,14 @@ class App:
         self.menu = Gtk.Menu()
         if Indicator:
             self.tray = Indicator.Indicator.new('waffles', ICON if os.path.exists(ICON) else 'mail-message-new', Indicator.IndicatorCategory.APPLICATION_STATUS)
-            self.tray.set_title('Waffles (alpha)')
+            self.tray.set_title('Waffles')
             self.tray.set_status(Indicator.IndicatorStatus.ACTIVE)
             self.tray.set_menu(self.menu)
         else:
             self.tray = Gtk.StatusIcon()
             self.tray.set_from_file(ICON) if os.path.exists(ICON) else self.tray.set_from_icon_name('mail-message-new')
-            self.tray.set_title('Waffles (alpha)')
-            self.tray.set_tooltip_text('Waffles (alpha)')
+            self.tray.set_title('Waffles')
+            self.tray.set_tooltip_text('Waffles')
             self.tray.connect('activate', lambda *_: self.open_window())
             self.tray.connect('popup-menu', lambda icon, button, t: (self.rebuild(), self.menu.popup(None, None, Gtk.StatusIcon.position_menu, icon, button, t)))
         self.rebuild()
@@ -305,7 +305,7 @@ class App:
         add(more, 'Start at login', self.toggle_login, check=os.path.exists(AUTOSTART))
         add(more, 'Update automatically', self.toggle_auto, check=auto_update())
         more.append(Gtk.SeparatorMenuItem())
-        add(more, f"Waffles (alpha) {((self.last or {}).get('version') or '')}".strip())
+        add(more, f"Waffles {((self.last or {}).get('version') or '')}".strip())
         u = self.updater
         if u.state == 'checking':
             add(more, 'Looking for updates…')
@@ -319,7 +319,7 @@ class App:
             elif u.state == 'failed':
                 add(more, f"Couldn't check for updates: {u.error}")
             add(more, 'Check for updates…', lambda: self.updater.check(True))
-        add(more, 'About Waffles (alpha)', self.about)
+        add(more, 'About Waffles', self.about)
         settings.set_submenu(more)
         self.menu.append(settings)
         self.menu.append(Gtk.SeparatorMenuItem())
@@ -335,7 +335,7 @@ class App:
             subprocess.Popen([BIN, 'open'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         if self.window is None:
-            self.window = Gtk.Window(title='Waffles (alpha)')
+            self.window = Gtk.Window(title='Waffles')
             self.window.set_default_size(1100, 760)
             self.window.set_wmclass('waffles', 'Waffles')
             if os.path.exists(ICON):
@@ -448,7 +448,7 @@ class App:
     def about(self):
         n = read('update-note.json', {}) or {}
         notes = n.get('notes') or []
-        self.dialog('About Waffles (alpha)', f"Waffles (alpha) {((self.last or {}).get('version') or '')}" + ('\n\nWhat changed last:\n' + '\n'.join('• ' + x for x in notes) if notes else ''))
+        self.dialog('About Waffles', f"Waffles {((self.last or {}).get('version') or '')}" + ('\n\nWhat changed last:\n' + '\n'.join('• ' + x for x in notes) if notes else ''))
 
     def quit(self):
         d = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text='Keep Waffles running?')
@@ -473,7 +473,7 @@ def restart_self():
 def write_autostart():
     os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
     with open(AUTOSTART, 'w') as f:
-        f.write(f'[Desktop Entry]\nType=Application\nName=Waffles (alpha)\nExec={os.path.join(HOME, "bin", "waffles-app")} --background\nIcon=waffles\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n')
+        f.write(f'[Desktop Entry]\nType=Application\nName=Waffles\nExec={os.path.join(HOME, "bin", "waffles-app")} --background\nIcon=waffles\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n')
 
 
 def refresh_icon():
@@ -491,6 +491,21 @@ def refresh_icon():
         os.replace(tmp.name, icon)
     except OSError:
         pass  # A read-only icon directory shouldn't prevent launch.
+
+
+def refresh_name():
+    # The same for the app menu and autostart entries, which called the app "Waffles (alpha)" up to 0.2.4.
+    menu = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'applications', 'waffles.desktop')
+    for path in (menu, AUTOSTART):
+        try:
+            with open(path) as f:
+                old = f.read()
+            new = old.replace('Name=Waffles (alpha)\n', 'Name=Waffles\n')
+            if new != old:
+                with open(path, 'w') as f:
+                    f.write(new)
+        except OSError:
+            pass
 
 
 def main():
@@ -515,6 +530,7 @@ def main():
         return
     s.listen(4)
     refresh_icon()
+    refresh_name()
     app = App(background)
 
     def serve():
