@@ -1,3 +1,2 @@
-Waffles downloaded from the website is now checked by Apple, so macOS no longer blocks it.
-This update gets your copy ready for the same.
-After the next update, macOS will ask you once to switch Full Disk Access and Accessibility back on for Waffles.
+WhatsApp now works on Windows and Linux! Big shout-out to Sabith for his help!
+Nothing changes on your Mac in this update.

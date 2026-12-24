@@ -190,7 +190,7 @@ namespace WafflesSetup {
         title.Text = "Waffles is installed";
         body.Text = "Continue in the Waffles window to set up local capture, sign in and connect your AI.\n\n"
           + "Waffles sits in the tray by the clock and starts when you sign in to Windows.\n\n"
-          + "Slack, Discord and Teams (experimental) support local capture. WhatsApp is partial. Message text coming soon!";
+          + "Slack, Discord and Teams (experimental) support local capture. Connecting WhatsApp restarts it once.";
         // Open the desktop app for setup.
         try { Process.Start(new ProcessStartInfo(P.App) { UseShellExecute = false, WorkingDirectory = P.Bin }); } catch (Exception x) { P.Say("open: " + x.Message); }
       } catch (Exception x) {

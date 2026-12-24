@@ -36,6 +36,7 @@ export function v8(value: unknown): Uint8Array {
         out.push(0x63, ...varint(bytes.length), ...bytes)
       }
     } else if (v instanceof Date) out.push(0x44, ...f64(v.getTime()))
+    else if (v instanceof Uint8Array) out.push(0x42, ...varint(v.length), ...v) // the bytes of an ArrayBuffer
     else if (Array.isArray(v)) { out.push(0x41, ...varint(v.length)); for (const x of v) w(x); out.push(0x24, 0, ...varint(v.length)) }
     else if (v instanceof Map) { out.push(0x3b); for (const [k, x] of v) { w(k); w(x) } out.push(0x3a, ...varint(v.size * 2)) }
     else if (typeof v === 'object') {

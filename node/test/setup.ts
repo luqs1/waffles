@@ -11,6 +11,9 @@ process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'waffles-test-no-whatsapp')
 // Nor WhatsApp Web in the developer's own Firefox profiles.
 process.env.WAFFLES_FIREFOX_DIR = join(tmpdir(), 'waffles-test-no-firefox')
 delete process.env.WAFFLES_WA_WEB_DIR
+// Nor ZapZap's; and connecting never restarts a real WhatsApp to take its key.
+process.env.WAFFLES_WA_TAKE_KEY = 'off'
+process.env.WAFFLES_ZAPZAP_DIR = join(tmpdir(), 'waffles-test-no-zapzap')
 // The same for Apple Mail: tests that want email pass a fixture (`dataDir`).
 process.env.WAFFLES_MAIL_DIR ||= join(tmpdir(), 'waffles-test-no-mail')
 delete process.env.WAFFLES_EMAIL

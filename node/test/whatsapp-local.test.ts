@@ -71,7 +71,7 @@ function seed(wa: FakeWhatsApp) {
 
 describe('which bridge runs', () => {
   test('a Mac gets the local bridge; elsewhere none (no linked device)', () => {
-    const noFirefox = { WAFFLES_FIREFOX_DIR: process.env.WAFFLES_FIREFOX_DIR } // never the real profiles
+    const noFirefox = { WAFFLES_FIREFOX_DIR: process.env.WAFFLES_FIREFOX_DIR, WAFFLES_ZAPZAP_DIR: process.env.WAFFLES_ZAPZAP_DIR } // never the real profiles
     expect(whatsappMode({}, noFirefox, 'darwin')).toBe('local')
     expect(whatsappMode({}, noFirefox, 'linux')).toBeNull()
     expect(whatsappMode({}, { ...noFirefox, WAFFLES_WA_MODE: 'device' }, 'linux')).toBeNull()

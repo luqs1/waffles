@@ -2,9 +2,11 @@
 //
 // WhatsApp is read from the WhatsApp app on this computer, and nowhere else:
 //   on a Mac: the WhatsApp app's database (./whatsapp-local.ts). Nothing is linked.
-//   on Windows: WhatsApp for Windows' IndexedDB, activity only
-//           (./whatsapp-windows.ts): the text there is encrypted.
-// Elsewhere (Linux) there is no WhatsApp bridge.
+//   on Windows: WhatsApp for Windows' IndexedDB (./whatsapp-windows.ts).
+//   on Linux: ZapZap's store, by the same reader; or WhatsApp Web in Firefox
+//           (./whatsapp-web.ts) where there is no ZapZap.
+// On Windows and in ZapZap the text is encrypted, so connecting takes the key
+// once from the app itself (./whatsapp-unlock.ts): nothing is read before that.
 //
 // Slack is read-only, through a Slack app the person creates in their own
 // workspace (./slack.ts). It is there on every node and does nothing until
@@ -29,9 +31,10 @@
 
 import type { Bridge, Network } from './types'
 import { whatsappLocalBridge, type WhatsAppLocalOptions } from './whatsapp-local'
-import { hasWindowsStore, isWindowsStore, whatsappWindowsBridge } from './whatsapp-windows'
+import { defaultWindowsStoreDir, hasWindowsStore, isWindowsStore, whatsappWindowsBridge, type WhatsAppWindowsOptions } from './whatsapp-windows'
 import { defaultFirefoxWaStore } from '../lib/firefox-idb'
 import { whatsappWebBridge, type WhatsAppWebOptions } from './whatsapp-web'
+import { defaultZapZapStoreDir } from './whatsapp-unlock'
 import { emailBridge, type EmailOptions } from './email'
 import { AppleMailReader } from './mail/apple-mail'
 import { GmailReader, gmailClient, type GmailOptions } from './mail/gmail'
@@ -62,8 +65,8 @@ export type BridgeOptions = {
   email?: (Partial<Omit<EmailOptions, 'home' | 'log'>> & { gmail?: Partial<Omit<GmailOptions, 'home' | 'log'>> }) | false
 }
 
-// 'local' reads the installed WhatsApp app's store (Mac, or WhatsApp for
-// Windows: activity only). 'web' reads WhatsApp Web's IndexedDB in Firefox,
+// 'local' reads the installed WhatsApp app's store (Mac, WhatsApp for
+// Windows, ZapZap). 'web' reads WhatsApp Web's IndexedDB in Firefox,
 // with message text (./whatsapp-web.ts).
 export type WhatsAppMode = 'local' | 'web'
 export type TeamsMode = 'local' | 'graph'
@@ -105,7 +108,8 @@ export function whatsappMode(wa: Exclude<BridgeOptions['whatsapp'], false | unde
     if (!env.WAFFLES_WA_DIR && !hasWindowsStore(env) && defaultFirefoxWaStore(env)) return 'web'
     return 'local'
   }
-  // Linux and hosted nodes: WhatsApp Web in Firefox if it is there.
+  // Linux: ZapZap if it has WhatsApp's data, else WhatsApp Web in Firefox if that is there.
+  if (platform === 'linux' && defaultZapZapStoreDir(env)) return 'local'
   return defaultFirefoxWaStore(env) ? 'web' : null
 }
 
@@ -122,9 +126,12 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
       // Firefox WhatsApp Web, with message text (./whatsapp-web.ts).
       bridges.set('whatsapp', whatsappWebBridge({ home: opts.home, log: opts.log, dataDir: web?.dataDir ?? process.env.WAFFLES_WA_WEB_DIR, pollMs: web?.pollMs, batch: web?.batch }))
     } else if (mode === 'local' && (opts.platform ?? process.platform) === 'win32' && (!dir || isWindowsStore(dir))) {
-      // Windows: activity only (./whatsapp-windows.ts).
-      const { dataDir, pollMs, historyDays, batch } = (local || {}) as { dataDir?: string; pollMs?: number; historyDays?: number; batch?: number }
-      bridges.set('whatsapp', whatsappWindowsBridge({ home: opts.home, log: opts.log, dataDir, pollMs, historyDays, batch }))
+      // Windows (./whatsapp-windows.ts).
+      const { dataDir, pollMs, historyDays, batch, takeKey } = (local || {}) as Partial<WhatsAppWindowsOptions>
+      bridges.set('whatsapp', whatsappWindowsBridge({ home: opts.home, log: opts.log, dataDir, pollMs, historyDays, batch, takeKey }))
+    } else if (mode === 'local' && (opts.platform ?? process.platform) === 'linux' && !local?.dataDir && defaultZapZapStoreDir()) {
+      // Linux: ZapZap keeps WhatsApp Web's store the way WhatsApp for Windows does.
+      bridges.set('whatsapp', whatsappWindowsBridge({ home: opts.home, log: opts.log, dataDir: defaultZapZapStoreDir()!, app: 'ZapZap', takeKey: (local as Partial<WhatsAppWindowsOptions> | undefined)?.takeKey }))
     } else if (mode === 'local') {
       // On a Mac only Waffles.app's node reads WhatsApp's files (mac.ts).
       const blocked = local?.blocked !== undefined ? local.blocked : otherAppsBlock({ explicitDir: !!local?.dataDir })

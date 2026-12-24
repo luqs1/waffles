@@ -122,8 +122,8 @@ namespace Waffles {
       Copy(Text, 30, 48, true);
       Copy("Slack, Discord and Microsoft Teams", 87, 27).Font = new Font(Font, FontStyle.Bold);
       Copy("Read messages cached by the desktop apps on this PC. Teams support is experimental.", 116, 54);
-      Copy("WhatsApp • Partial", 181, 27).Font = new Font(Font, FontStyle.Bold);
-      Copy("See who wrote, when and in which chat. Message text coming soon!", 211, 58);
+      Copy("WhatsApp", 181, 27).Font = new Font(Font, FontStyle.Bold);
+      Copy("Read from the WhatsApp app on this PC. Connecting it restarts WhatsApp once.", 211, 58);
       bool previous = SetupState.Overlay;
       var overlay = new CheckBox { Text = "Show the overlay in WhatsApp", Checked = previous,
         Left = 36, Top = 278, AutoSize = true };
@@ -149,14 +149,14 @@ namespace Waffles {
     void Sources() {
       Text = "Local capture";
       Copy("See conversations locally", 27, 48, true);
-      Copy("WhatsApp activity syncs after sign-in. Open your other desktop apps, sign in and connect them here. Use + in Waffles to make changes.", 86, 70);
+      Copy("Open your desktop apps, sign in and connect them here. Connecting WhatsApp restarts it once. Use + in Waffles to make changes.", 86, 70);
       int y = 163;
       foreach (var source in new[] { "slack", "discord", "teams", "whatsapp" }) {
         var title = source == "whatsapp" ? "WhatsApp" : source == "teams" ? "Microsoft Teams" : source == "slack" ? "Slack" : "Discord";
         var label = Copy(title, y, 24);
         label.Font = new Font(Font, FontStyle.Bold);
         label.Width = 300;
-        var note = Copy(source == "whatsapp" ? "Partial • message text coming soon!" : source == "teams" ? "Cached messages • experimental" : "Cached messages", y + 24, 30);
+        var note = Copy(source == "whatsapp" ? "Messages • restarts WhatsApp once to connect" : source == "teams" ? "Cached messages • experimental" : "Cached messages", y + 24, 30);
         note.Width = 302;
         Button b = null;
         b = ActionButton("Checking…", 350, y + 3, 156, () => _ = Source(source, b, note, b.Text == "Connect"));
@@ -169,7 +169,8 @@ namespace Waffles {
     async Task Source(string name, Button b, Label note, bool link) {
       b.Enabled = false;
       try {
-        var r = await api.RpcAsync(endpoint, "bridge", new { op = link ? "link" : "status", network = name }) as Dictionary<string,object>;
+        if (link && name == "whatsapp") note.Text = "Restarting WhatsApp to read your messages…";
+        var r = await api.RpcAsync(endpoint, "bridge", new { op = link ? "link" : "status", network = name }, link) as Dictionary<string,object>;
         if (b.IsDisposed) return;
         if (r != null && r.TryGetValue("status", out var state) && Equals(state,"linked")) {
           b.Text = "Connected"; return;

@@ -1,2 +1,3 @@
 Waffles for Windows (alpha)
-Small fixes behind the scenes; nothing new to try in this update.
+WhatsApp now works on Windows and Linux! Big shout-out to Sabith for his help!
+Connect WhatsApp again in Waffles to get your messages. It restarts WhatsApp once.

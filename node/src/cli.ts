@@ -9,6 +9,8 @@
 //   waffles invite <level>            make an invite link for someone new
 //   waffles whatsapp status           what Waffles has of your WhatsApp, and whether it is keeping up
 //   waffles whatsapp reimport         read WhatsApp history again (--days N, --all, --per-chat N, --chats N)
+//   waffles whatsapp link             connect WhatsApp (Windows, ZapZap on Linux): restarts it once to take its key
+//   waffles whatsapp unlock           take the key again (after WhatsApp was linked again on this computer)
 //   waffles <source> chats [connect|disconnect <name>…]  which chats come in (`groups`: only groups)
 //   waffles slack link|status|unlink|reimport|manifest  read Slack: from the Slack app on this computer, or through an app you create
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
@@ -46,6 +48,9 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles whatsapp reimport      read WhatsApp history again
                                    --days N (only the last N days), --all,
                                    --per-chat N, --chats N
+  waffles whatsapp link          connect WhatsApp (Windows; ZapZap on Linux).
+                                   Restarts WhatsApp once to take its key.
+  waffles whatsapp unlock        take the key again, after WhatsApp was linked again here
   waffles whatsapp chats         which chats come in (also slack, discord, teams, email)
                                    connect|disconnect <name or id>... [--confirm]
   waffles slack link             bring in your Slack (read-only)
@@ -189,12 +194,14 @@ function historyPart(h: { days: number; perChat: number; chats: number }) {
 
 // One network's line(s) for `waffles status` and `waffles whatsapp status`.
 function whatsappLines(s: any, full = false): string[] {
-  if (!s || s.status === 'unlinked' || !s.status) return full ? [s?.error?.message ? `WhatsApp: not connected. ${s.error.message}` : 'WhatsApp: not connected.'] : []
+  if (!s || s.status === 'unlinked' || !s.status) {
+    // Windows and ZapZap: found, but connecting restarts WhatsApp once, so the person asks for it.
+    const found = s?.available && s.needsConnect ? `WhatsApp: found on ${THIS}, not connected. Run \`waffles whatsapp link\` (it restarts WhatsApp once).` : ''
+    return full ? [s?.error?.message ? `WhatsApp: not connected. ${s.error.message}` : found || 'WhatsApp: not connected.'] : found ? [found] : []
+  }
   const out: string[] = []
   const how = s.via === 'firefox' ? `reading WhatsApp Web in Firefox on ${THIS} (reply in WhatsApp itself)` : `reading the WhatsApp app on ${THIS} (reply in WhatsApp itself)`
   out.push(`WhatsApp: connected${s.account ? ` as ${s.account}` : ''}, ${how}`)
-  // Windows: who wrote, when and where, but not the words (WhatsApp for Windows encrypts them).
-  if (s.activityOnly) out.push(`  ${s.note || 'Activity only: no message text on this computer.'}`)
   if (s.here) out.push(`  Here: ${num(s.here.chats)} chats, ${num(s.here.messages)} messages`)
   // The first import is all of WhatsApp's history: on a big account that is a while, so say what is going on.
   if (s.importing) out.push(`  Importing all your WhatsApp history, newest chats first: ${num(s.importing.done)} of ${num(s.importing.total)} messages`, '  Recent chats are already here. It carries on in the background, and after a restart picks up where it stopped.')
@@ -334,8 +341,8 @@ async function status() {
     if (s.agent) say(agentLine(s.agent))
     const wa = s.bridges?.whatsapp
     if (wa && s.signedIn) for (const l of whatsappLines(await local.rpc('bridge', { op: 'status', network: 'whatsapp' }).catch(() => wa))) say(l)
-    else if (wa?.available) say(`WhatsApp: found on ${THIS}; it starts coming in once you sign in (\`waffles login\`).`)
-    else if (wa?.available === false && isWindows()) say("WhatsApp: WhatsApp for Windows isn't on this computer. Once it is (and signed in), Waffles shows who wrote, when and where; not the words, which WhatsApp encrypts here. Or sign in to web.whatsapp.com in Firefox and restart Waffles.")
+    else if (wa?.available) say(!wa.needsConnect ? `WhatsApp: found on ${THIS}; it starts coming in once you sign in (\`waffles login\`).` : `WhatsApp: found on ${THIS}. Sign in (\`waffles login\`), then connect it with \`waffles whatsapp link\`.`)
+    else if (wa?.available === false && isWindows()) say("WhatsApp: WhatsApp for Windows isn't on this computer. Once it is (and signed in), run `waffles whatsapp link`. Or sign in to web.whatsapp.com in Firefox and restart Waffles.")
     const sl = s.bridges?.slack
     if (sl && s.signedIn) for (const l of slackLines(await local.rpc('bridge', { op: 'status', network: 'slack' }).catch(() => sl))) say(l)
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
@@ -378,7 +385,25 @@ async function whatsapp(sub: string | undefined, args: string[]) {
     }
     return
   }
-  say('Usage: waffles whatsapp status | waffles whatsapp reimport [--days N | --all] [--per-chat N] [--chats N] | waffles whatsapp chats')
+  if (sub === 'link' || sub === 'unlock') {
+    // Windows, and ZapZap on Linux: connecting takes the key that reads message
+    // text from the WhatsApp app as it starts (./bridges/whatsapp-unlock.ts).
+    // `unlock` takes it again (after WhatsApp was linked again here). Done from
+    // this terminal, in the person's own session, and handed to the node.
+    const s = await local.rpc('bridge', { op: 'status', network: 'whatsapp' })
+    if (s.status === 'linked' && sub === 'link') return say('WhatsApp is already connected.')
+    if (process.platform === 'darwin' || s.via === 'firefox') { const r = await local.rpc('bridge', { op: 'link', network: 'whatsapp' }); return say(r.status === 'linked' ? 'WhatsApp is connected.' : `WhatsApp: not connected. ${r.message || ''}`) }
+    if (s.available === false) return say(`WhatsApp: ${isWindows() ? "WhatsApp for Windows isn't" : "ZapZap isn't"} set up on this computer. Open it, sign in, then try again.`)
+    const { unlock, saveCapture } = await import('./bridges/whatsapp-unlock')
+    say('This closes WhatsApp and opens it again, twice, to read its key. Nothing is sent anywhere.')
+    try {
+      const capture = await unlock({ say: (l) => say(`  ${l}`) })
+      await local.rpc('bridge', { op: 'link', network: 'whatsapp', capture: saveCapture(home, capture) })
+    } catch (e) { return say(`WhatsApp: not connected. ${(e as Error).message}`) }
+    say('WhatsApp is connected. Your chats are coming in.')
+    return
+  }
+  say('Usage: waffles whatsapp status | waffles whatsapp reimport [--days N | --all] [--per-chat N] [--chats N] | waffles whatsapp link | waffles whatsapp unlock | waffles whatsapp chats')
 }
 
 async function teams(sub: string | undefined, args: string[]) {

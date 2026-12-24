@@ -44,12 +44,12 @@ Browser tabs and cloud API connections are outside this table.
 
 | Provider | Mac | Windows (alpha) | Linux (alpha) |
 | --- | --- | --- | --- |
-| [WhatsApp](node/src/bridges/whatsapp-local.ts) | Message text | [Activity only](docs/windows.md) | No |
+| [WhatsApp](node/src/bridges/whatsapp-local.ts) | Message text | [Message text](docs/windows.md) | Message text, from ZapZap |
 | [Slack](node/src/bridges/slack-desktop/reader.ts) | Cached messages | Cached messages | Cached messages |
 | [Discord](node/src/bridges/discord-local.ts) | Cached messages | Cached messages | Cached messages |
 | [Microsoft Teams](node/src/bridges/teams-local.ts) | Cached messages | Cached messages (experimental) | No |
 
-- **WhatsApp on Windows** shows the sender, chat, time, message type and unread status. Message text and captions are unavailable.
+- **WhatsApp on Windows, and ZapZap on Linux**, keep message text encrypted on disk. Connecting WhatsApp restarts it once so Waffles can read the key from your own app; nothing is read before that ([how](docs/windows.md)).
 - **Slack** updates its cache while the app runs. **Discord** keeps recent pages from DMs, group DMs and server channels you’ve opened.
 - **Teams** reads the new Teams desktop app’s cache. Capture has worked on Mac. Windows has [fixture tests](node/test/teams-local.test.ts) and still needs confirmation on a real installation.
 - **Email** capture is off by default. The desktop node can enable [Apple Mail on Mac and Gmail via OAuth](node/src/bridges/mail/) with `WAFFLES_EMAIL=1`. Gmail also needs OAuth client credentials. Your agent’s own email connectors work independently.

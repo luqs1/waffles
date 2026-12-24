@@ -199,7 +199,14 @@ export class FirefoxWaIdb {
   // A cheap fingerprint of model-storage's files (size+mtime): the bridge skips
   // a scan when it hasn't changed since the last look.
   stamp(dbName = 'model-storage'): string {
-    try { const st = statSync(join(this.idbDir, this.sqliteFor(dbName))); return `${st.size}:${st.mtimeMs}` } catch { return '' }
+    try {
+      const file = join(this.idbDir, this.sqliteFor(dbName))
+      const st = statSync(file)
+      // New rows land in the write-ahead log first; the main file may not move for a while.
+      let wal = ''
+      try { const w = statSync(`${file}-wal`); wal = `:${w.size}:${w.mtimeMs}` } catch {}
+      return `${st.size}:${st.mtimeMs}${wal}`
+    } catch { return '' }
   }
 }
 

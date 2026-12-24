@@ -5,8 +5,8 @@
 //     window hidden, output appended to daemon.log; starts it again if it
 //     stops (2 s, doubling to 30 s); stops it on Quit. A node for the same
 //     WAFFLES_HOME that it didn't start is left alone.
-//   - A tray icon with the Mac menu's rows: the status line, WhatsApp (on
-//     Windows: activity only) and any source that needs you; Open Waffles, the
+//   - A tray icon with the Mac menu's rows: the status line, WhatsApp
+//     and any source that needs you; Open Waffles, the
 //     always-on agent, Pause/Resume; Settings (signed in as, start at login,
 //     update automatically, version, check for updates, about); Quit, which asks.
 //   - Updates itself from the server's waffles-windows.json (class Updater).
@@ -50,6 +50,8 @@ namespace Waffles {
   // The node's local API (node/src/api.ts).
   sealed class LocalApi {
     readonly HttpClient http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+    // Connecting WhatsApp restarts it to take its key: the answer takes a while.
+    readonly HttpClient patient = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMinutes(4) };
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     public dynamic Read(string file) { try { return json.DeserializeObject(File.ReadAllText(Path.Combine(Config.Home, file))); } catch { return null; } }
     public int? NodePid { get { try { return Convert.ToInt32(Read("api.json")["pid"]); } catch { return null; } } }
@@ -67,12 +69,12 @@ namespace Waffles {
       }
       return null;
     }
-    public async Task<dynamic> RpcAsync(string baseUrl, string method, object prms = null) {
+    public async Task<dynamic> RpcAsync(string baseUrl, string method, object prms = null, bool slow = false) {
       string token = "";
       try { token = File.ReadAllText(Path.Combine(Config.Home, "local-token")).Trim(); } catch { }
       var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/rpc") { Content = new StringContent(json.Serialize(new { method, @params = prms ?? new { } }), Encoding.UTF8, "application/json") };
       req.Headers.Add("x-waffles-token", token);
-      var res = await http.SendAsync(req).ConfigureAwait(false);
+      var res = await (slow ? patient : http).SendAsync(req).ConfigureAwait(false);
       var j = json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
       return j != null && j.TryGetValue("result", out var r) ? r : null;
     }
@@ -326,7 +328,6 @@ namespace Waffles {
       if (h == null) { status = null; whatsapp = null; tray.Text = paused ? "Waffles (alpha): paused" : "Waffles (alpha)"; return; }
       try { status = await api.RpcAsync(h.Base, "status") as Dictionary<string, object>; } catch { status = null; }
       try { whatsapp = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" }) as Dictionary<string, object>; } catch { whatsapp = null; }
-      if (whatsapp != null && (whatsapp.TryGetValue("status", out var st) ? st as string : null) == "linked") SayActivityOnlyOnce();
       tray.Text = h.Connected ? "Waffles (alpha): connected" : "Waffles (alpha)";
       PromoteTrayIconOnce();
       if (!first && h.SignedIn && window?.Visible == true && SetupState.Offer && (setup == null || setup.IsDisposed)) ShowSetup(true);
@@ -345,7 +346,7 @@ namespace Waffles {
       return last.Connected ? "Connected" : "Not connected to the server yet";
     }
 
-    // WhatsApp on Windows: partial (who and when), said plainly.
+    // WhatsApp, in a line.
     string WhatsAppLine() {
       if (last == null || !last.SignedIn) return null;
       var w = whatsapp;
@@ -353,7 +354,7 @@ namespace Waffles {
       var code = Get<string>(Get<Dictionary<string, object>>(w, "error"), "code");
       if (st == "linked") {
         var imp = Get<Dictionary<string, object>>(w, "importing");
-        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : Get<string>(w, "via") == "firefox" ? "WhatsApp: connected (Firefox)" : "WhatsApp: partial (activity only)";
+        return imp != null ? $"WhatsApp: bringing in history, {imp["done"]} of {imp["total"]}" : Get<string>(w, "via") == "firefox" ? "WhatsApp: connected (Firefox)" : "WhatsApp: connected";
       }
       if (code == "wa_web_needs_key") return "WhatsApp: needs a key from Firefox";
       if (code == "wa_not_installed") return "WhatsApp: the app isn't installed";
@@ -531,14 +532,6 @@ namespace Waffles {
             }
         }
       } catch { }
-    }
-
-    // Windows' WhatsApp keeps message text encrypted, so Waffles sees who wrote and when, not the words. Said once, plainly.
-    public void SayActivityOnlyOnce() {
-      var flag = Path.Combine(Config.Home, "win-activity-only-told");
-      if (File.Exists(flag)) return;
-      try { File.WriteAllText(flag, DateTime.UtcNow.ToString("o")); } catch { }
-      tray.ShowBalloonTip(10000, "WhatsApp on Windows: partial", "See who wrote, when and in which chat. Message text coming soon!", ToolTipIcon.Info);
     }
 
     [STAThread]

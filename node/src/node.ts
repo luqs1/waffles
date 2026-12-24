@@ -24,7 +24,7 @@ import { nodeChats, ChoiceError } from './chat-choice'
 import { createBridges, NETWORKS, notSetUp, type BridgeBatch, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
 import { createConnection, type Frame } from './conn'
 import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEvent, verifyEvent, type Envelope } from './crypto'
-import { basename, join as joinPath } from 'node:path'
+import { basename, join as joinPath, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
@@ -55,7 +55,7 @@ import { applyChatState, clearsHere, unreadTotals } from './unread'
 export type CallFrom = { person: boolean; panel?: boolean }
 
 // The one version number: every build reads it from here. Raise it in each release of the desktop apps.
-export const VERSION = '0.2.2'
+export const VERSION = '0.2.3'
 
 // An RPC failure with a code the UI and MCP can show as-is.
 export class RpcError extends Error {
@@ -830,7 +830,7 @@ export async function startNode(opts: NodeOpts) {
       // One bad message must not hold up everything behind it: take the rest one at a time.
       log(`${b.network}: a batch of ${count} failed (${(e as Error).message}); taking it piece by piece`)
       const each = (part: Partial<BridgeBatch>) => {
-        try { announce(store.tx(() => ingest({ network: b.network, messages: [], history: b.history, ownsUnread: b.ownsUnread, ...part }, myId))) } catch (err) { log(`${b.network}: skipped one item: ${(err as Error).message}`) }
+        try { announce(store.tx(() => ingest({ network: b.network, messages: [], history: b.history, ownsUnread: b.ownsUnread, filled: b.filled, ...part }, myId))) } catch (err) { log(`${b.network}: skipped one item: ${(err as Error).message}`) }
       }
       for (const m of b.messages) each({ messages: [m] })
       for (const m of b.updates || []) each({ updates: [m] })
@@ -946,7 +946,7 @@ export async function startNode(opts: NodeOpts) {
       const had = store.message(m.id)
       if (!had) { take(m, true); continue }
       if (had.via !== b.network || had.deleted || had.text === (m.text || '')) continue
-      const next: Json = { ...had, text: m.text || '', edited: true }
+      const next: Json = { ...had, text: m.text || '', ...(b.filled ? {} : { edited: true }) }
       store.putMessage(next)
       if (!quiet) note({ type: 'message_update', chatId: next.chatId, message: next })
     }
@@ -1703,7 +1703,9 @@ export async function startNode(opts: NodeOpts) {
           const teamsOpts = p.device || p.channels !== undefined ? { ...(p.device ? { device: true } : {}), ...(p.channels !== undefined ? { channels: !!p.channels } : {}) } : undefined
           // Email: `accounts` picks which of the owner's mail accounts to read.
           const emailOpts = Array.isArray(p.accounts) ? { accounts: p.accounts.map(String) } : undefined
-          const r = await b.link(slackOpts || emailOpts || teamsOpts)
+          // WhatsApp: `capture` is a file `waffles whatsapp unlock` wrote in the node's own folder (the key that reads message text).
+          const waOpts = network === 'whatsapp' && typeof p.capture === 'string' && resolve(p.capture).startsWith(resolve(home) + sep) ? { capture: p.capture } : undefined
+          const r = await b.link(slackOpts || emailOpts || teamsOpts || waOpts)
           return { network, ...r }
         }
         // Email accounts that sign in (Gmail): the page for the person's

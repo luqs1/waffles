@@ -7,9 +7,9 @@
 # Startup apps; no administrator needed). Then adds Waffles to Claude Code if
 # Claude Code is here. Running this again updates it in place.
 #
-# WhatsApp on Windows is activity only: who wrote, when and in which chat, read
-# from WhatsApp for Windows' own files; not the words, which WhatsApp encrypts
-# there. Waffles never links a device and never sends to WhatsApp.
+# WhatsApp on Windows is read from WhatsApp for Windows' own files. It keeps
+# message text encrypted there, so connecting it restarts WhatsApp once to
+# read the key. Waffles never links a device and never sends to WhatsApp.
 #
 #   -DryRun      say what it would do, change nothing      (WAFFLES_DRY_RUN=1)
 #   -NoService   don't start it now or at login             (WAFFLES_NO_SERVICE=1)
@@ -226,9 +226,9 @@ function Install-Waffles {
     }
     Say '  waffles   the command, on your PATH in new terminal windows.'
     Say ''
-    Say "WhatsApp: activity only. From WhatsApp for Windows on this computer, Waffles shows who"
-    Say "wrote, when and in which chat, but not the words: WhatsApp encrypts them here. It never"
-    Say "links a device and never sends."
+    Say "WhatsApp: read from WhatsApp for Windows on this computer once you connect it"
+    Say "(waffles whatsapp link, or Connect in the app). Connecting restarts WhatsApp once."
+    Say "It never links a device and never sends."
     Say ''
     switch ($added) {
       'now' {

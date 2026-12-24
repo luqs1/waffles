@@ -8,8 +8,7 @@
 // rest (AES-CBC) with a key the browser derives and never writes to disk in
 // usable form.
 //
-// Unlike WhatsApp for Windows (./whatsapp-windows.ts, activity only), this
-// bridge reads the text. A small companion Firefox add-on captures the AES key
+// A small companion Firefox add-on captures the AES key
 // once from the owner's own signed-in session (it hooks Web Crypto in the page
 // and exports the derived key); the owner saves a capture file, which this
 // bridge imports once into bridges/whatsapp-web/key.json. From then on the
@@ -495,6 +494,7 @@ export class WhatsAppWebBridge implements Bridge {
   async unlink() {
     await this.stop(); this.stopped = false
     rmSync(this.stateFile, { force: true })
+    rmSync(this.keyFile, { force: true }); this.key = null // the key goes with the link
     this.state = {}; this.saveState({ enabled: false })
     this.idb = null; this.chatsSent = false
     this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked' })

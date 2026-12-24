@@ -1,4 +1,4 @@
-// The local WhatsApp bridge on Windows: activity only, no message text.
+// The local WhatsApp bridge on Windows and Linux: the WhatsApp app's own store, with message text.
 //
 // WhatsApp for Windows (since December 2025) is WhatsApp Web inside Edge
 // WebView2. It keeps every message in IndexedDB, in its package folder:
@@ -6,15 +6,19 @@
 //   %LOCALAPPDATA%\Packages\5319275A.WhatsAppDesktop_<id>\LocalCache\EBWebView\
 //     Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb
 //
+// ZapZap on Linux keeps the same store (QtWebEngine), and is read by this
+// bridge too.
+//
 // The `model-storage` database there has a `message` store whose records
 // keep, in plain fields, who wrote what kind of message, when, and in which
 // chat. The words themselves (and captions) are in `msgRowOpaqueData`,
-// encrypted with a key WhatsApp keeps for itself. Waffles does not recover
-// that key (docs/windows.md says what doing so would take). So on Windows
-// this bridge carries activity: a message from Sam in "Family" at 09:14, a
-// photo from Ana, unread counts and archive state as WhatsApp has them. Each
-// message's text is what kind it is ("[Message]", "[Photo]"), and the
-// status says so (`activityOnly`, `note`).
+// encrypted with a key WhatsApp's page derives each time it starts and never
+// writes down. Connecting takes that key once from the person's own app
+// (./whatsapp-unlock.ts restarts it to do so; docs/windows.md) and keeps it in
+// bridges/whatsapp-windows/key.json; with it every message is read here, on
+// this computer. Without it nothing is read: this bridge is not connected
+// until the key is here. A message with nothing typed in it shows its kind
+// ("[Photo]", "[Voice message]").
 //
 // Reading only. The LevelDB files are read with ../lib (never locked, never
 // written); a cursor on LevelDB's sequence number, kept in
@@ -31,12 +35,13 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { blobPath, decodeEnvelope, decodeKey, IdbError, makePrefix, parseBlobList, openIndexedDb, readPrefix, type IndexedDb } from '../lib/indexeddb'
 import { dataFiles, hexKey, LevelDbFolder, newest, parseLog, parseTable, readVarint, type LevelRecord } from '../lib/leveldb'
+import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
 import { writePrivate } from '../paths'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
 
 export const WHATSAPP_PACKAGE = '5319275A.WhatsAppDesktop_'
-export const ACTIVITY_NOTE = "Activity only on Windows: who wrote, when, and in which chat. WhatsApp for Windows encrypts message text, so Waffles can't read it."
-// The first import reads all of it, as on the Mac (whatsapp-local.ts HISTORY_DAYS).
+export const TEXT_NOTE = 'Read from the WhatsApp app on this computer, with a key taken once from your own WhatsApp when you connected it. Read-only.'
+export const NEEDS_KEY = 'wa_needs_key'
 export const HISTORY_DAYS = 0
 const LEVELDB = 'https_web.whatsapp.com_0.indexeddb.leveldb'
 
@@ -80,7 +85,7 @@ const jidOf = (v: unknown): string => (typeof v === 'string' ? v : v && typeof v
 const STORES = ['message', 'chat', 'contact', 'group-metadata']
 const BLOBS = 'message-blobs'
 type Named = { seq: number; gone?: boolean; name?: string; shortName?: string; pushname?: string; verifiedName?: string; displayNameLID?: string; phoneNumber?: string; subject?: string; unread?: number; archive?: boolean }
-type Slim = { id: string; type: string; t: number; author?: string; quotedStanzaID?: string }
+type Slim = { id: string; type: string; t: number; author?: string; quotedStanzaID?: string; text?: string }
 
 class BridgeError extends Error {
   constructor(public code: string, message: string) { super(message) }
@@ -90,7 +95,7 @@ type State = {
   enabled?: boolean
   cursor?: number // the newest LevelDB sequence number of a message handed over (or passed)
   cursorTs?: number // the newest message time (s) handed over: older ones turning up later are history
-  pending?: { days: number } | null // a reimport asked for
+  pending?: { days: number; fill?: boolean } | null // a reimport asked for (`fill`: the key is new, so words go to messages already handed over)
   bounds?: { days: number }
   imported?: { at: number; messages: number; chats: number; kind: string }
   account?: string | null
@@ -103,6 +108,10 @@ export type WhatsAppWindowsOptions = {
   pollMs?: number // how often to look at the files (default 2 s)
   historyDays?: number // how far back the first import goes (default 0: everything)
   batch?: number // messages per batch handed over (default 1000)
+  app?: string // what the app is called in messages to the person (default: WhatsApp for Windows)
+  // How the key that reads message text is taken when the person connects WhatsApp
+  // (default: from the app itself, restarting it once: ./whatsapp-unlock.ts).
+  takeKey?: () => Promise<Capture>
 }
 
 export class WhatsAppWindowsBridge implements Bridge {
@@ -116,6 +125,8 @@ export class WhatsAppWindowsBridge implements Bridge {
   private st: BridgeStatus
   private state: State
   private model = 0 // model-storage's database id (0: not looked up yet)
+  private key: Buffer | null // decrypts message text (../lib/wa-key.ts); without it nothing is read
+  private app: string
   private storeOf = new Map<string, string>() // a record key's prefix (hex) → which of WhatsApp's stores
   private batchFns = new Set<(b: BridgeBatch) => boolean | void>()
   private msgFns = new Set<(m: BridgedMessage) => void>()
@@ -131,9 +142,11 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.dataDir = opts.dataDir || defaultWindowsStoreDir()
     this.log = opts.log || (() => {})
     this.state = this.readState()
+    this.key = readKey(this.dir)
+    this.app = opts.app || 'WhatsApp for Windows'
     this.st = {
-      network: 'whatsapp', mode: 'local', readOnly: true, activityOnly: true, note: ACTIVITY_NOTE,
-      status: this.state.enabled ? 'linked' : 'unlinked', account: this.state.account ?? null, accountName: null, connected: false,
+      network: 'whatsapp', mode: 'local', readOnly: true, activityOnly: false, note: TEXT_NOTE,
+      status: this.state.enabled && this.key ? 'linked' : 'unlinked', account: this.state.account ?? null, accountName: null, connected: false,
     }
   }
 
@@ -155,7 +168,7 @@ export class WhatsAppWindowsBridge implements Bridge {
 
   // ── Status ─────────────────────────────────────────────────────────────
   current(): BridgeStatus {
-    return { ...this.st, available: existsSync(this.levelDir), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}) }
+    return { ...this.st, available: existsSync(this.levelDir), ...(this.st.status !== 'linked' ? { needsConnect: true } : {}), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}) }
   }
   async status() { return this.current() }
   private setStatus(patch: Partial<BridgeStatus>) {
@@ -184,16 +197,16 @@ export class WhatsAppWindowsBridge implements Bridge {
   private open() {
     if (this.model) return
     if (!existsSync(this.levelDir)) {
-      throw new BridgeError('wa_not_installed', "WhatsApp for Windows isn't set up on this computer. Install it from the Microsoft Store, sign in on it, then try again.")
+      throw new BridgeError('wa_not_installed', this.app === 'WhatsApp for Windows' ? "WhatsApp for Windows isn't set up on this computer. Install it from the Microsoft Store, sign in on it, then try again." : `${this.app} isn't set up on this computer. Open it, sign in to WhatsApp, then try again.`)
     }
     let idb: IndexedDb
     try { idb = openIndexedDb(this.levelDir) } catch (e) {
       throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's files on this computer (${(e as Error).message}).`)
     }
     const model = idb.databases().find((d) => d.name === 'model-storage')
-    if (!model) throw new BridgeError('wa_not_signed_in', "WhatsApp for Windows hasn't got any chats yet. Open it, sign in, then try again.")
+    if (!model) throw new BridgeError('wa_not_signed_in', `${this.app} hasn't got any chats yet. Open it, sign in, then try again.`)
     const ids = new Map(idb.stores(model.id).map((s) => [s.name, s.id]))
-    if (!ids.get('message')) throw new BridgeError('wa_not_signed_in', "WhatsApp for Windows hasn't got any chats yet. Open it, sign in, then try again.")
+    if (!ids.get('message')) throw new BridgeError('wa_not_signed_in', `${this.app} hasn't got any chats yet. Open it, sign in, then try again.`)
     this.storeOf = new Map()
     for (const name of STORES) { const id = ids.get(name); if (id) this.storeOf.set(hexKey(makePrefix(model.id, id, 1)), name) }
     // A large value lives in a blob file; its list of blob numbers is an index-3 entry with the same key.
@@ -333,7 +346,7 @@ export class WhatsAppWindowsBridge implements Bridge {
       fromMe: key.fromMe,
       ...(sender ? { sender } : {}),
       ts: Math.round(v.t * 1000),
-      text: `[${kind}]`,
+      text: kind === 'Message' ? v.text || '[Message]' : v.text ? `[${kind}] ${v.text}` : `[${kind}]`,
       ...(typeof v.quotedStanzaID === 'string' && v.quotedStanzaID ? { replyTo: `wa:${v.quotedStanzaID}` } : {}),
       ...(history ? { history: true } : {}),
     }
@@ -341,7 +354,8 @@ export class WhatsAppWindowsBridge implements Bridge {
   // What toBridged needs of a message record, and no more.
   private slim(v: any): Slim | null {
     if (!v || typeof v.id !== 'string' || typeof v.t !== 'number') return null
-    return { id: v.id, type: String(v.type), t: v.t, ...(v.author ? { author: jidOf(v.author) } : {}), ...(typeof v.quotedStanzaID === 'string' ? { quotedStanzaID: v.quotedStanzaID } : {}) }
+    const text = textOf(this.key, v)
+    return { id: v.id, type: String(v.type), t: v.t, ...(v.author ? { author: jidOf(v.author) } : {}), ...(typeof v.quotedStanzaID === 'string' ? { quotedStanzaID: v.quotedStanzaID } : {}), ...(text ? { text } : {}) }
   }
 
   // ── Following the files ────────────────────────────────────────────────
@@ -417,13 +431,15 @@ export class WhatsAppWindowsBridge implements Bridge {
     latest.clear()
     messages.sort((a, b) => a.ts - b.ts)
     const kind = this.state.pending ? 'reimport' : 'first'
+    const fill = !!this.state.pending?.fill
     const chats = new Set(messages.map((m) => m.chat.id)).size
-    this.log(`whatsapp: ${kind === 'first' ? 'first import' : 'import'}: ${messages.length} messages from ${chats} chats (${b.days ? `the last ${b.days} days` : 'all history'}; activity only)`)
+    this.log(`whatsapp: ${kind === 'first' ? 'first import' : 'import'}: ${messages.length} messages from ${chats} chats (${b.days ? `the last ${b.days} days` : 'all history'})`)
     const size = Math.max(1, this.opts.batch ?? 1000)
     this.setStatus({ importing: { done: 0, total: messages.length } })
     for (let i = 0; i < messages.length; i += size) {
       if (this.stopped) return i
-      if (!this.deliver({ network: 'whatsapp', messages: messages.slice(i, i + size), history: true })) { this.retry = true; this.files.clear(); this.setStatus({ importing: null }); return i }
+      const part = messages.slice(i, i + size)
+      if (!this.deliver({ network: 'whatsapp', ...(fill ? { messages: [], updates: part, filled: true } : { messages: part }), history: true })) { this.retry = true; this.files.clear(); this.setStatus({ importing: null }); return i }
       this.st.importing = { done: Math.min(i + size, messages.length), total: messages.length }
       await Bun.sleep(5)
     }
@@ -490,11 +506,11 @@ export class WhatsAppWindowsBridge implements Bridge {
   }
 
   // ── Lifecycle and the Bridge contract ──────────────────────────────────
+  // Running only once the person has connected it: connecting takes the key,
+  // which restarts their WhatsApp, so it never happens by itself.
   start() {
     this.stopped = false
-    if (this.state.enabled) return this.run()
-    // Never set up here, and WhatsApp's files are on this computer: switch on by itself (reading only).
-    if (this.state.enabled === undefined && existsSync(this.levelDir)) this.link().catch((e) => this.log('whatsapp: not switched on:', (e as Error).message))
+    if (this.state.enabled && this.key) this.run()
   }
   private run() {
     if (this.timer) return
@@ -509,24 +525,73 @@ export class WhatsAppWindowsBridge implements Bridge {
     await this.running?.catch(() => {})
   }
 
-  async link() {
-    if (this.st.status === 'linked') { this.run(); return { status: 'linked', account: this.st.account ?? null } }
-    try { this.open() } catch (e) {
-      const err = e instanceof BridgeError ? e : new BridgeError('wa_link_failed', (e as Error).message)
-      this.st = { ...this.st, error: { code: err.code, message: err.message } }
+  // Connect: take the key (from `capture`, a file `waffles whatsapp unlock`
+  // wrote, or from the app itself), keep the one that decrypts this store, and
+  // read. Asked again while connected, it takes the key afresh (after WhatsApp
+  // was linked again on this computer, the old one no longer fits).
+  async link(opts?: { capture?: string }) {
+    const linked = this.st.status === 'linked'
+    if (linked && !opts?.capture) { this.run(); return { status: 'linked', account: this.st.account ?? null } }
+    try {
+      this.open()
+      let capture: unknown
+      if (opts?.capture) {
+        try { capture = JSON.parse(readFileSync(opts.capture, 'utf8')) } catch (e) { throw new BridgeError('wa_capture_unreadable', `Can't read the key capture (${(e as Error).message}).`) } finally { rmSync(opts.capture, { force: true }) }
+      } else capture = await (this.opts.takeKey || this.takeFromApp)()
+      await this.running?.catch(() => {})
+      const key = pickKey(candidateKeys(capture), await this.samples())
+      if (!key) throw new BridgeError('wa_key_not_found', `The key taken from ${this.app} doesn't decrypt its messages. Try connecting again.`)
+      writeKey(this.dir, key)
+      this.key = key
+    } catch (e) {
+      const err = e instanceof BridgeError ? e : new BridgeError((e as { code?: string }).code || 'wa_link_failed', (e as Error).message)
+      if (!linked) this.st = { ...this.st, error: { code: err.code, message: err.message } }
       throw err
     }
     const account = this.readAccount()
-    this.saveState({ enabled: true, account })
+    // Everything again with the new key; `fill` puts the words on messages handed over under an older one.
+    this.saveState({ enabled: true, account, ...(typeof this.state.cursor === 'number' ? { pending: { days: this.bounds().days, fill: true } } : {}) })
+    this.files.clear()
     this.setStatus({ status: 'linked', account, connected: true, error: null })
     this.run()
-    return { status: 'linked', account, warning: ACTIVITY_NOTE }
+    void this.poll(true)
+    return { status: 'linked', account, warning: TEXT_NOTE }
+  }
+
+  private takeFromApp = async (): Promise<Capture> => {
+    // Tests never touch a real WhatsApp (test/setup.ts).
+    if (process.env.WAFFLES_WA_TAKE_KEY === 'off') throw new BridgeError(NEEDS_KEY, `${this.app} needs to be restarted once to read its messages, and that is switched off here.`)
+    const { unlock } = await import('./whatsapp-unlock')
+    return unlock({ log: this.log })
+  }
+
+  // A few encrypted message bodies to check a key against. The app may just
+  // have been restarted (that is how the key is taken) with its files in flux
+  // for a moment, so look again for a little while.
+  private async samples(): Promise<Opaque[]> {
+    const out: Opaque[] = []
+    for (let tries = 0; ; tries++) {
+      const had = this.files
+      try {
+        this.model = 0
+        this.open()
+        this.scan((store, r) => {
+          if (store !== 'message' || !r.live || out.length >= 24) return
+          try { const o = opaqueOf(this.decode(r)); if (o) out.push(o) } catch {}
+        }, false)
+      } catch (e) { if (tries >= 40) throw e } finally { this.files = had }
+      if (out.length) return out
+      if (tries >= 40) throw new BridgeError('wa_no_messages', `${this.app} has no messages stored yet, so there is nothing to check its key against. Open it, let it load your chats, then connect again.`)
+      await Bun.sleep(this.opts.pollMs ?? 500)
+    }
   }
 
   async unlink() {
     await this.stop()
     this.stopped = false
     rmSync(this.stateFile, { force: true })
+    dropKey(this.dir)
+    this.key = null
     this.state = {}
     this.saveState({ enabled: false })
     this.model = 0

@@ -6,12 +6,12 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
-import { ACTIVITY_NOTE, normJid, parseMsgKey, WhatsAppWindowsBridge } from '../src/bridges/whatsapp-windows'
+import { normJid, parseMsgKey, TEXT_NOTE, WhatsAppWindowsBridge } from '../src/bridges/whatsapp-windows'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
 import { fakeServer, type FakeServer } from './fake-server'
-import { FAMILY, fakeWhatsAppWindows, ME, msg, MUM, SAM_LID, SAM_PHONE, SECRET } from './fake-wa-windows'
+import { FAMILY, fakeWhatsAppWindows, ME, msg, MUM, SAM_LID, SAM_PHONE, takeKey } from './fake-wa-windows'
 
 async function until<T>(fn: () => T | Promise<T>, what = 'condition', ms = 8000): Promise<NonNullable<T>> {
   const end = Date.now() + ms
@@ -35,14 +35,14 @@ describe('reading WhatsApp for Windows', () => {
   })
 
   test('on Windows the local bridge is this one; the Mac and Linux are as before', () => {
-    const noFirefox = { WAFFLES_FIREFOX_DIR: process.env.WAFFLES_FIREFOX_DIR } // never the real profiles
+    const noFirefox = { WAFFLES_FIREFOX_DIR: process.env.WAFFLES_FIREFOX_DIR, WAFFLES_ZAPZAP_DIR: process.env.WAFFLES_ZAPZAP_DIR } // never the real profiles
     expect(whatsappMode({}, noFirefox, 'win32')).toBe('local')
     expect(whatsappMode({}, noFirefox, 'linux')).toBeNull()
     const home = mkdtempSync(join(tmpdir(), 'waffles-waw-mode-'))
     try {
       const b = createBridges({ home, platform: 'win32', whatsapp: { local: { dataDir: join(home, 'nowhere', 'IndexedDB') } } }).get('whatsapp')
       expect(b).toBeInstanceOf(WhatsAppWindowsBridge)
-      expect(b!.current!()).toMatchObject({ mode: 'local', readOnly: true, activityOnly: true, note: ACTIVITY_NOTE, status: 'unlinked', available: false })
+      expect(b!.current!()).toMatchObject({ mode: 'local', readOnly: true, activityOnly: false, note: TEXT_NOTE, status: 'unlinked', available: false })
     } finally { rmSync(home, { recursive: true, force: true }) }
   })
 
@@ -97,12 +97,12 @@ describe('reading WhatsApp for Windows', () => {
         { name: 'chat', records: [] }, { name: 'contact', records: [] }, { name: 'group-metadata', records: [] },
       ] }], { origin: 'https_web.whatsapp.com_0@1' })
       const got: string[] = []
-      const b = new WhatsAppWindowsBridge({ home, dataDir: dir, pollMs: 30 })
+      const b = new WhatsAppWindowsBridge({ home, dataDir: dir, pollMs: 30, takeKey })
       b.onBatch((x) => { for (const m of x.messages) got.push(`${m.id} ${m.text}`); return true })
       await b.link()
       await until(() => got.length >= 2, 'both messages')
       await b.stop()
-      expect(got).toEqual(['wa:BIG1 [Document]', 'wa:SMALL1 [Message]'])
+      expect(got).toEqual(['wa:BIG1 [Document]', 'wa:SMALL1 hello'])
     } finally { rmSync(home, { recursive: true, force: true }) }
   })
 
@@ -114,12 +114,12 @@ describe('reading WhatsApp for Windows', () => {
     beforeAll(async () => {
       root = mkdtempSync(join(tmpdir(), 'waffles-waw-'))
       wa = fakeWhatsAppWindows(join(root, 'wa'))
-      bridge = new WhatsAppWindowsBridge({ home: join(root, 'home'), dataDir: wa.dir, pollMs: 30 })
+      bridge = new WhatsAppWindowsBridge({ home: join(root, 'home'), dataDir: wa.dir, pollMs: 30, takeKey })
       bridge.onBatch((b) => { batches.push(b); return true })
     })
     afterAll(async () => { await bridge.stop(); rmSync(root, { recursive: true, force: true }) })
 
-    test('link: reads the owner\'s number, and the first import brings in all the activity, oldest first, without words', async () => {
+    test('link: takes the key, reads the owner\'s number, and the first import brings in everything, oldest first, with its words', async () => {
       const r = await bridge.link()
       expect(r).toMatchObject({ status: 'linked', account: `+${ME}` })
       await until(() => batches.some((b) => b.history && b.messages.length), 'the import')
@@ -128,17 +128,17 @@ describe('reading WhatsApp for Windows', () => {
       expect(history.map((m) => m.id)).toEqual(['wa:OLD1', 'wa:MUM1', 'wa:MUM2', 'wa:MUM3', 'wa:SAM1', 'wa:FAM1'])
       const [, mum1, mum2, mum3, sam1, fam1] = history
       // DMs: the saved name, the number, @c.us written as on the other bridges.
-      expect(mum1).toMatchObject({ chat: { id: 'wa:447700900111@s.whatsapp.net', kind: 'dm', title: 'Mum' }, from: 'wa:447700900111@s.whatsapp.net', fromMe: false, text: '[Message]', history: true })
+      expect(mum1).toMatchObject({ chat: { id: 'wa:447700900111@s.whatsapp.net', kind: 'dm', title: 'Mum' }, from: 'wa:447700900111@s.whatsapp.net', fromMe: false, text: 'are you coming on Sunday?', history: true })
       expect(mum1.sender).toEqual({ id: 'wa:447700900111@s.whatsapp.net', name: 'Mum', handle: '+447700900111' })
       expect(mum1.ts).toBe((wa.now - 3 * 86400) * 1000)
-      expect(mum2).toMatchObject({ fromMe: true, from: '', replyTo: 'wa:MUM1', text: '[Message]' })
-      expect(mum3.text).toBe('[Photo]')
+      expect(mum2).toMatchObject({ fromMe: true, from: '', replyTo: 'wa:MUM1', text: 'yes, at two' })
+      expect(mum3.text).toBe('[Photo] the garden') // a caption
       // Someone known by a lid: their own name, and the number WhatsApp has for them.
       expect(sam1).toMatchObject({ chat: { id: `wa:${SAM_LID}`, title: 'Sam' }, text: '[Voice message]', sender: { name: 'Sam', handle: `+${SAM_PHONE}` } })
       // Groups: the group's name, and who in it wrote.
       expect(fam1).toMatchObject({ chat: { id: `wa:${FAMILY}`, kind: 'group', title: 'Family' }, from: `wa:${SAM_LID}`, sender: { name: 'Sam' } })
-      // Never words, never the encrypted field.
-      expect(JSON.stringify(batches)).not.toContain(SECRET)
+      // Never the encrypted field itself, nor the key.
+      expect(JSON.stringify(batches)).not.toContain('_data')
       expect(JSON.stringify(batches)).not.toContain('msgRowOpaqueData')
     })
 
@@ -152,8 +152,8 @@ describe('reading WhatsApp for Windows', () => {
       expect(batches.every((b) => b.ownsUnread)).toBe(true)
     })
 
-    test('status: linked, local, read-only, activity only, and it says so', () => {
-      expect(bridge.current()).toMatchObject({ status: 'linked', mode: 'local', readOnly: true, activityOnly: true, note: ACTIVITY_NOTE, account: `+${ME}`, connected: true, imported: { messages: 6, chats: 3 } })
+    test('status: linked, local, read-only, with text', () => {
+      expect(bridge.current()).toMatchObject({ status: 'linked', mode: 'local', readOnly: true, activityOnly: false, note: TEXT_NOTE, account: `+${ME}`, connected: true, imported: { messages: 6, chats: 3 } })
     })
 
     test('a new message is a new arrival; a message re-written later (a tick) or an old one turning up is history; deleted for everyone is removed', async () => {
@@ -161,7 +161,7 @@ describe('reading WhatsApp for Windows', () => {
       wa.put('message', msg({ chat: MUM, stanza: 'MUM4', t: wa.now + 5 }).id, msg({ chat: MUM, stanza: 'MUM4', t: wa.now + 5 }))
       const fresh = await until(() => batches.slice(seen).flatMap((b) => b.messages).find((m) => m.id === 'wa:MUM4'), 'the new message')
       expect(fresh.history).toBeUndefined()
-      expect(fresh.text).toBe('[Message]')
+      expect(fresh.text).toBe('hello')
       const n = batches.length
       // The same old message written again (its tick changed): history, never a new arrival.
       wa.put('message', msg({ chat: MUM, stanza: 'MUM1', t: wa.now - 3 * 86400 }).id, { ...msg({ chat: MUM, stanza: 'MUM1', t: wa.now - 3 * 86400 }), ack: 3 })
@@ -201,7 +201,7 @@ describe('reading WhatsApp for Windows', () => {
       saveConfig(home, { server: fake.url, deviceName: 'friend-pc' })
       fake.expectLogin({ id: 'u_friend', name: 'Friend' })
       await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
-      node = await startNode({ home, readingMs: 50, bridges: { platform: 'win32', whatsapp: { mode: 'local', local: { dataDir: wa.dir, pollMs: 30 } } } })
+      node = await startNode({ home, readingMs: 50, bridges: { platform: 'win32', whatsapp: { mode: 'local', local: { dataDir: wa.dir, pollMs: 30, takeKey } as any } } })
       await until(() => node.connected, 'node to connect')
     })
     afterAll(async () => {
@@ -210,16 +210,21 @@ describe('reading WhatsApp for Windows', () => {
       try { rmSync(home, { recursive: true, force: true }) } catch {} // Windows: a file the stopped node had open may linger a moment
     })
 
-    test('switches itself on, and the chats show who wrote and when, with WhatsApp\'s unread counts, labelled activity only', async () => {
+    test('nothing is read until it is connected; then the chats come in with their words and WhatsApp\'s unread counts', async () => {
+      // Connecting restarts the person's WhatsApp to take its key, so it never happens by itself.
+      await Bun.sleep(150)
+      const before = await rpc('state')
+      expect(before.bridges.whatsapp).toMatchObject({ status: 'unlinked', available: true })
+      expect(before.chats.some((c: any) => c.transport === 'whatsapp')).toBe(false)
+      expect(await rpc('bridge', { op: 'link', network: 'whatsapp' })).toMatchObject({ status: 'linked' })
       const st = await until(async () => { const s = await rpc('state'); return s.chats.some((c: any) => c.id === `wa:${FAMILY}`) && s }, 'WhatsApp chats in the node')
-      expect(st.bridges.whatsapp).toMatchObject({ status: 'linked', mode: 'local', activityOnly: true, note: ACTIVITY_NOTE, readOnly: true })
+      expect(st.bridges.whatsapp).toMatchObject({ status: 'linked', mode: 'local', activityOnly: false, note: TEXT_NOTE, readOnly: true })
       const fam = st.chats.find((c: any) => c.id === `wa:${FAMILY}`)
       expect(fam).toMatchObject({ kind: 'group', title: 'Family', transport: 'whatsapp' })
       const mum = await until(async () => { const s = await rpc('state'); const c = s.chats.find((x: any) => x.id === 'wa:447700900111@s.whatsapp.net'); return c?.unread?.u_friend === 1 && c }, 'Mum unread as WhatsApp has it')
       expect(mum.title).toBe('Mum')
       const read = await rpc('read', { chat: 'wa:447700900111@s.whatsapp.net' })
-      expect(read.messages.map((m: any) => m.text)).toEqual(['[Message]', '[Message]', '[Message]', '[Photo]']) // the first from 400 days ago
-      expect(JSON.stringify(read)).not.toContain(SECRET)
+      expect(read.messages.map((m: any) => m.text)).toEqual(['hello', 'are you coming on Sunday?', 'yes, at two', '[Photo] the garden']) // the first from 400 days ago
     })
   })
 })

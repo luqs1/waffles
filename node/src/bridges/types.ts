@@ -52,6 +52,7 @@ export type BridgeStatus = {
   // Only who wrote, when and where: the words can't be read here (WhatsApp on
   // Windows encrypts them). Each message's text says what kind it is ("[Photo]").
   activityOnly?: boolean
+  needsConnect?: boolean // found here, but connecting is for the person to ask for (WhatsApp on Windows and ZapZap: it restarts their app)
   via?: 'firefox' // WhatsApp: read from WhatsApp Web in Firefox, not from the WhatsApp app
   note?: string | null // a standing line about this bridge, for the status and the UI
   // Discord: what the app's cache holds, by kind of chat (counts only).
@@ -99,6 +100,7 @@ export type BridgeBatch = {
   // node takes those as they are, and doesn't count arrivals itself.
   ownsUnread?: boolean
   updates?: BridgedMessage[] // messages handed over before whose words changed since (an edit, a caption that came later), or that had no words then
+  filled?: boolean // `updates` are words that could not be read before (a key that came later), not edits
   removed?: string[] // message ids that were deleted
   chats?: BridgedChatState[]
 }

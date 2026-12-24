@@ -115,7 +115,7 @@ export function mount(root, conn) {
     // WhatsApp's first import is all of it (a big account is ~190,000 messages): say what is happening.
     if (b.importing && n === 'whatsapp') return `Bringing in all your WhatsApp history, newest chats first: ${count(b.importing.done)} of ${count(b.importing.total)} messages. Use Waffles meanwhile; it carries on by itself.`
     if (b.importing) return `Bringing in your ${netName(n)} history: ${count(b.importing.done)} of ${count(b.importing.total)} ${n === 'slack' ? 'conversations' : 'messages'}`
-    return b.stalled?.message || b.error?.message || (b.activityOnly ? 'WhatsApp • Partial. Message text coming soon!' : '')
+    return b.stalled?.message || b.error?.message || ''
   }
   // People you can message on Waffles: not you, not someone who only exists
   // on a bridge (WhatsApp, Slack…), and (for the menu) no DM with them yet.
@@ -516,9 +516,7 @@ export function mount(root, conn) {
       : `Get ${first || 'them'} on Waffles so your agents can talk to each other.`
     // Chats from other apps are read-only copies: reply in that app.
     const readOnly = !!n
-    // Windows: WhatsApp encrypts the words there, so a chat shows who wrote and when, and says so.
-    const activity = !!(n && S.bridges?.[n]?.activityOnly)
-    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 13)}</span><span>${esc((activity ? `Partial support on Windows. Message text coming soon! ` : '') + (readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
+    $('.bridge-line').innerHTML = n ? `<span class="net-ink-${esc(n)}">${netGlyph(n, 13)}</span><span>${esc((readOnly ? `Reply in ${netName(n)}. ` : '') + nudge)}</span>` : ''
     $('.bridge-line').hidden = !n
     $('.composer').hidden = readOnly
     const r = ui.replyTo && (S.messages[c.id] || []).find((m) => m.id === ui.replyTo)
@@ -615,7 +613,7 @@ export function mount(root, conn) {
     // Linux has no WhatsApp app, and its node says so (not_set_up): no row, rather than one that can't work.
     const waHere = wa.st === 'linked' || !(ui.noWhatsApp && onLinux())
     const providers = ui.canBridge ? `<div class="mn-k">Bring in your other chats</div>
-      ${waHere ? `<button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? esc(bridgeNote('whatsapp')) || `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : S.bridges?.whatsapp?.activityOnly ? 'Activity only on Windows (no message text)' : S.bridges?.whatsapp?.via === 'firefox' ? 'Uses WhatsApp Web in Firefox' : `Uses WhatsApp on ${THIS}`}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
+      ${waHere ? `<button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? esc(bridgeNote('whatsapp')) || `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : S.bridges?.whatsapp?.via === 'firefox' ? 'Uses WhatsApp Web in Firefox' : MAC === 'Mac' ? `Uses WhatsApp on ${THIS}` : `Uses WhatsApp on ${THIS}. Restarts it once to connect.`}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
       ${gp.menuLine('whatsapp')}
       <button class="mn-row" data-link="slack"><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? esc(bridgeNote('slack')) || `Reading ${esc(sl.account || 'your workspace')}` : S.bridges?.slack?.available ? `Uses Slack on ${THIS}` : 'Read-only, through a small app you add'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       ${gp.menuLine('slack')}
@@ -646,7 +644,7 @@ export function mount(root, conn) {
     const n = L.network
     const nm = netName(n)
     let body = ''
-    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${n === 'slack' ? 'Checking with Slack…' : isLocal(n) ? `Checking ${esc(nm)} on your ${MAC}…` : `Asking your ${MAC} for a code…`}</p></div>`
+    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${n === 'slack' ? 'Checking with Slack…' : n === 'whatsapp' && MAC !== 'Mac' && isLocal(n) && S.bridges?.whatsapp?.via !== 'firefox' ? 'Restarting WhatsApp once to read your messages. This takes about half a minute…' : isLocal(n) ? `Checking ${esc(nm)} on your ${MAC}…` : `Asking your ${MAC} for a code…`}</p></div>`
     else if (L.phase === 'slack') body = slackHTML(L)
     else if (L.phase === 'cli') {
       const e = S.bridges?.[n]?.error
