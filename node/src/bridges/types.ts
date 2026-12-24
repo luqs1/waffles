@@ -52,6 +52,7 @@ export type BridgeStatus = {
   // Only who wrote, when and where: the words can't be read here (WhatsApp on
   // Windows encrypts them). Each message's text says what kind it is ("[Photo]").
   activityOnly?: boolean
+  via?: 'firefox' // WhatsApp: read from WhatsApp Web in Firefox, not from the WhatsApp app
   note?: string | null // a standing line about this bridge, for the status and the UI
   // Discord: what the app's cache holds, by kind of chat (counts only).
   cache?: { chats: number; messages: number; dms: number; groups: number; channels: number; named: number; fetchedAt: number | null }
@@ -120,7 +121,7 @@ export interface Bridge {
   // person is done there.
   //
   // Email: `accounts` picks which of the owner's mail accounts to read (all by default).
-  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[] }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
+  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[]; capture?: string }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
   // `team` (Slack): only that workspace.
   unlink(opts?: { team?: string }): Promise<void>
   // Called for every inbound message; returns an unsubscribe function.

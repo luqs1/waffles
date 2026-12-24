@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'waffles-test-no-whatsapp')
+// Nor WhatsApp Web in the developer's own Firefox profiles.
+process.env.WAFFLES_FIREFOX_DIR = join(tmpdir(), 'waffles-test-no-firefox')
+delete process.env.WAFFLES_WA_WEB_DIR
 // The same for Apple Mail: tests that want email pass a fixture (`dataDir`).
 process.env.WAFFLES_MAIL_DIR ||= join(tmpdir(), 'waffles-test-no-mail')
 delete process.env.WAFFLES_EMAIL

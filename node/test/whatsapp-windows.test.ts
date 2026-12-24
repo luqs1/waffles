@@ -2,7 +2,7 @@
 // Windows (test/fake-wa-windows.ts). Who wrote, when, in which chat, unread
 // and archive; never words (the real app keeps them encrypted).
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
@@ -35,13 +35,40 @@ describe('reading WhatsApp for Windows', () => {
   })
 
   test('on Windows the local bridge is this one; the Mac and Linux are as before', () => {
-    expect(whatsappMode({}, {}, 'win32')).toBe('local')
-    expect(whatsappMode({}, {}, 'linux')).toBeNull()
+    const noFirefox = { WAFFLES_FIREFOX_DIR: process.env.WAFFLES_FIREFOX_DIR } // never the real profiles
+    expect(whatsappMode({}, noFirefox, 'win32')).toBe('local')
+    expect(whatsappMode({}, noFirefox, 'linux')).toBeNull()
     const home = mkdtempSync(join(tmpdir(), 'waffles-waw-mode-'))
     try {
       const b = createBridges({ home, platform: 'win32', whatsapp: { local: { dataDir: join(home, 'nowhere', 'IndexedDB') } } }).get('whatsapp')
       expect(b).toBeInstanceOf(WhatsAppWindowsBridge)
       expect(b!.current!()).toMatchObject({ mode: 'local', readOnly: true, activityOnly: true, note: ACTIVITY_NOTE, status: 'unlinked', available: false })
+    } finally { rmSync(home, { recursive: true, force: true }) }
+  })
+
+  test('on Windows, Firefox is read when the WhatsApp app has no data here', () => {
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-ff-'))
+    try {
+      const env = { LOCALAPPDATA: join(home, 'Local'), APPDATA: join(home, 'Roaming'), HOME: home }
+      expect(whatsappMode({}, env, 'win32')).toBe('local') // neither
+      const store = join(env.APPDATA, 'Mozilla', 'Firefox', 'Profiles', 'x.default-release', 'storage', 'default', 'https+++web.whatsapp.com')
+      mkdirSync(join(store, 'idb'), { recursive: true })
+      expect(whatsappMode({}, env, 'win32')).toBe('web') // Firefox only
+      const b = createBridges({ home, platform: 'win32', whatsapp: { mode: 'web', web: { dataDir: store } } }).get('whatsapp')
+      expect(b!.current!()).toMatchObject({ via: 'firefox', activityOnly: false, available: true })
+      const app = join(env.LOCALAPPDATA, 'Packages', '5319275A.WhatsAppDesktop_cv1g1gvanyjgm', 'LocalCache', 'EBWebView', 'Default', 'IndexedDB', 'https_web.whatsapp.com_0.indexeddb.leveldb')
+      mkdirSync(app, { recursive: true })
+      expect(whatsappMode({}, env, 'win32')).toBe('local') // both: the app
+    } finally { rmSync(home, { recursive: true, force: true }) }
+  })
+
+  test('on Linux, Firefox is read when it has WhatsApp Web data', () => {
+    const home = mkdtempSync(join(tmpdir(), 'waffles-waw-linux-'))
+    try {
+      const env = { HOME: home, APPDATA: join(home, 'Roaming') }
+      expect(whatsappMode({}, env, 'linux')).toBeNull()
+      mkdirSync(join(home, '.mozilla', 'firefox', 'x.default', 'storage', 'default', 'https+++web.whatsapp.com', 'idb'), { recursive: true })
+      expect(whatsappMode({}, env, 'linux')).toBe('web')
     } finally { rmSync(home, { recursive: true, force: true }) }
   })
 

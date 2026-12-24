@@ -53,6 +53,10 @@ export function defaultWindowsStoreDir(env = process.env): string {
 // Is this folder WhatsApp for Windows' (the IndexedDB folder, or its LevelDB folder)?
 export const isWindowsStore = (dir: string) => /\.leveldb[\\/]*$/i.test(dir) || /IndexedDB[\\/]*$/i.test(dir) || existsSync(join(dir, LEVELDB))
 
+// Is WhatsApp for Windows' data really on this computer? isWindowsStore goes by the
+// folder's name, and defaultWindowsStoreDir names one even when the app isn't installed.
+export const hasWindowsStore = (env = process.env) => existsSync(join(defaultWindowsStoreDir(env), LEVELDB))
+
 // What each kind of message is called. Kinds not here (group notices, call
 // logs, security notices, protocol messages) are left out, as on the Mac.
 const KINDS: Record<string, string> = {

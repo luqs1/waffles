@@ -191,7 +191,7 @@ function historyPart(h: { days: number; perChat: number; chats: number }) {
 function whatsappLines(s: any, full = false): string[] {
   if (!s || s.status === 'unlinked' || !s.status) return full ? [s?.error?.message ? `WhatsApp: not connected. ${s.error.message}` : 'WhatsApp: not connected.'] : []
   const out: string[] = []
-  const how = `reading the WhatsApp app on ${THIS} (reply in WhatsApp itself)`
+  const how = s.via === 'firefox' ? `reading WhatsApp Web in Firefox on ${THIS} (reply in WhatsApp itself)` : `reading the WhatsApp app on ${THIS} (reply in WhatsApp itself)`
   out.push(`WhatsApp: connected${s.account ? ` as ${s.account}` : ''}, ${how}`)
   // Windows: who wrote, when and where, but not the words (WhatsApp for Windows encrypts them).
   if (s.activityOnly) out.push(`  ${s.note || 'Activity only: no message text on this computer.'}`)
@@ -335,7 +335,7 @@ async function status() {
     const wa = s.bridges?.whatsapp
     if (wa && s.signedIn) for (const l of whatsappLines(await local.rpc('bridge', { op: 'status', network: 'whatsapp' }).catch(() => wa))) say(l)
     else if (wa?.available) say(`WhatsApp: found on ${THIS}; it starts coming in once you sign in (\`waffles login\`).`)
-    else if (wa?.available === false && isWindows()) say("WhatsApp: WhatsApp for Windows isn't on this computer. Once it is (and signed in), Waffles shows who wrote, when and where; not the words, which WhatsApp encrypts here.")
+    else if (wa?.available === false && isWindows()) say("WhatsApp: WhatsApp for Windows isn't on this computer. Once it is (and signed in), Waffles shows who wrote, when and where; not the words, which WhatsApp encrypts here. Or sign in to web.whatsapp.com in Firefox and restart Waffles.")
     const sl = s.bridges?.slack
     if (sl && s.signedIn) for (const l of slackLines(await local.rpc('bridge', { op: 'status', network: 'slack' }).catch(() => sl))) say(l)
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
