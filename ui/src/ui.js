@@ -1,6 +1,7 @@
 // The Waffles sidebar: people text people; your agent shows up only as a
 // chibi mark under a message it's handling. One render path for every host;
 // the layout (compact card, panel, fullscreen) follows the space we're given.
+import { grouped } from './grouped.js'
 import { helpers } from '../../shared/shapes.js'
 import { chibi } from '../../shared/chibi.js'
 import { NETWORKS, netGlyph, I } from './icons.js'
@@ -963,6 +964,14 @@ export function mount(root, conn) {
   }
 
   // ───────────── events from the backend ─────────────
+  // A history import sends hundreds of events at once: drawing for each one
+  // held up clicks and resizing for seconds. One drawing covers them all.
+  // Not between a press and its click, though: the click would land on a button that is gone.
+  let pressed = false
+  const release = () => setTimeout(() => { pressed = false }) // after the click itself
+  addEventListener('pointerdown', () => { pressed = true }, true)
+  for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, release, true)
+  const renderSoon = grouped((force) => renderAll(force), { held: () => pressed })
   let readTimer
   // ?chat= names a chat that may not be here yet (a group just joined, its
   // chat still on its way from the server): open it when it shows up.
@@ -990,10 +999,10 @@ export function mount(root, conn) {
     if ((ev.type === 'message' && ev.message.author === 'agent') || ev.type === 'assist') { loadDigest(); clearTimeout(digestLater); digestLater = setTimeout(() => loadDigest(true), 20_000) }
     if (ev.type === 'bridge' && ev.status === 'linked') linkDone(ev.network, ev.account)
     if (ev.type === 'offline' || ev.type === 'online') { ui.notice = ev.type === 'offline' ? ev.message : null; renderNotice() }
-    renderAll(ev.type === 'message' && ev.message.from === ME())
+    renderSoon(ev.type === 'message' && ev.message.from === ME())
   })
   conn.onHost(() => renderAll())
-  addEventListener('resize', () => renderAll())
+  addEventListener('resize', () => renderSoon())
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => renderAll())
 
   function renderNotice() {
