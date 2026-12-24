@@ -57,7 +57,7 @@ Locally the methods are `POST http://127.0.0.1:7790/rpc {method, params}` and `G
 | `react`, `mark_read` | as named |
 | `bridge` | `{op:'status'|'link'|'unlink', network:'whatsapp'|'slack'}`. `link` returns a QR code payload for WhatsApp |
 
-**UI data shapes** match `shared/sim.js` (chats with `transport`, messages, assists with `state/line/proposal/log`, `sees`) so the mockups' rendering carries over. Bridged chats carry `transport:'whatsapp'|'slack'` and the UI labels them unmistakably.
+**UI data shapes** match `shared/shapes.js` (chats with `transport`, messages, assists with `state/line/proposal/log`, `sees`) so the mockups' rendering carries over. Bridged chats carry `transport:'whatsapp'|'slack'` and the UI labels them unmistakably.
 
 ## Ports and paths
 - node local API: `127.0.0.1:7790`, or the next free port when something else holds it; the node writes the port it took to `~/.waffles/api.json`, and `/health` answers `{app:'Waffles', …}` so clients don't mistake another program for it

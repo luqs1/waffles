@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyEvent, createSim } from '../../shared/sim.js'
+import { applyEvent } from '../../shared/shapes.js'
+import { createSim } from '../../shared/sim.js'
 import { startApi } from '../src/api'
 import { login } from '../src/login'
 import { dmId, startNode, type WafflesNode } from '../src/node'
@@ -139,7 +140,7 @@ describe('messages, end to end', () => {
   })
 })
 
-describe('the UI shapes (shared/sim.js)', () => {
+describe('the UI shapes (shared/shapes.js)', () => {
   test('state has the sim snapshot shape, and sync events fold into it with applyEvent', async () => {
     const sim = createSim({ schedule: () => 0 }).snapshot('luqmaan')
     const s0 = await bob.rpc('state')

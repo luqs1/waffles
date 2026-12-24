@@ -1,7 +1,7 @@
 // The Waffles sidebar: people text people; your agent shows up only as a
 // chibi mark under a message it's handling. One render path for every host;
 // the layout (compact card, panel, fullscreen) follows the space we're given.
-import { helpers } from '../../shared/sim.js'
+import { helpers } from '../../shared/shapes.js'
 import { chibi } from '../../shared/chibi.js'
 import { NETWORKS, netGlyph, I } from './icons.js'
 import { WORDMARK } from './brand.js'
@@ -1258,7 +1258,7 @@ export function gateHTML(err = {}, { fatal = false } = {}) {
   // Which computer this is, in words (as in the main view: THIS there is local to it, so not in scope here).
   const MAC = machineWord()
   const THIS = `this ${MAC}`
-  const msg = String(err.message || err || '')
+  const msg = String(err.message || (typeof err === 'string' ? err : ''))
   const data = err.data || {}
   const signedOut = err.code === 'not_signed_in' || /not signed in/i.test(msg)
   const url = data.url || (msg.match(/https?:\/\/[^\s"'<>]+/) || [''])[0].replace(/[.,;:)]+$/, '')
@@ -1285,7 +1285,12 @@ export function gateHTML(err = {}, { fatal = false } = {}) {
       <p class="gate-hint dim">${/asleep/i.test(msg) ? `If it is running, your ${MAC} may be asleep or offline.` : 'Already running? It may be starting up.'}</p>
       ${waiting('Trying again')}`
   } else {
-    body = `<h2 class="gate-h">Something went wrong</h2><p class="gate-hint">${esc(msg || 'Waffles couldn’t start.')}</p><p class="gate-hint dim">Close and reopen this panel to try again.</p>`
+    // Fatal: say what happened and the one thing to do next.
+    const say = (h, what, next) => `<h2 class="gate-h">${h}</h2><p class="gate-hint">${what}</p><p class="gate-hint dim">${next}</p>`
+    if (err.code === 'no_host') body = say('Waffles couldn’t <em>open here</em>', 'The app showing this panel didn’t connect to it. Your chats are safe; they just can’t be shown yet.', `Close this panel and ask for Waffles again. If it keeps happening, quit and reopen the app, and check Waffles is running on ${THIS}.`)
+    else if (err.code === 'no_backend') body = say('Nothing to <em>show here</em>', 'This is the Waffles panel opened by itself, so it has no chats to load.', 'Open the Waffles app, or ask Claude, ChatGPT or Codex to open Waffles.')
+    else if (err.code === 'panel_stale') body = say('This panel needs <em>a fresh start</em>', 'Waffles no longer accepts it as yours. That usually means it has been open for a long time.', 'Close this panel and ask for Waffles again.')
+    else body = say('Waffles couldn’t <em>load your chats</em>', `Waffles on ${THIS} answered with an error${msg ? `: “${esc(msg.replace(/[.\s]+$/, ''))}”.` : '.'}`, 'Close this panel and ask for Waffles again. If it keeps happening, quit and reopen the Waffles app.')
   }
   return `<div class="gate"><div class="gate-in">
     <h1 class="gate-t" aria-label="Waffles">${WORDMARK}</h1>

@@ -1,9 +1,9 @@
 // The Waffles node: one person's messages, on their own Mac.
 //
-// It keeps the chat world in SQLite in the same shapes shared/sim.js uses
+// It keeps the chat world in SQLite in the same shapes shared/shapes.js uses
 // (users, chats with `sees` and `unread`, messages, assists), and emits the
 // same UI events (message, message_update, assist, chat_update, presence…)
-// stamped with a `seq`, so a sidebar folds them in with sim.js's applyEvent.
+// stamped with a `seq`, so a sidebar folds them in with shapes.js's applyEvent.
 //
 // Messages travel as *wire events* (docs/protocol.md):
 //   {v:0, kind:'message'|'reaction'|'read'|'typing'|'sees', chat:{id,kind,members,title?},
@@ -18,7 +18,7 @@
 
 import { normName, overlayView, readOverlay, type ChatLike } from './overlay'
 import { randomUUID } from 'node:crypto'
-import { BRIDGES, HARNESSES } from '../../shared/sim.js'
+import { BRIDGES, HARNESSES } from '../../shared/shapes.js'
 import { redactBatch } from './redact'
 import { nodeChats, ChoiceError } from './chat-choice'
 import { createBridges, NETWORKS, notSetUp, type BridgeBatch, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
@@ -55,7 +55,7 @@ import { applyChatState, clearsHere, unreadTotals } from './unread'
 export type CallFrom = { person: boolean; panel?: boolean }
 
 // The one version number: every build reads it from here. Raise it in each release of the desktop apps.
-export const VERSION = '0.2.4'
+export const VERSION = '0.2.5'
 
 // An RPC failure with a code the UI and MCP can show as-is.
 export class RpcError extends Error {
@@ -222,7 +222,7 @@ export async function startNode(opts: NodeOpts) {
   }
 
   // ── People ────────────────────────────────────────────────────────────
-  // A user in sim.js's shape: {id, name, handle, color, agent, harness, status, bridge}.
+  // A user in shapes.js's shape: {id, name, handle, color, agent, harness, status, bridge}.
   function toUser(u: User, prev?: Json): Json {
     const mine = u.id === me()
     return {
@@ -459,7 +459,7 @@ export async function startNode(opts: NodeOpts) {
   }
 
   // ── Messages ──────────────────────────────────────────────────────────
-  // A wire 'message' event as a sim.js message.
+  // A wire 'message' event as a shapes.js message.
   const toMessage = (ev: WireEvent, chat: Json): Json => ({
     id: ev.id,
     chatId: chat.id,
@@ -508,7 +508,7 @@ export async function startNode(opts: NodeOpts) {
         // Agent-stream messages are for agents: no unread, no reordering for people.
         if (m.author === 'agent') { saveChat(chat, 0, false); emit({ type: 'message', chatId: chat.id, message: m }); return true }
         if (ev.from !== myId) chat.unread = { ...chat.unread, [myId]: (chat.unread?.[myId] || 0) + 1 }
-        // sim.js's applyEvent bumps unread itself on 'message', so no chat_update here.
+        // shapes.js's applyEvent bumps unread itself on 'message', so no chat_update here.
         saveChat(chat, ev.ts, false)
         emit({ type: 'message', chatId: chat.id, message: m })
         return true
@@ -1098,7 +1098,7 @@ export async function startNode(opts: NodeOpts) {
 
   // ── RPC methods ───────────────────────────────────────────────────────
   const methods: Record<string, (p: Json) => unknown> = {
-    // Everything the sidebar needs to draw itself (sim.js snapshot shape).
+    // Everything the sidebar needs to draw itself (shapes.js snapshot shape).
     // `lite` is for accounts with hundreds of chats: every chat is listed,
     // but only the most recent ones come with their messages (the rest with
     // just the last one, for the preview), big bridged groups with a few of

@@ -1,6 +1,6 @@
 // The node's memory: one SQLite file (node.db).
 //
-// Rows hold the UI shapes from shared/sim.js as JSON, so a snapshot is just
+// Rows hold the UI shapes from shared/shapes.js as JSON, so a snapshot is just
 // "read them back": users, chats (with `sees` and `unread` inside), messages
 // and assists. `events` is the UI event log; its rowid is `seq`, which is
 // what `sync {since}` pages through. `devices` caches who can receive our

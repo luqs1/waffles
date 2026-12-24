@@ -1,6 +1,6 @@
 // The client-side state every adapter feeds: one normalised snapshot plus the
-// same event reducer the sim uses, with the few extra events the node sends.
-import { applyEvent, HARNESSES, BRIDGES } from '../../shared/sim.js'
+// same event reducer the node's events are written for, with the few extra events the node sends.
+import { applyEvent, HARNESSES, BRIDGES } from '../../shared/shapes.js'
 
 // Two streams: people see people's messages only. Agent-to-agent messages
 // (author: 'agent') are for agents; a person hears about them from their own agent.
