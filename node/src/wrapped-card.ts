@@ -3,7 +3,7 @@
 // come from contacts' names or an agent, so all of them are escaped.
 // The classes and --i are for the story's entrance; a saved picture has no use for them.
 
-import { WORDMARK } from '../../ui/src/brand.js'
+import { WORDMARK } from '../../shared/brand.js'
 
 // The wordmark, inside a card: its own ids (the page has one too), the ink of the card, and
 // where its strokes cross, the card's colour.

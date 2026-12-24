@@ -394,7 +394,7 @@ final class CoverView: NSView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    // The soft wordmark (Resources/Wordmark.png, from ui/src/brand.js); the name in Helvetica Neue if it's missing.
+    // The soft wordmark (Resources/Wordmark.png, from shared/brand.js); the name in Helvetica Neue if it's missing.
     let mark: NSView
     if let wm = Bundle.main.image(forResource: "Wordmark") {
       let w: CGFloat = 148, h = (148 * wm.size.height / max(wm.size.width, 1)).rounded()
