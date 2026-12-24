@@ -48,3 +48,13 @@ test('settings: a switch asks for the other value, and the update row fits what 
   expect(settingsHTML(state({ phase: 'ready', version: '0.3.0' }))).toContain('data-desktop="install"')
   expect(settingsHTML(state({ phase: 'failed', message: 'No <b>net</b>' }))).toContain('No &lt;b&gt;net&lt;/b&gt;')
 })
+
+test('in the Windows app: the same, through WebView2, and a row for what it can’t do yet has no switch', () => {
+  const sent = []
+  const win = { chrome: { webview: { postMessage: (m) => sent.push(m) } } }
+  connectDesktop(win, () => {}).do('check')
+  expect(sent).toEqual([{ op: 'hello' }, { op: 'do', id: 'check' }])
+  const html = settingsHTML(state({ phase: 'idle' }, { switches: [{ id: 'overlay:slack', label: 'Slack', sub: true, soon: 'Not on Windows yet' }] }))
+  expect(html).toContain('Not on Windows yet')
+  expect(html).not.toContain('role="switch"')
+})

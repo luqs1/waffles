@@ -24,7 +24,7 @@ import { nodeChats, ChoiceError } from './chat-choice'
 import { createBridges, NETWORKS, notSetUp, type BridgeBatch, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
 import { createConnection, type Frame } from './conn'
 import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEvent, verifyEvent, type Envelope } from './crypto'
-import { basename, join as joinPath, resolve, sep } from 'node:path'
+import { basename, dirname, join as joinPath, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -37,6 +37,8 @@ import { serverApi, type ServerDevice } from './server-api'
 import { openStore, type Device, type Json } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
+import { AI_APPS, aiAppsStatus, connectAiApp, type AiApp } from './ai-apps'
+import { defaultHome } from './identity'
 import { createRuntime, AgentError, type Runtime } from './agent/runtime'
 import { isContextSharingMode, JEV_ORIGIN } from './context-sharing/gate'
 import { isCategory } from './context-sharing/types'
@@ -1926,6 +1928,18 @@ export async function startNode(opts: NodeOpts) {
       needMe()
       const u = resolvePerson(p.user)
       try { return runtime.setShare(u.id, p.level) } catch (e) { if (e instanceof AgentError) throw new RpcError(e.code, e.message); throw e }
+    },
+
+    // The AI apps on this computer that can use Waffles, and adding it to one (ai-apps.ts): the
+    // Windows app's setup. Only the installed Waffles does this: the entry names its own file.
+    async ai_apps(p) {
+      if (process.platform !== 'win32' || !/[\\/]wafflesd?\.exe$/i.test(process.execPath) || resolve(home) !== resolve(defaultHome())) throw new RpcError('not_supported', 'Only the installed Waffles for Windows does this.')
+      const o = { home: homedir(), exe: joinPath(dirname(process.execPath), 'waffles.exe'), env: process.env }
+      const op = String(p.op || 'status')
+      if (op === 'status') return { apps: aiAppsStatus(o) }
+      const app = String(p.app || '') as AiApp
+      if (op !== 'connect' || !AI_APPS.includes(app)) throw new RpcError('bad_request', `op: status, or connect with app: ${AI_APPS.join(', ')}`)
+      try { return await connectAiApp(app, o) } catch (e) { throw new RpcError('ai_app_failed', (e as Error).message) }
     },
 
     // waffles_settings (agent/settings.ts): the person's settings, for their

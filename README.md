@@ -64,7 +64,7 @@ Browser tabs and cloud API connections are outside this table.
 | Local MCP server and CLI | Yes | Yes | Yes |
 | Chat overlays | [WhatsApp, Slack, Discord and Teams](node/mac-app/Sources/Overlay.swift) | [WhatsApp only](node/win-app/WinOverlay.cs) | No |
 
-On Mac and Windows, review local capture and usage sharing, then create an account or sign in. Windows shows the available desktop apps after sign-in. On either platform, connect your AI and check the CLI from the menu bar or system tray.
+On Mac, review local capture and usage sharing, create an account or sign in, then connect your AI from the menu bar. On Windows, choose whether to share usage data and sign in; the window then connects your chat apps, Claude Desktop, Claude Code and Codex with a button each. **Connect apps and AI…** in the system tray opens those pages again.
 
 ### Waffles Wrapped
 

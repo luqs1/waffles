@@ -1,6 +1,7 @@
 // Builds the sidebar into single self-contained HTML files (MCP App resources
 // must be one document): inlines the bundled JS and the CSS.
 //   dist/sidebar.html  what people get (src/main.js): window.__WAFFLES__ → local, in a frame → mcp-app
+//   dist/setup.html    the Windows app's first-run screens (src/setup.js), built into WafflesApp.exe
 //   dist/dev.html      for development (src/dev.js): the demo, a made-up world from shared/sim.js
 // The demo is in dev.html only; this fails if any of it reaches sidebar.html.
 import { mkdir } from 'node:fs/promises'
@@ -47,7 +48,14 @@ const page = (js: string) =>
     .replace('/*WAFFLES_CSS*/', () => css)
     .replace('/*WAFFLES_JS*/', () => js)
 
+// Setup has its own small stylesheet and no font files: Windows has Georgia. Nothing in it may
+// load from anywhere, and it talks only to the app (its CSP).
+const setup = (await Bun.file(`${dir}/src/setup.html`).text())
+  .replace('/*SETUP_CSS*/', await Bun.file(`${dir}/src/setup.css`).text())
+  .replace('/*SETUP_JS*/', await bundle('setup-page.js').then((js) => js.replaceAll('$', '$$$$')))
+
 await mkdir(`${dir}/dist`, { recursive: true })
+await Bun.write(`${dir}/dist/setup.html`, setup)
 await Bun.write(`${dir}/dist/sidebar.html`, page(js))
 await Bun.write(`${dir}/dist/dev.html`, page(devJs))
 const kb = (s: string) => `${(new TextEncoder().encode(s).length / 1024).toFixed(0)} KB`

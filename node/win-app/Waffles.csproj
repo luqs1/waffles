@@ -23,6 +23,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Waffles.ico" LogicalName="Waffles.ico" />
+    <!-- The first-run screens, built from ../../ui by ../build.sh. -->
+    <EmbeddedResource Include="setup.html" LogicalName="setup.html" />
     <Compile Remove="setup/**" />
     <EmbeddedResource Remove="setup/**" />
   </ItemGroup>

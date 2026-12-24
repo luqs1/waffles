@@ -14,7 +14,9 @@ Status, 2026-12-17. Everything below was checked in a throwaway Windows 11 VM (E
   - It runs `waffles.exe daemon` as its child, with the window hidden and output appended to `daemon.log`. If the node stops, it restarts it after 2 s, doubling up to 30 s.
   - It passes the node the settings saved in `service.json`.
   - It has a tray icon whose menu shows sign-in, connection and WhatsApp status, plus Open, Start at login and Quit.
-  - Its window shows the node's own page in WebView2. Links to other sites open in the browser.
+  - Its window shows the node's own page in WebView2. Links to other sites open in the browser. The page's gear has the app's settings.
+  - The first run's setup is shown in the same window: Welcome before sign-in, then Connect your apps and Connect your AI. It is one page (`ui/src/setup.js`) built into `WafflesApp.exe`; it has no token and asks the app for each thing (`Onboarding.cs`). Adding Waffles to an AI app is `node/src/ai-apps.ts`.
+  - Without the WebView2 runtime, Waffles opens in the browser and offers Microsoft's download. Usage sharing then stays off, because nobody was asked.
   - One copy runs per `WAFFLES_HOME`. Opening it again shows the window of the copy already running.
   - It writes its pid to `app.json`, so `waffles service stop` and `waffles service uninstall` can find it.
   - Windows 11 puts new tray icons behind the ^ overflow arrow until the user pins them.

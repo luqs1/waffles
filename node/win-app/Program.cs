@@ -11,7 +11,9 @@
 //     update automatically, version, check for updates, about); Quit, which asks.
 //   - Updates itself from the server's waffles-windows.json (class Updater).
 //   - A window: the node's own page (http://127.0.0.1:<port>/) in WebView2.
-//     Links elsewhere open in the browser. Closing it leaves the tray icon.
+//     Links elsewhere open in the browser. Closing it leaves the tray icon. The first run's
+//     setup is shown in it too (Onboarding.cs), and the page's gear has the menu's settings.
+//     Without the WebView2 runtime the same page opens in the browser.
 //
 // Started at login by the Run entry `waffles service install` writes when this
 // exe sits beside waffles.exe: `WafflesApp.exe --background` (no window at first).
@@ -77,6 +79,16 @@ namespace Waffles {
       var res = await (slow ? patient : http).SendAsync(req).ConfigureAwait(false);
       var j = json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
       return j != null && j.TryGetValue("result", out var r) ? r : null;
+    }
+    // The same, with what went wrong in the node's own words.
+    public async Task<(System.Collections.Generic.Dictionary<string, object>, string)> AskAsync(string baseUrl, string method, object prms, bool slow) {
+      var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/rpc") { Content = new StringContent(json.Serialize(new { method, @params = prms }), Encoding.UTF8, "application/json") };
+      req.Headers.Add("x-waffles-token", File.ReadAllText(Path.Combine(Config.Home, "local-token")).Trim());
+      var res = await (slow ? patient : http).SendAsync(req).ConfigureAwait(false);
+      var j = json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false)) as System.Collections.Generic.Dictionary<string, object>;
+      if (j != null && j.TryGetValue("result", out var r)) return (r as System.Collections.Generic.Dictionary<string, object>, null);
+      var e = j != null && j.TryGetValue("error", out var x) ? x as System.Collections.Generic.Dictionary<string, object> : null;
+      return (null, e != null && e.TryGetValue("message", out var m) ? m as string : "That didn’t work. Try again.");
     }
     // The sidebar opens only with the token or a one-time code (node/src/api.ts): ask for a code
     // (POST /open). null from a node before that; the page it serves then still works.
@@ -154,20 +166,45 @@ namespace Waffles {
       Icon = App.MakeIcon(32);
       ClientSize = new Size(1100, 760);
       MinimumSize = new Size(560, 420);
+      // On a small screen, no bigger than what the taskbar leaves: the setup's switches are at the bottom.
+      var room = Screen.PrimaryScreen.WorkingArea.Size;
+      Size = new Size(Math.Min(Width, room.Width), Math.Min(Height, room.Height));
       StartPosition = FormStartPosition.CenterScreen;
       Controls.Add(web);
       FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
     }
     Task starting;
+    Setup setup; // while its pages are shown; null for the node's page
+    public bool InSetup => setup != null;
+    // A message from the node's page (ui/src/desktop.js).
+    public Action<Dictionary<string, object>> FromPage = m => { };
+    readonly JavaScriptSerializer json = new JavaScriptSerializer();
     async Task StartBrowser() {
       // The browser's own data lives with Waffles's, not beside the exe.
       var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "waffles", "WebView2"));
       await web.EnsureCoreWebView2Async(env);
-      // Anything that isn't the node's page opens in the browser.
+      // Anything that isn't the node's page opens in the browser. (Setup is a data: page: NavigateToString.)
       web.CoreWebView2.NewWindowRequested += (s, e) => { e.Handled = true; App.OpenInBrowser(e.Uri); };
-      web.CoreWebView2.NavigationStarting += (s, e) => { if (!e.Uri.StartsWith(loaded)) { e.Cancel = true; App.OpenInBrowser(e.Uri); } };
+      web.CoreWebView2.NavigationStarting += (s, e) => {
+        if (InSetup ? e.Uri.StartsWith("data:text/html") || e.Uri == "about:blank" : loaded.Length > 0 && e.Uri.StartsWith(loaded)) return;
+        e.Cancel = true;
+        if (e.Uri.StartsWith("http")) App.OpenInBrowser(e.Uri);
+      };
+      // Each page is heard only while it is the one shown.
+      web.CoreWebView2.WebMessageReceived += async (s, e) => {
+        try {
+          if (!(json.DeserializeObject(e.WebMessageAsJson) is Dictionary<string, object> m)) return;
+          if (InSetup) { if (e.Source == "about:blank") await setup.Handle(m); }
+          else if (loaded.Length > 0 && e.Source.StartsWith(loaded)) FromPage(m);
+        } catch { }
+      };
     }
-    public async Task ShowPage(string baseUrl) {
+    // Call a function the page put on `window`, if it is there.
+    public void Tell(string function, object arg) {
+      if (IsDisposed || web.CoreWebView2 == null) return;
+      try { _ = web.CoreWebView2.ExecuteScriptAsync($"window.{function}?.({json.Serialize(arg)})"); } catch { }
+    }
+    public async Task Present() {
       if (!Visible) Show();
       if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
       // Started hidden (the Run entry, or `waffles service install`, which starts us with no window):
@@ -181,6 +218,16 @@ namespace Waffles {
       // different CoreWebView2Environment").
       if (starting == null || starting.IsFaulted) starting = StartBrowser();
       await starting;
+    }
+    public async Task ShowSetup(Setup s) {
+      await Present();
+      setup = s; loaded = "";
+      web.CoreWebView2.NavigateToString(Setup.Html);
+    }
+    public void EndSetup() { setup = null; loaded = ""; }
+    public async Task ShowPage(string baseUrl) {
+      await Present();
+      if (InSetup) return; // still on it: Continue or Open Waffles moves on
       // WAFFLES_WINDOW_URL: another page in the same window, for checks (docs/windows.md: reading WebView2's files while it runs).
       var page = Environment.GetEnvironmentVariable("WAFFLES_WINDOW_URL") is string u && u.Length > 0 ? u : baseUrl != null ? baseUrl + "/" : null;
       if (page != null && loaded != page) {
@@ -282,17 +329,100 @@ namespace Waffles {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 5000 };
     readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 60000 };
     MainWindow window;
-    SetupWindow setup;
     bool first = SetupState.First;
-    void ShowSetup(bool sources) {
-      if (setup != null && !setup.IsDisposed) { setup.Present(); return; }
-      if (sources && last?.SignedIn != true) { OpenWindow(); return; }
-      setup = new SetupWindow(api, sources ? last.Base : null, first, () => {
-        if (first) { first = false; OpenWindow(); }
-      });
-      setup.Present();
-      if (sources) SetupState.Dismiss();
+    bool noWebView; // told once per run
+
+    MainWindow Window() {
+      if (window == null || window.IsDisposed) window = new MainWindow { FromPage = FromPage };
+      return window;
     }
+    // Setup's pages: Welcome on the first run, or Connect your apps and your AI once signed in.
+    async void ShowSetup() {
+      var w = Window();
+      bool welcome = first;
+      if (!welcome && last?.SignedIn != true) { OpenWindow(); return; }
+      try {
+        if (w.InSetup) { await w.Present(); return; }
+        await w.ShowSetup(new Setup(api, async () => last ?? await api.HealthAsync(), welcome, m => w.Tell("wafflesSetup", m), () => {
+          if (welcome) first = false; else SetupState.Dismiss();
+          w.EndSetup();
+          OpenWindow();
+        }));
+      } catch (Exception) { WithoutWebView(); }
+    }
+    // No WebView2 runtime (it comes with Windows 11, not with every Windows 10): Waffles' page opens
+    // in the browser instead, where + connects apps. Nobody was asked about usage data, so none is shared.
+    async void WithoutWebView() {
+      window?.Hide();
+      if (first) {
+        try { SetupState.Begin(false); } catch { }
+        SetupState.Dismiss();
+        first = false;
+      }
+      var h = await api.HealthAsync();
+      for (int i = 0; h == null && !paused && i < 20; i++) { await Task.Delay(1000); h = await api.HealthAsync(); }
+      if (h != null) App.OpenInBrowser(await LocalApi.OpenUrlAsync(h.Base) ?? h.Base + "/");
+      if (noWebView) return;
+      noWebView = true;
+      if (MessageBox.Show("Waffles is open in your browser. For its own window, this PC needs Microsoft’s free WebView2 Runtime.\n\nGet it from Microsoft now?", "Waffles", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        OpenInBrowser("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+    }
+
+    // ── The same things in the window (ui/src/desktop.js), as the Mac app does ──
+    object DesktopState() {
+      object update;
+      switch (updater.State) {
+        case Updater.Phase.Checking: update = new { phase = "checking" }; break;
+        case Updater.Phase.UpToDate: update = new { phase = "current" }; break;
+        case Updater.Phase.Downloading: update = new { phase = "downloading", version = updater.Version }; break;
+        case Updater.Phase.Ready: update = new { phase = "ready", version = updater.Version }; break;
+        case Updater.Phase.Failed: update = new { phase = "failed", message = "Couldn’t check for updates: " + updater.Error }; break;
+        default: update = new { phase = "idle" }; break;
+      }
+      var switches = new List<object>();
+      if (Agent != null) switches.Add(new { id = "agent", label = "Always-on agent", note = "Answers other people's agents while you're away", on = AgentOn });
+      switches.Add(new { id = "overlay", label = "Overlay", note = "What your agents are doing, next to the chat you have open", on = SetupState.Overlay });
+      if (SetupState.Overlay) {
+        switches.Add(new { id = "overlay:whatsapp", label = "WhatsApp", on = OverlayOnWhatsApp, sub = true });
+        foreach (var name in new[] { "Slack", "Discord", "Teams" }) switches.Add(new { id = "overlay:" + name.ToLowerInvariant(), label = name, sub = true, soon = "Not on Windows yet" });
+      }
+      switches.Add(new { id = "autoUpdate", label = "Update automatically", on = Updater.Automatic });
+      switches.Add(new { id = "login", label = "Start at login", on = StartsAtLogin() });
+      if (Config.IsDefaultHome) switches.Add(new { id = "usage", label = "Share usage data", note = "Never your messages", on = SetupState.Sharing });
+      var buttons = new List<object>();
+      if (Config.IsDefaultHome && last?.SignedIn == true) buttons.Add(new { id = "connect", label = "Connect apps and AI…" });
+      // No Pause here: it stops the page too, and only the tray could bring it back.
+      return new { version = AppVersion, build = Updater.Installed() is Dictionary<string, object> i && i.TryGetValue("build", out var b) ? Convert.ToString(b) : "unknown", update, switches, buttons };
+    }
+    bool AgentOn => Agent != null && Agent.TryGetValue("on", out var on) && Equals(on, true);
+    static bool OverlayOnWhatsApp => !(SetupState.OverlayApps().TryGetValue("whatsapp", out var on) && Equals(on, false));
+    // A press in the page. Each switch says which way it should be, so a second press can't undo the first.
+    void FromPage(Dictionary<string, object> m) {
+      var id = Get<string>(m, "id");
+      bool on = m.TryGetValue("on", out var v) && Equals(v, true);
+      switch (Get<string>(m, "op")) {
+        case "set":
+          switch (id) {
+            case "agent": if (AgentOn != on) ToggleAgent(); break;
+            case "overlay": SetupState.SetOverlay(null, on); break;
+            case "overlay:whatsapp": SetupState.SetOverlay("whatsapp", on); break;
+            case "autoUpdate": Updater.Automatic = on; break;
+            case "login": if (StartsAtLogin() != on) ToggleLogin(); break;
+            case "usage": try { SetupState.Share(on); } catch { } break;
+          }
+          break;
+        case "do":
+          switch (id) {
+            case "install": updater.Apply(); break;
+            case "check": _ = updater.Check(true); break;
+            case "connect": ShowSetup(); return;
+          }
+          break;
+      }
+      TellPage();
+    }
+    void TellPage() { if (window != null && !window.IsDisposed && !window.InSetup) window.Tell("wafflesDesktop", DesktopState()); }
+
     Health last;
     Dictionary<string, object> status, whatsapp;
     bool paused;
@@ -312,8 +442,9 @@ namespace Waffles {
       node.Start(SomeoneElsesNode);
       timer.Tick += async (s, e) => await Refresh();
       timer.Start();
-      updater.Quiet = () => (window == null || window.IsDisposed || !window.Visible) && (setup == null || setup.IsDisposed);
-      updater.Changed = () => { };
+      updater.Quiet = () => window == null || window.IsDisposed || !window.Visible;
+      var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+      updater.Changed = () => ui.Post(_ => TellPage(), null);
       updates.Tick += async (s, e) => { updates.Interval = 6 * 3600 * 1000; await updater.Check(false); };
       updates.Start();
       // Another copy was opened: show our window.
@@ -338,7 +469,8 @@ namespace Waffles {
       try { whatsapp = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" }) as Dictionary<string, object>; } catch { whatsapp = null; }
       tray.Text = h.Connected ? "Waffles: connected" : "Waffles";
       PromoteTrayIconOnce();
-      if (!first && h.SignedIn && window?.Visible == true && SetupState.Offer && (setup == null || setup.IsDisposed)) ShowSetup(true);
+      TellPage();
+      if (!first && h.SignedIn && window?.Visible == true && !window.InSetup && SetupState.Offer) ShowSetup();
     }
 
     static T Get<T>(Dictionary<string, object> d, string k) where T : class => d != null && d.TryGetValue(k, out var v) ? v as T : null;
@@ -399,10 +531,7 @@ namespace Waffles {
       menu.Items.Add(new ToolStripSeparator());
       if (NotePending()) Add(menu, "Updated: see what changed", ShowNote);
       if (updater.State == Updater.Phase.Ready) Add(menu, $"Restart to update to Waffles {updater.Version} ({updater.Build})", updater.Apply);
-      if (Config.IsDefaultHome) {
-        Add(menu, "Local capture and usage…", () => ShowSetup(false));
-        if (last?.SignedIn == true) Add(menu, "Connect apps and AI…", () => ShowSetup(true));
-      }
+      if (Config.IsDefaultHome && last?.SignedIn == true) Add(menu, "Connect apps and AI…", ShowSetup);
       Add(menu, "Open Waffles", OpenWindow).Font = new Font(menu.Font, FontStyle.Bold);
       // In December and January (node/src/wrapped.ts, inSeason).
       if (DateTime.Now.Month == 12 || DateTime.Now.Month == 1) Add(menu, "Your year on WhatsApp…", ShowYear, enabled: !paused);
@@ -418,6 +547,9 @@ namespace Waffles {
       var more = settings.DropDown;
       var name = Get<string>(Get<Dictionary<string, object>>(status, "user"), "name");
       if (name != null) Add(more, "Signed in as " + name);
+      Add(more, "Overlay", () => SetupState.SetOverlay(null, !SetupState.Overlay), on: SetupState.Overlay);
+      if (SetupState.Overlay) Add(more, "    On WhatsApp", () => SetupState.SetOverlay("whatsapp", !OverlayOnWhatsApp), on: OverlayOnWhatsApp);
+      if (Config.IsDefaultHome && !first) Add(more, "Share usage data", () => { try { SetupState.Share(!SetupState.Sharing); } catch { } }, on: SetupState.Sharing);
       Add(more, "Start at login", ToggleLogin, on: StartsAtLogin());
       Add(more, "Update automatically", () => Updater.Automatic = !Updater.Automatic, on: Updater.Automatic);
       more.Items.Add(new ToolStripSeparator());
@@ -477,11 +609,13 @@ namespace Waffles {
 
     async void OpenWindow() => await OpenWindowAsync();
     async Task OpenWindowAsync() {
-      if (first) { ShowSetup(false); return; }
-      if (window == null || window.IsDisposed) window = new MainWindow();
+      if (first) { ShowSetup(); return; }
+      var w = Window();
       var h = last ?? await api.HealthAsync();
-      try { await window.ShowPage(h?.Base); } catch (Exception ex) { MessageBox.Show("Waffles can't show its window: " + ex.Message + "\n\nThe WebView2 Runtime may be missing: https://go.microsoft.com/fwlink/p/?LinkId=2124703", "Waffles"); }
-      if (h == null) { await Task.Delay(1500); var again = await api.HealthAsync(); if (again != null) await window.ShowPage(again.Base); }
+      try {
+        await w.ShowPage(h?.Base);
+        if (h == null) { await Task.Delay(1500); var again = await api.HealthAsync(); if (again != null) await w.ShowPage(again.Base); }
+      } catch (Exception) { WithoutWebView(); }
     }
 
     // `waffles service install|uninstall`, quietly: it writes or removes the Run entry and leaves what runs alone.

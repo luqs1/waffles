@@ -53,6 +53,9 @@ case "$ONLY" in all | windows)
   # and dist/Waffles-setup.exe. Needs the .NET SDK here, or on WAFFLES_WIN_BUILD_HOST (an ssh host
   # that has it; the sources and waffles.exe are copied there and the results back).
   APP=""
+  # The app's first-run screens, inside it (win-app/Waffles.csproj).
+  [ -f ../ui/dist/setup.html ] || { echo "ui/dist/setup.html is missing: build the UI first (cd ui && bun build.ts)" >&2; exit 1; }
+  cp ../ui/dist/setup.html win-app/setup.html
   rm -rf dist/win-app dist/waffles-windows-app.zip dist/Waffles-setup.exe
   if command -v dotnet >/dev/null 2>&1; then
     sh win-app/build.sh >/dev/null

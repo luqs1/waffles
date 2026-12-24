@@ -56,10 +56,13 @@ test('connect() throws when the MCP host fails, and when the page has no backend
 
 test('the panel people get has none of the demo in it; the dev page has all of it', async () => {
   const { DEMO_MARKS, demoIn } = await import('../demo-marks.ts')
+  // In a process of its own: Bun's bundler reuses the handles of files this one has already loaded,
+  // which are closed by then (EBADF) when node_modules is a symlink, as in the check runner's copy.
   const bundle = async (entry) => {
-    const out = await Bun.build({ entrypoints: [`${import.meta.dir}/../src/${entry}`], target: 'browser', format: 'esm', minify: true, splitting: false })
-    expect(out.success).toBe(true)
-    return out.outputs[0].text()
+    const p = Bun.spawn([process.execPath, 'build', `${import.meta.dir}/../src/${entry}`, '--target=browser', '--format=esm', '--minify'], { stdout: 'pipe', stderr: 'pipe' })
+    const [js, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    expect(p.exitCode, err).toBe(0)
+    return js
   }
   expect(demoIn(await bundle('main.js'))).toEqual([])
   expect(demoIn(await bundle('dev.js'))).toEqual(DEMO_MARKS)
