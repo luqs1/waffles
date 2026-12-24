@@ -17,12 +17,12 @@ export function onLinux(ua = globalThis.navigator?.userAgent || '') {
 
 const NAME = { teams: 'Teams', email: 'Email', discord: 'Discord' }
 const APP = { teams: 'Teams', email: 'Mail', discord: 'Discord' }
-// Where a source that this window can't connect is connected instead.
-export const CLI = { teams: 'waffles teams link', email: 'waffles email connect gmail', discord: 'waffles discord link' }
 
-// { title, note, linked, here } or null for no row. `here`: connecting is one
-// click in this window (the app's own copy on this computer); otherwise the
-// row points at the terminal command.
+// { title, note, linked, here, browser } or null for no row. Every row connects from
+// this window. `here`: a click asks the node to connect (it answers with what is
+// missing if the app isn't on this computer). `browser`: connecting is a sign-in
+// page the window opens (Teams through Microsoft, Gmail). Neither: only the
+// desktop app can connect it, and the card says so.
 export function sourceRow(n, b, { THIS = 'this Mac', note = '' } = {}) {
   if (!b || (!b.mode && (b.status || 'unlinked') === 'unlinked')) return null
   const name = NAME[n] || n
@@ -32,9 +32,11 @@ export function sourceRow(n, b, { THIS = 'this Mac', note = '' } = {}) {
     const who = (n === 'discord' ? b.accountName : b.account) || (Array.isArray(b.accounts) ? b.accounts.filter((a) => a.on).map((a) => a.address || a.id).join(', ') : '')
     return { title: name, linked: true, here: true, note: note || (who ? `Reading ${who}` : 'Connected') }
   }
-  if (st === 'linking') return { title: `Connect ${name}`, linked: false, here: false, note: 'Waiting for you to finish signing in' }
+  const browser = b.mode !== 'local' || (n === 'email' && !b.available)
+  if (st === 'linking') return { title: `Connect ${name}`, linked: false, here: true, browser, note: 'Waiting for you to finish signing in' }
   // On a Mac, only Waffles for Mac reads other apps: say so rather than offer a click that fails.
   if (/_needs_(app|access)$/.test(String(b.error?.code || b.problem || ''))) return { title: `Connect ${name}`, linked: false, here: false, note: THIS === 'this Mac' ? 'Needs Waffles for Mac' : 'Needs the Waffles app' }
-  if (b.mode === 'local' && b.available) return { title: `Connect ${name}`, linked: false, here: true, note: `Uses ${APP[n] || name} on ${THIS}` }
-  return { title: `Connect ${name}`, linked: false, here: false, note: n === 'email' ? 'Gmail: from a terminal' : 'Sign in from a terminal' }
+  if (browser) return { title: `Connect ${name}`, linked: false, here: true, browser: true, note: n === 'email' ? 'Sign in with Google' : 'Sign in with Microsoft' }
+  if (b.available) return { title: `Connect ${name}`, linked: false, here: true, note: `Uses ${APP[n] || name} on ${THIS}` }
+  return { title: `Connect ${name}`, linked: false, here: true, note: `Needs ${APP[n] || name} on ${THIS}` }
 }

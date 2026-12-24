@@ -6,7 +6,7 @@ import { chibi } from '../../shared/chibi.js'
 import { NETWORKS, netGlyph, I } from './icons.js'
 import { WORDMARK } from './brand.js'
 import { bridgeUnavailable, probeBridge } from './bridge-gate.js'
-import { CLI, MORE_SOURCES, sourceRow, machineWord, onLinux } from './sources.js'
+import { MORE_SOURCES, sourceRow, machineWord, onLinux } from './sources.js'
 import { assistsUnder, loadChat, reduce } from './store.js'
 import { chatsPicker } from './chats-picker.js'
 import { connectDesktop, settingsHTML, updateBarHTML } from './desktop.js'
@@ -633,15 +633,12 @@ export function mount(root, conn) {
     const n = L.network
     const nm = netName(n)
     let body = ''
-    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${n === 'slack' ? 'Checking with Slack…' : n === 'whatsapp' && MAC !== 'Mac' && isLocal(n) && S.bridges?.whatsapp?.via !== 'firefox' ? 'Restarting WhatsApp once to read your messages. This takes about half a minute…' : isLocal(n) ? `Checking ${esc(nm)} on your ${MAC}…` : `Asking your ${MAC} for a code…`}</p></div>`
+    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${n === 'slack' ? 'Checking with Slack…' : n === 'whatsapp' && MAC !== 'Mac' && isLocal(n) && S.bridges?.whatsapp?.via !== 'firefox' ? 'Restarting WhatsApp once to read your messages. This takes about half a minute…' : isLocal(n) && !L.browser ? `Checking ${esc(nm)} on your ${MAC}…` : 'Opening the sign-in page…'}</p></div>`
     else if (L.phase === 'slack') body = slackHTML(L)
-    else if (L.phase === 'cli') {
-      const e = S.bridges?.[n]?.error
-      body = /_needs_(app|access)$/.test(String(e?.code || ''))
-        ? `<div class="lk-done"><p><b>Connect ${esc(nm)} with ${MAC === 'Mac' ? 'Waffles for Mac' : 'the Waffles app'}</b></p><p class="dim">${esc(e.message)}</p><button class="btn-text" data-close-link="1">Close</button></div>`
-        : `<div class="lk-done"><p><b>Connect ${esc(nm)} on ${THIS}</b></p><p class="dim">Run <code>${esc(CLI[n] || '')}</code> in a terminal there. It opens the sign-in page; what it reads stays on ${THIS}, read-only.</p><button class="btn-text" data-close-link="1">Close</button></div>`
-    }
-    else if (L.phase === 'slack-elsewhere') body = `<div class="lk-done"><p><b>Connect Slack on your ${MAC}</b></p><p class="dim">Open the Waffles window on your ${MAC}, or run <code>waffles slack link</code> in a terminal there. You paste a key from Slack to connect it, and that key stays on your ${MAC}, so it doesn't go through this chat.</p><button class="btn-text" data-close-link="1">Close</button></div>`
+    else if (L.phase === 'needs-app') body = `<div class="lk-done"><p><b>Connect ${esc(nm)} with ${MAC === 'Mac' ? 'Waffles for Mac' : 'the Waffles app'}</b></p><p class="dim">${esc(S.bridges?.[n]?.error?.message || `Open the Waffles app on ${THIS} and connect ${nm} there.`)}</p><button class="btn-text" data-close-link="1">Close</button></div>`
+    // Signing in happens in the browser; this card waits for it.
+    else if (L.phase === 'browser') body = `<div class="lk-done"><p><b>Finish signing in in your browser</b></p><p class="dim">${n === 'email' ? 'Google asks' : 'Microsoft asks'} whether Waffles may read your ${n === 'email' ? 'mail' : 'Teams chats'}. It is read-only, and what it reads stays on ${THIS}. This card closes by itself when you are done.</p><div class="lk-a"><button class="btn-dark" data-url="${esc(L.url)}">Open the sign-in page again</button><button class="btn-text" data-close-link="1">Close</button></div></div>`
+    else if (L.phase === 'slack-elsewhere') body = `<div class="lk-done"><p><b>Connect Slack in the Waffles window</b></p><p class="dim">Open the Waffles window on your ${MAC} and press <b>+</b> › <b>Slack</b> there. You paste a key from Slack to connect it, and that key stays on your ${MAC}, so it doesn't go through this chat.</p><button class="btn-text" data-close-link="1">Close</button></div>`
     else if (L.phase === 'linked') {
       body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p>${n === 'slack' ? (L.local ? `<p class="dim">Waffles reads what the Slack app on ${THIS} has saved: your recent conversations, as they come in while Slack is open. Reply in Slack itself.</p>${conn.kind === 'local' ? `<button class="btn-text lk-alt" data-slack-more="1">Want older history, and messages the instant they arrive? Add a small Slack app</button>` : ''}` : `<p class="dim">Waffles only reads Slack: reply in Slack itself. Your direct messages come in first, then the channels you take part in.${L.realtime ? '' : ' New messages come in every so often; add an app-level token for real time.'}</p>`) : ''}${n === 'whatsapp' ? `<p class="dim">Waffles reads your chats from ${S.bridges?.whatsapp?.via === 'firefox' ? 'WhatsApp Web in Firefox' : `WhatsApp on ${THIS}`}. Reply in WhatsApp itself.</p>` : ''}<button class="btn-dark" data-close-link="1">Done</button></div>`
     } else if (L.phase === 'error') {
@@ -801,18 +798,39 @@ export function mount(root, conn) {
   let linkPoll
   async function startLink(network) {
     if (network === 'slack') return startSlack()
-    // Teams through Microsoft, Gmail: signed in from a terminal on the computer itself.
     const more = MORE_SOURCES.includes(network) && sourceRow(network, S.bridges?.[network], { THIS })
-    if (more && !more.here) { ui.menu = false; ui.link = { network, phase: 'cli' }; renderMenu(); renderLink(); return }
-    // The local bridge has no code to scan or type: ask and it is on (or says what to fix).
+    // On a Mac only the desktop app reads other apps: the card says so.
+    if (more && !more.here) { ui.menu = false; ui.link = { network, phase: 'needs-app' }; renderMenu(); renderLink(); return }
+    // An app on this computer has no code to scan or type: ask and it is on (or the node says
+    // what to fix). Teams through Microsoft and Gmail answer with a sign-in page for the browser.
+    const browser = !!more?.browser
+    const gmail = browser && network === 'email'
     ui.menu = false
-    ui.link = { network, phase: 'loading' }
+    ui.link = { network, phase: 'loading', browser }
     renderMenu(); renderLink()
     clearInterval(linkPoll)
     try {
-      const r = await conn.call('bridge', { op: 'link', network })
+      const had = gmail ? new Set((S.bridges?.email?.accounts || []).map((a) => a.id)) : null
+      const r = await conn.call('bridge', gmail ? { op: 'connect', network, provider: 'gmail' } : { op: 'link', network })
       if (!ui.link) return
-      if (r?.status === 'linked') afterLinked(network, r.account)
+      if (r?.url) {
+        ui.link = { network, phase: 'browser', url: r.url }
+        conn.openLink ? conn.openLink(r.url) : window.open(r.url, '_blank', 'noopener')
+        let started = false
+        linkPoll = setInterval(async () => {
+          const s = await conn.call('bridge', { op: 'status', network }).catch(() => null)
+          if (!s || ui.link?.network !== network || ui.link.phase !== 'browser') return
+          const added = had && (s.accounts || []).find((a) => !had.has(a.id))
+          if (had ? added : s.status === 'linked') return linkDone(network, added ? added.address : s.account)
+          if (s.status === 'linking') started = true
+          // Teams goes back to unlinked when the sign-in was refused or ran out.
+          else if (!had && s.status === 'unlinked' && (started || s.error)) {
+            clearInterval(linkPoll)
+            ui.link = { network, phase: 'error', error: s.error?.message || `${netName(network)} didn’t connect.`, code: s.error?.code }
+            renderLink()
+          }
+        }, 2000)
+      } else if (r?.status === 'linked') afterLinked(network, r.account)
       else throw Object.assign(new Error(r?.message || 'not set up'), { code: r?.code || 'not_set_up' })
     } catch (e) {
       if (bridgeUnavailable(e)) { ui.canBridge = false; ui.link = null; renderLink(); renderMenu(); return }
