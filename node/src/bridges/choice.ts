@@ -35,10 +35,12 @@ export type ChatInfo = {
   muted?: boolean
   archived?: boolean
 }
-export type ChatRow = ChatInfo & { connected: boolean; here: boolean }
+// byHand: the person switched this one on or off itself, not with a quick choice over the whole list.
+export type ChatRow = ChatInfo & { connected: boolean; here: boolean; byHand?: boolean }
 export type SourceKind = 'personal' | 'professional'
 
-type Saved = { v: 2; off: Record<string, true>; at?: number }
+// changed: when each chat was last switched by hand (ms); 0 when a quick choice switched it since.
+type Saved = { v: 2; off: Record<string, true>; changed?: Record<string, number>; at?: number }
 export type Kv = { get(k: string): string | undefined; set(k: string, v: string): void }
 
 // "Recently written in": the quick choice's window.
@@ -46,7 +48,8 @@ export const RECENT_DAYS = 30
 export const QUICK = ['all', 'none', 'dms', 'groups', 'recent'] as const
 export type Quick = (typeof QUICK)[number]
 
-export function chatChoice(o: { network: string; kv: Kv }) {
+export function chatChoice(o: { network: string; kv: Kv; now?: () => number }) {
+  const now = o.now || Date.now
   const KEY = `chats:${o.network}`
   const SEEN = `chats_seen:${o.network}`
   const parse = <T>(s: string | undefined): T | null => { try { return s ? JSON.parse(s) : null } catch { return null } }
@@ -58,6 +61,9 @@ export function chatChoice(o: { network: string; kv: Kv }) {
   const saveSeen = () => { if (seenDirty) { o.kv.set(SEEN, JSON.stringify(Object.fromEntries(seen))); seenDirty = false } }
 
   const isConnected = (id: string) => !saved!.off[id]
+  // When it was switched by hand, or 0. Off with nothing kept is still the
+  // person's doing: after the dated ones, before the untouched.
+  const switchedAt = (id: string) => saved!.changed?.[id] ?? (isConnected(id) ? 0 : 1)
 
   function note(m: BridgedMessage) {
     const prev = seen.get(m.chat.id)
@@ -95,7 +101,8 @@ export function chatChoice(o: { network: string; kv: Kv }) {
     },
 
     // Every chat known: the bridge's list, what passed by, what is in the
-    // store (`here`). Most recently active first.
+    // store (`here`). The ones the person switched by hand come first, the
+    // latest change first; then the rest, most recently active first.
     list(declared: ChatInfo[] = [], here: ChatInfo[] = []): ChatRow[] {
       const all = new Map<string, ChatInfo>()
       const add = (g: ChatInfo) => {
@@ -110,17 +117,20 @@ export function chatChoice(o: { network: string; kv: Kv }) {
       for (const g of declared) add(g)
       const inStore = new Set(here.map((g) => g.id))
       return [...all.values()]
-        .map((g) => ({ ...g, connected: isConnected(g.id), here: inStore.has(g.id) }))
-        .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0) || a.title.localeCompare(b.title))
+        .map((g) => ({ ...g, connected: isConnected(g.id), here: inStore.has(g.id), ...(switchedAt(g.id) ? { byHand: true } : {}) }))
+        .sort((a, b) => switchedAt(b.id) - switchedAt(a.id) || (b.lastAt || 0) - (a.lastAt || 0) || a.title.localeCompare(b.title))
     },
 
     // The person's choice. Returns which chats actually changed.
-    change(connect: string[], disconnect: string[]): { connected: string[]; disconnected: string[] } {
+    // `bulk`: the ones a quick choice switched, not the person one by one.
+    change(connect: string[], disconnect: string[], bulk: string[] = []): { connected: string[]; disconnected: string[] } {
       const on = connect.filter((id) => !isConnected(id))
       const off = disconnect.filter((id) => isConnected(id) && !connect.includes(id))
       for (const id of on) delete saved!.off[id]
       for (const id of off) saved!.off[id] = true
-      saved!.at = Date.now()
+      const at = now(), quick = new Set(bulk)
+      if (on.length || off.length) saved!.changed = { ...saved!.changed, ...Object.fromEntries([...on, ...off].map((id) => [id, quick.has(id) ? 0 : at])) }
+      saved!.at = at
       save()
       return { connected: on, disconnected: off }
     },

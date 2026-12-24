@@ -1,3 +1,3 @@
 Waffles for Linux (alpha)
-Fixed: the Waffles panel in Claude could show example chats instead of yours when Waffles was slow to start.
-Fixed: Waffles could fail to update itself on Linux.
+Fixed: Waffles could fail to update itself, and its panel in Claude could show example chats instead of yours.
+Choosing chats: the list no longer jumps to the top while you scroll, and chats you switched yourself come first.

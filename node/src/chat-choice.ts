@@ -44,7 +44,7 @@ export function nodeChats(d: {
   const said = new Map<string, string>()
   const chatsOf = (network: string) => d.store.chatRows().filter((r) => r.chat.transport === network || (d.prefix[network] && String(r.chat.id).startsWith(d.prefix[network])))
   for (const [network, b] of d.bridges) {
-    const c = chatChoice({ network, kv: d.store })
+    const c = chatChoice({ network, kv: d.store, now })
     choices.set(network, c)
     b.setChatFilter?.(c.keep)
   }
@@ -70,7 +70,7 @@ export function nodeChats(d: {
     return list
   }
   const recent = (g: ChatInfo) => !!g.mineAt && now() - g.mineAt < 30 * 86400_000
-  const brief = (g: ChatRow) => ({ id: g.id, title: g.title, kind: g.kind, connected: g.connected, ...(g.members !== undefined ? { members: g.members } : {}), ...(g.lastAt ? { lastAt: g.lastAt } : {}), ...(recent(g) ? { wroteRecently: true } : {}), ...(g.muted ? { muted: true } : {}), ...(g.archived ? { archived: true } : {}) })
+  const brief = (g: ChatRow) => ({ id: g.id, title: g.title, kind: g.kind, connected: g.connected, ...(g.byHand ? { byHand: true } : {}), ...(g.members !== undefined ? { members: g.members } : {}), ...(g.lastAt ? { lastAt: g.lastAt } : {}), ...(recent(g) ? { wroteRecently: true } : {}), ...(g.muted ? { muted: true } : {}), ...(g.archived ? { archived: true } : {}) })
 
   const kindOf = (n: string) => sourceKindOf(n, d.bridges.get(n as Network)?.source)
   function summary(n: string) {
@@ -145,11 +145,12 @@ export function nodeChats(d: {
       const { n, c, b } = need(s.network)
       const all = await rows(n)
       const list = (v: unknown) => (v === undefined ? [] : Array.isArray(v) ? v.map(String) : [String(v)])
-      let connect: string[] = [], disconnect: string[] = []
+      let connect: string[] = [], disconnect: string[] = [], bulk = list(s.bulk) // bulk: ids the panel's quick choices switched
       if (s.set !== undefined) {
         if (!(QUICK as readonly string[]).includes(s.set)) throw new ChoiceError('bad_request', 'set: "all", "none", "dms" (only one-to-one chats), "groups" (only groups) or "recent" (chats you wrote in, the last 30 days).')
         connect = quickPick(all, s.set as Quick, now())
         disconnect = all.map((g) => g.id).filter((id) => !connect.includes(id))
+        bulk = [...connect, ...disconnect]
       } else {
         const on = resolveChats(all, list(s.connect))
         const off = resolveChats(all, list(s.disconnect))
@@ -175,9 +176,9 @@ export function nodeChats(d: {
         }
       }
       const leaving = disconnect.filter((id) => c.isConnected(id))
-      const r = c.change(connect, disconnect)
+      const r = c.change(connect, disconnect, bulk)
       if (r.disconnected.length) {
-        c.remember(all.filter((g) => leaving.includes(g.id)).map(({ connected: _c, here: _h, ...g }) => g))
+        c.remember(all.filter((g) => leaving.includes(g.id)).map(({ connected: _c, here: _h, byHand: _by, ...g }) => g))
         forget(leaving)
         d.emit({ type: 'resync', reason: 'chats', network: n })
       }

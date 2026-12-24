@@ -83,18 +83,7 @@ export function mount(root, conn) {
   const THIS = `this ${MAC}`
   const count = (n) => Number(n || 0).toLocaleString()
   // Which groups come in (groups.js): a step of its own, or a list in the + menu.
-  const gp = chatsPicker({ conn, getS: () => S, esc, when: (ts) => timeLabel(ts), flash: (m) => flash(m), note: (n) => bridgeNote(n), rerender: () => keepPlace(() => renderAll()) })
-  // Typing in the picker's search, or a scrolled list, survives a redraw.
-  function keepPlace(fn) {
-    const a = document.activeElement
-    const q = a?.classList?.contains('gp-q') ? { at: a.selectionStart } : null
-    const top = root.querySelector('.gp-list')?.scrollTop || 0
-    fn()
-    const list = root.querySelector('.gp-list')
-    if (list) list.scrollTop = top
-    const inp = root.querySelector('.gp-q')
-    if (q && inp) { inp.focus(); try { inp.setSelectionRange(q.at, q.at) } catch {} }
-  }
+  const gp = chatsPicker({ conn, getS: () => S, esc, when: (ts) => timeLabel(ts), flash: (m) => flash(m), note: (n) => bridgeNote(n), rerender: () => renderAll() })
   // The full step lives in the dialog; the inline list in the menu.
   const gpFull = () => !!gp.open
   // A personal source (the bridge says: WhatsApp, Discord) shows what is coming in as it connects; a professional one connects silently.
@@ -634,7 +623,7 @@ export function mount(root, conn) {
     if (gpFull() && !L) {
       el.hidden = false
       $('.scrim').classList.add('open')
-      el.innerHTML = gp.dialogHTML(netGlyph, I.close)
+      gp.draw(el, netGlyph, I.close)
       return
     }
     el.hidden = !L
@@ -1141,9 +1130,7 @@ export function mount(root, conn) {
   root.dataset.cues = ui.variant.cues
   $('.l-search').addEventListener('input', (e) => { ui.query = e.target.value; renderList() })
   root.addEventListener('input', (e) => {
-    if (!e.target.classList?.contains('gp-q') || !gp.search(e.target.value)) return
-    const list = root.querySelector('.gp-list')
-    if (list) list.innerHTML = gp.rowsHTML()
+    if (e.target.classList?.contains('gp-q')) gp.search(e.target.value)
   })
   // The Connect Slack card: tokens from the form to the node, nowhere else.
   root.addEventListener('submit', (e) => {
