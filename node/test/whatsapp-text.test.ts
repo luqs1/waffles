@@ -101,6 +101,30 @@ describe('connecting takes the key', () => {
     expect(JSON.stringify(batches)).not.toContain(KEY.toString('base64'))
   })
 
+  test('a photo: the preview inside its message, then the whole one once WhatsApp has shown it', async () => {
+    const SMALL = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)])
+    const FULL = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(5000, 9)])
+    const hash = (n: number) => Buffer.alloc(32, n).toString('base64')
+    const at = (chatId: string, id: string) => bridge.photo({ chatId, id })
+    const mum = 'wa:447700900111@s.whatsapp.net'
+    const put = (o: Omit<Parameters<typeof msg>[0], 't'>, extra = {}) => { const v = { ...msg({ type: 'image', t: wa.now - 50, words: '', ...o }), ...extra }; wa.put('message', v.id, v); return v }
+    put({ chat: MUM, stanza: 'PIC1', thumb: SMALL, filehash: hash(0xfb) }) // '+' and '/' in the hash
+    put({ chat: '120363000000000001@g.us', stanza: 'PIC2', participant: '98765432101234@lid', thumb: SMALL, filehash: hash(2) })
+    put({ chat: MUM, stanza: 'ONCE', thumb: SMALL }, { isViewOnce: true })
+    expect(bridge.current().photos).toBe(true)
+    expect(await at(mum, 'wa:PIC1')).toEqual({ data: SMALL, mime: 'image/jpeg', preview: true })
+    expect(await at('wa:120363000000000001@g.us', 'wa:PIC2')).toMatchObject({ preview: true })
+    wa.cachePicture(hash(9), SMALL) // someone else's
+    wa.cachePicture(hash(0xfb), Buffer.from('notes, not a picture'))
+    wa.cachePicture(hash(0xfb), FULL)
+    expect(await at(mum, 'wa:PIC1')).toEqual({ data: FULL, mime: 'image/jpeg' })
+    expect(await at('wa:120363000000000001@g.us', 'wa:PIC2')).toMatchObject({ preview: true })
+    // Nothing to show: no picture kept, not a photo, view once, another chat, no such message, deleted since.
+    for (const [chat, id] of [[mum, 'MUM3'], [mum, 'MUM1'], [mum, 'ONCE'], ['wa:98765432101234@lid', 'PIC1'], [mum, 'PIC'], [mum, 'NOPE']]) expect(await at(chat, `wa:${id}`)).toBeNull()
+    wa.put('message', `false_${MUM}_PIC1`, null, { deleted: true })
+    expect(await at(mum, 'wa:PIC1')).toBeNull()
+  })
+
   test('new messages arrive with their words', async () => {
     const seen = batches.length
     const v = msg({ chat: MUM, stanza: 'MUM9', t: wa.now + 9, words: 'see you then' })

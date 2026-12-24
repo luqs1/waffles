@@ -9,7 +9,8 @@
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { idbPut, writeIndexedDb, writeLog, type IdbRec } from './fixtures/idb-writer'
+import { entryFile } from './fixtures/discord-cache-writer'
+import { idbPut, varint, writeIndexedDb, writeLog, type IdbRec } from './fixtures/idb-writer'
 
 export const ME = '447700900000'
 export const MUM = '447700900111@c.us'
@@ -23,29 +24,29 @@ export const takeKey = async () => capture(randomBytes(16), KEY)
 
 // A message body as WhatsApp stores it: a protobuf whose field 1 is the
 // content, in which field 1 is the words and field 3 a caption; AES-CBC.
-const pb = (field: number, b: Uint8Array) => Buffer.concat([Buffer.from([(field << 3) | 2, b.length]), b])
-export function sealed(words: string, o: { caption?: boolean; key?: Buffer } = {}) {
+const pb = (field: number, b: Uint8Array) => Buffer.concat([Buffer.from([(field << 3) | 2, ...varint(b.length)]), b])
+export function sealed(words: string, o: { caption?: boolean; key?: Buffer; thumb?: Buffer } = {}) {
   const key = o.key || KEY, iv = randomBytes(16)
   const c = createCipheriv(key.length === 16 ? 'aes-128-cbc' : 'aes-256-cbc', key, iv)
-  return { _keyId: 1, _scheme: 1, iv: new Uint8Array(iv), _data: new Uint8Array(Buffer.concat([c.update(pb(1, pb(o.caption ? 3 : 1, Buffer.from(words)))), c.final()])) }
+  return { _keyId: 1, _scheme: 1, iv: new Uint8Array(iv), _data: new Uint8Array(Buffer.concat([c.update(pb(1, Buffer.concat([...(o.thumb ? [pb(1, Buffer.from(o.thumb.toString('base64')))] : []), pb(o.caption ? 3 : 1, Buffer.from(words))]))), c.final()])) }
 }
 
 const STORES = ['message', 'chat', 'contact', 'group-metadata']
 const day = 86400
 // A message record as WhatsApp Web stores it (no words in the clear).
 // `words`: what was typed (a caption, for a photo); a plain message says 'hello' unless told otherwise.
-export function msg(o: { fromMe?: boolean; chat: string; stanza: string; participant?: string; type?: string; t: number; quoted?: string; words?: string }) {
+export function msg(o: { fromMe?: boolean; chat: string; stanza: string; participant?: string; type?: string; t: number; quoted?: string; words?: string; thumb?: Buffer; filehash?: string }) {
   const id = `${o.fromMe ? 'true' : 'false'}_${o.chat}_${o.stanza}${o.participant ? `_${o.participant}` : ''}`
   const [user, server] = o.chat.split('@')
   return {
     id, rowId: 1, type: o.type || 'chat', t: o.t, from: o.fromMe ? `${ME}@c.us` : o.chat,
     to: { _serialized: o.chat, server, user }, ...(o.participant ? { author: { _serialized: o.participant, server: 'lid', user: o.participant.split('@')[0] } } : {}),
-    ack: 2, viewMode: 'VISIBLE', ...(o.quoted ? { quotedStanzaID: o.quoted } : {}),
-    msgRowOpaqueData: sealed(o.words ?? ((o.type || 'chat') === 'chat' ? 'hello' : ''), { caption: (o.type || 'chat') !== 'chat' }),
+    ack: 2, viewMode: 'VISIBLE', ...(o.quoted ? { quotedStanzaID: o.quoted } : {}), ...(o.filehash ? { filehash: o.filehash } : {}),
+    msgRowOpaqueData: sealed(o.words ?? ((o.type || 'chat') === 'chat' ? 'hello' : ''), { caption: (o.type || 'chat') !== 'chat', thumb: o.thumb }),
   }
 }
 
-export type FakeWaWindows = { dir: string; now: number; put: (store: string, key: string, value: unknown, opts?: { deleted?: boolean }) => void }
+export type FakeWaWindows = { dir: string; now: number; put: (store: string, key: string, value: unknown, opts?: { deleted?: boolean }) => void; cachePicture: (filehash: string, body: Buffer) => void }
 
 export function fakeWhatsAppWindows(root: string, now = Math.floor(Date.now() / 1000)): FakeWaWindows {
   const dir = join(root, 'IndexedDB')
@@ -87,6 +88,9 @@ export function fakeWhatsAppWindows(root: string, now = Math.floor(Date.now() / 
   let seq = 1000
   return {
     dir, now,
+    // A picture WhatsApp has shown lately, as its cache keeps it.
+    cachePicture: (filehash, body) => void entryFile(join(root, 'Service Worker', 'CacheStorage', 'aa', 'bb'), String(seq++).padStart(16, '0'),
+      `https://_media_cache_v2_.whatsapp.com/lru-media-array-buffer-cache_${encodeURIComponent(filehash)}`, { body: null, raw: body }),
     put: (store, key, value, opts) => idbPut(level, 2, STORES.indexOf(store) + 1, key, value, seq++, opts),
   }
 }

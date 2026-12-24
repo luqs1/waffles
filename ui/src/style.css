@@ -470,6 +470,11 @@ small.pl-url { color: var(--mute); }
 .attach-btn { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: transparent; color: var(--mute); border-radius: 50%; margin: 0 2px 0 -8px; }
 .attach-btn:hover { color: var(--ink); background: var(--hover); }
 .at-th { width: 56px; height: 56px; flex: none; object-fit: cover; border-radius: 10px; background: var(--hover); }
+.ph { display: block; width: 240px; max-width: 100%; height: 180px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--hover); cursor: zoom-in; }
+.ph:empty { cursor: default; }
+.ph:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ph.small img { filter: blur(3px); transform: scale(1.05); }
 .at-cap { padding: 6px 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .viewer { position: absolute; inset: 0; z-index: 50; background: rgba(0,0,0,.86); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(16px + var(--sa-t, 0px)) 16px calc(16px + var(--sa-b, 0px)); }

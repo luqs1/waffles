@@ -24,8 +24,9 @@ import { Database } from 'bun:sqlite'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readPicture } from '../lib/picture'
 import { writePrivate } from '../paths'
-import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
+import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgedPhoto, BridgeStatus } from './types'
 import type { ChatInfo } from './choice'
 
 export const WHATSAPP_APP_ID = 'net.whatsapp.WhatsApp'
@@ -57,10 +58,12 @@ const TEXT_TYPES = '0, 7'
 const TEXT = new Set([0, 7])
 // Photos, files and the like come through as a word for what they are, with
 // the caption when there is one: "[Photo] look at this". The file itself
-// stays in WhatsApp. Calls, "X joined" and other system lines are left out,
+// stays in WhatsApp; a photo is read from there when someone looks at it (`photo`). Calls, "X joined" and other system lines are left out,
 // and so are chats with WhatsApp's own AI (…@bot), statuses, broadcasts and
 // channels.
 const MEDIA: Record<number, string> = { 1: 'Photo', 2: 'Video', 3: 'Voice message', 4: 'Contact', 5: 'Location', 8: 'Document', 11: 'GIF', 15: 'Sticker' }
+const PHOTO = 1
+const MAX_PHOTO = 25 * 1024 * 1024
 const CAPTIONED = new Set([1, 2, 8, 11])
 const DELETED = 14 // "this message was deleted"
 // How far back an import goes unless told otherwise (see `bounds`): 0, all
@@ -265,7 +268,7 @@ export class WhatsAppLocalBridge implements Bridge {
   // ── Status ──────────────────────────────────────────────────────────────
   current(): BridgeStatus {
     // `problem` and `import` say the same as `error.code` and `importing`, flat, for the Mac app's menu.
-    return { ...this.st, available: this.opts.blocked ? false : existsSync(this.dbPath), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}), ...(this.st.status === 'linked' ? { history: this.history() } : {}) }
+    return { ...this.st, photos: true, available: this.opts.blocked ? false : existsSync(this.dbPath), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}), ...(this.st.status === 'linked' ? { history: this.history() } : {}) }
   }
   // How much of WhatsApp's history is here: all of it, or only part (and
   // which part), so `waffles whatsapp status` can say so and how to get the rest.
@@ -491,6 +494,29 @@ export class WhatsAppLocalBridge implements Bridge {
       text,
       ...(history ? { history: true } : {}),
     }
+  }
+
+  // The photo in a message. WhatsApp keeps it under Message/ in its folder, at
+  // the path on the media item (Media/<chat>/…/<uuid>.jpg), once it has been
+  // downloaded to this Mac; before that there is only a small blurry .thumb.
+  // The date finds the row through WhatsApp's own index on it.
+  async photo(m: { id: string; chatId: string; ts: number }): Promise<BridgedPhoto | null> {
+    if (this.st.status !== 'linked') return null
+    const at = m.ts / 1000 - APPLE_EPOCH
+    let r: { file: string | null; thumb: string | null } | null
+    const db = this.open()
+    try {
+      r = db.query(`SELECT i.ZMEDIALOCALPATH file, i.ZXMPPTHUMBPATH thumb
+        FROM ZWAMESSAGE m JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM
+        WHERE m.ZMESSAGEDATE BETWEEN ? AND ? AND m.ZSTANZAID = ? AND s.ZCONTACTJID = ? AND m.ZMESSAGETYPE = ${PHOTO}`)
+        .get(at - 2, at + 2, m.id.slice(WA.length), m.chatId.slice(WA.length)) as typeof r
+    } finally { db.close() }
+    const root = join(this.dataDir, 'Message')
+    const read = (p: string | null | undefined) => (p ? readPicture(root, p.replace(/^\/?(Message\/)?/, ''), MAX_PHOTO) : null)
+    const full = read(r?.file)
+    if (full) return full
+    const thumb = read(r?.thumb)
+    return thumb && { ...thumb, preview: true }
   }
 
   // ── Handing things over ─────────────────────────────────────────────────

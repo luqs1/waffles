@@ -18,7 +18,7 @@
 // bridges/whatsapp-windows/key.json; with it every message is read here, on
 // this computer. Without it nothing is read: this bridge is not connected
 // until the key is here. A message with nothing typed in it shows its kind
-// ("[Photo]", "[Voice message]").
+// ("[Photo]", "[Voice message]"); a photo itself is read when someone looks at it (`photo`).
 //
 // Reading only. The LevelDB files are read with ../lib (never locked, never
 // written); a cursor on LevelDB's sequence number, kept in
@@ -34,10 +34,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { blobPath, decodeEnvelope, decodeKey, IdbError, makePrefix, parseBlobList, openIndexedDb, readPrefix, type IndexedDb } from '../lib/indexeddb'
-import { dataFiles, hexKey, LevelDbFolder, newest, parseLog, parseTable, readVarint, type LevelRecord } from '../lib/leveldb'
-import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
+import { dataFiles, hexKey, LevelDbFolder, LevelDbSeeker, newest, parseLog, parseTable, readVarint, type LevelRecord } from '../lib/leveldb'
+import { pictureMime } from '../lib/picture'
+import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, thumbOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
+import { WaMediaCache } from '../lib/wa-media'
 import { writePrivate } from '../paths'
-import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
+import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgedPhoto, BridgeStatus } from './types'
 
 export const WHATSAPP_PACKAGE = '5319275A.WhatsAppDesktop_'
 export const TEXT_NOTE = 'Read from the WhatsApp app on this computer, with a key taken once from your own WhatsApp when you connected it. Read-only.'
@@ -168,7 +170,7 @@ export class WhatsAppWindowsBridge implements Bridge {
 
   // ── Status ─────────────────────────────────────────────────────────────
   current(): BridgeStatus {
-    return { ...this.st, available: existsSync(this.levelDir), ...(this.st.status !== 'linked' ? { needsConnect: true } : {}), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}) }
+    return { ...this.st, photos: true, available: existsSync(this.levelDir), ...(this.st.status !== 'linked' ? { needsConnect: true } : {}), problem: this.st.error?.code ?? null, import: this.st.importing ?? null, ...(this.state.imported ? { imported: this.state.imported } : {}) }
   }
   async status() { return this.current() }
   private setStatus(patch: Partial<BridgeStatus>) {
@@ -262,6 +264,51 @@ export class WhatsAppWindowsBridge implements Bridge {
   }
   private keyOf(r: LevelRecord): string {
     try { return String(decodeKey(r.key.subarray(readPrefix(r.key)!.length))[0]) } catch { return '' }
+  }
+
+  // One message's record, found by its id without reading the store. Its key
+  // is `<fromMe>_<chat>_<stanza>[_<who>]`, so the ways it can start are known.
+  private seeker: LevelDbSeeker | null = null
+  private record(chat: string, stanza: string): any {
+    this.open()
+    if (this.seeker?.dir !== this.levelDir) this.seeker = new LevelDbSeeker(this.levelDir)
+    const store = (name: string) => readPrefix(Buffer.from([...this.storeOf].find(([, n]) => n === name)![0], 'hex'))!
+    const at = store('message')
+    const logKeep = (k: Uint8Array) => { const p = readPrefix(k); return p?.db === at.db && p.store === at.store && (p.index === 1 || p.index === 3) }
+    const find = (index: number, start: string) => this.seeker!.find((k) => {
+      const p = readPrefix(k)
+      if (!p) return -1
+      const d = p.db - at.db || p.store - at.store || p.index - index
+      if (d) return d < 0 ? -1 : 1
+      const id = this.keyOf({ key: k } as LevelRecord)
+      return id === start || id.startsWith(`${start}_`) ? 0 : id < start ? -1 : 1
+    }, logKeep)
+    let best: LevelRecord | undefined
+    let start = ''
+    for (const jid of new Set([chat.replace(/@s\.whatsapp\.net$/, '@c.us'), chat])) for (const me of ['false', 'true']) {
+      for (const r of find(1, `${me}_${jid}_${stanza}`)) if (!best || r.seq > best.seq) { best = r; start = `${me}_${jid}_${stanza}` }
+    }
+    if (!best?.live) return null
+    try { return this.decode(best) } catch {
+      for (const r of find(3, start)) this.noteBlobs(r)
+      return this.decode(best)
+    }
+  }
+
+  // The photo in a message: whole while WhatsApp still has it in its cache of
+  // recent pictures, else the small preview inside the message.
+  private media: WaMediaCache | null = null
+  async photo(m: { id: string; chatId: string }): Promise<BridgedPhoto | null> {
+    if (this.st.status !== 'linked') return null
+    let v: any
+    try { v = this.record(m.chatId.slice(3), m.id.slice(3)) } catch (e) { this.log('whatsapp: reading a photo:', (e as Error).message); return null }
+    if (v?.type !== 'image' || v.isViewOnce) return null
+    this.media ??= new WaMediaCache(join(this.dataDir.replace(/[\\/][^\\/]*\.leveldb$/, ''), '..', 'Service Worker', 'CacheStorage'))
+    const full = typeof v.filehash === 'string' ? this.media.find(v.filehash) : null
+    if (full) return full
+    const thumb = thumbOf(this.key, v)
+    const mime = thumb && pictureMime(thumb)
+    return mime ? { data: thumb, mime, preview: true } : null
   }
 
   // The owner's own number, from WhatsApp Web's Local Storage (`last-wid-md`: "<digits>:<device>@c.us").

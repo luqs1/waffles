@@ -978,6 +978,23 @@ export async function startNode(opts: NodeOpts) {
     return outs
   }
 
+  // A message copied from another app with a picture in it, on a bridge that can open those.
+  const hasPhoto = (m: Json) => !m.deleted && /^\[Photo\]/.test(m.text || '') && !!bridges.get(m.via)?.photo
+  // That picture, straight from the app's own files: no copy is saved here.
+  async function bridgedPhoto(m: Json): Promise<Json> {
+    const where = NETWORK_NAME(m.via)
+    // A second copy of one message (a broadcast) has its chat added to the id (`take`, above).
+    const id = String(m.id).replace(`~${m.chatId}`, '')
+    const got = await bridges.get(m.via)!.photo!({ id, chatId: m.chatId, ts: m.ts })
+    if (!got) throw new RpcError('no_photo', `That photo isn't on this computer. Open it in ${where} once, then try again.`)
+    return {
+      name: `${where} photo ${new Date(m.ts).toISOString().slice(0, 10)}.${got.mime.split('/')[1].replace('jpeg', 'jpg')}`,
+      mime: got.mime, size: got.data.length, from: store.user(m.from)?.name || m.from,
+      ...(got.preview ? { preview: true, note: `Only a small preview is on this computer; opening the photo in ${where} brings the full one.` } : {}),
+      data: Buffer.from(got.data).toString('base64'),
+    }
+  }
+
   // Chats from other apps are read-only copies: Waffles never sends into
   // WhatsApp, Slack, Teams, Discord or email. The person replies in that app.
   function readOnly(chat: Json) {
@@ -1302,6 +1319,7 @@ export async function startNode(opts: NodeOpts) {
             time: new Date(m.ts).toISOString(),
             // The thumbnail is for eyes in the chat UI; an agent gets that one exists.
             ...(m.attachment ? { attachment: (({ thumb, ...a }) => (thumb ? { ...a, hasThumb: true } : a))(m.attachment) } : {}),
+            ...(hasPhoto(m) ? { photo: true } : {}),
             ...(m.replyTo ? { replyTo: m.replyTo } : {}),
             ...(Object.keys(m.reactions || {}).length ? { reactions: m.reactions } : {}),
             ...(m.assistedBy ? { assistedBy: m.assistedBy } : {}),
@@ -1399,13 +1417,16 @@ export async function startNode(opts: NodeOpts) {
       return { ok: true, message: store.message(ev.id) }
     },
 
-    // Fetch a file someone sent: download, check, decrypt. On your own computer
+    // Fetch a file someone sent, or the picture in a chat copied from another
+    // app (bridgedPhoto). A file: download, check, decrypt. On your own computer
     // it's saved under ~/.waffles/files and the path comes back; the bytes come
     // back too (base64) when small enough or when asked (inline).
     async fetch_file(p) {
       needMe()
       const msgId = String(p.msgId ?? p.id ?? '')
       const m = store.message(msgId)
+      if (m && p.agent === true && !store.chat(m.chatId)?.sees?.[needMe()]) throw new RpcError('sees_off', "You can't see the chat that message is in. Its owner can switch it on in the Waffles panel.")
+      if (m && hasPhoto(m)) return await bridgedPhoto(m)
       if (!m?.attachment?.file) throw new RpcError('not_found', 'No file in that message.')
       const ref = store.get(`file:${msgId}`)
       if (!ref) throw new RpcError('not_found', "This node doesn't have the key for that file (it was sent before this device joined).")
@@ -2015,7 +2036,8 @@ export async function startNode(opts: NodeOpts) {
     // Only what a model calls counts (a panel also calls some tools without its key: contacts, invite, files,
     // and a host calls waffles_inbox to open the panel).
     if (!from.person && (SESSION_METHODS.has(name) || (p.agent === true && (name === 'send' || name === 'send_file')))) lastSession = Date.now()
-    return await fn(p)
+    // A file or a photo opens for an agent only in a chat it can see.
+    return await fn(name === 'fetch_file' && !from.person ? { ...p, agent: true } : p)
   }
   let lastSession = 0
   const SESSION_METHODS = new Set(['read', 'agent_send', 'propose', 'free_busy', 'person'])

@@ -66,7 +66,7 @@ export function harnessFrom(clientName = ''): string | undefined {
 // A fetched file for the model: pictures as images, small text as text,
 // and always the metadata (with the path it was saved to on this computer).
 function fileResult(r: any) {
-  const meta = { name: r?.name, mime: r?.mime, size: r?.size, from: r?.from, ...(r?.path ? { path: r.path } : {}) }
+  const meta = { name: r?.name, mime: r?.mime, size: r?.size, from: r?.from, ...(r?.path ? { path: r.path } : {}), ...(r?.preview ? { preview: true, note: r.note } : {}) }
   const content: any[] = []
   const mime = String(r?.mime || '')
   if (r?.data && /^image\/(png|jpeg|gif|webp)$/.test(mime)) content.push({ type: 'image', data: r.data, mimeType: mime })

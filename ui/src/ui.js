@@ -8,6 +8,7 @@ import { WORDMARK } from './brand.js'
 import { bridgeUnavailable, probeBridge } from './bridge-gate.js'
 import { MORE_SOURCES, sourceRow, machineWord, onLinux } from './sources.js'
 import { assistsUnder, loadChat, reduce } from './store.js'
+import { photoIn, photoLoader } from './photos.js'
 import { chatsPicker } from './chats-picker.js'
 import { connectDesktop, settingsHTML, updateBarHTML } from './desktop.js'
 
@@ -369,6 +370,47 @@ export function mount(root, conn) {
     const cap = a.file && m.text ? `<div class="at-cap">${esc(m.text)}</div>` : ''
     return `<div class="attach ${esc(a.type)}${a.thumb ? ' has-th' : ''}">${icon}<span class="at-b"><b>${esc(a.title)}</b><small>${esc(a.subtitle)}</small></span>${btn}</div>${cap}`
   }
+  // A photo from another app: a tile of one size, so the chat doesn't jump when the picture arrives.
+  function photoHTML(m, caption) {
+    const p = photos.get(m.id)
+    if (p?.missing) return ''
+    const cap = caption ? `<div class="at-cap">${esc(caption)}</div>` : ''
+    return `<div class="bubble att">${quote(m)}<button type="button" class="ph${p?.preview ? ' small' : ''}" data-photo="${esc(m.id)}" aria-label="${esc(caption ? `Photo: ${caption}` : 'Photo')}">${p ? `<img src="${esc(p.url)}" alt="">` : ''}</button>${cap}</div>`
+  }
+  const photos = photoLoader({
+    fetch: (msgId) => conn.call('fetch_file', { msgId }),
+    url: (r) => URL.createObjectURL(blobOf(r)),
+    revoke: (u) => URL.revokeObjectURL(u),
+    changed: (id) => drawPhoto(id),
+  })
+  const textBubble = (m) => `<div class="bubble">${quote(m)}${esc(m.text)}</div>`
+  // A photo arrived (or isn't on this computer: back to its words). Only its own
+  // bubble changes, and what the person is looking at stays where it is.
+  function drawPhoto(id) {
+    const box = $('.msgs')
+    const el = box?.querySelector(`.ph[data-photo="${CSS.escape(id)}"]`)
+    const m = el && (S.messages[ui.cur] || []).find((x) => x.id === id)
+    if (!m) return
+    const bubble = el.closest('.bubble')
+    const above = bubble.getBoundingClientRect().bottom < box.getBoundingClientRect().top
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90
+    const fromEnd = box.scrollHeight - box.scrollTop
+    bubble.outerHTML = photoHTML(m, photoIn(m, S.bridges)?.caption) || textBubble(m)
+    if (atBottom) box.scrollTop = box.scrollHeight
+    else if (above) box.scrollTop = box.scrollHeight - fromEnd
+  }
+  // Photos load as they come near the screen, not a whole chat's at once.
+  let photoWatch
+  function watchPhotos(box, list) {
+    photoWatch?.disconnect()
+    const waiting = [...box.querySelectorAll('.ph:empty')]
+    if (!waiting.length) return
+    const byId = new Map(list.map((m) => [m.id, m]))
+    photoWatch = new IntersectionObserver((seenNow) => {
+      for (const e of seenNow) if (e.isIntersecting) { photoWatch.unobserve(e.target); photos.want(byId.get(e.target.dataset.photo)) }
+    }, { root: box, rootMargin: '300px 0px' })
+    for (const el of waiting) photoWatch.observe(el)
+  }
   // Exactly what will be sent if you say yes. Everything here came from an
   // agent: escaped, and a URL is a link only when it's https.
   function payloadHTML(pl) {
@@ -459,7 +501,8 @@ export function mount(root, conn) {
       const mine = m.from === ME()
       const u = S.users[m.from]
       const cont = prev && prev.from === m.from && m.ts - prev.ts < 5 * 60000
-      const body = m.deleted ? `<div class="bubble"><i class="dim">This message was deleted</i></div>` : m.kind === 'attachment' ? `<div class="bubble att">${quote(m)}${attachmentHTML(m)}</div>` : `<div class="bubble">${quote(m)}${esc(m.text)}</div>`
+      const photo = photoIn(m, S.bridges)
+      const body = (photo && photoHTML(m, photo.caption)) || (m.deleted ? `<div class="bubble"><i class="dim">This message was deleted</i></div>` : m.kind === 'attachment' ? `<div class="bubble att">${quote(m)}${attachmentHTML(m)}</div>` : textBubble(m))
       html += `<div class="row ${mine ? 'mine' : 'them'} ${cont ? 'cont' : ''} ${fresh ? 'enter' : ''}" data-mid="${esc(m.id)}">
         ${!mine && group ? `<span class="row-av">${cont ? '' : av(u, 26)}</span>` : ''}
         <div class="bw">${!mine && group && !cont ? `<span class="who" style="--c:${esc(u?.color || '#888')}">${esc(u?.name)}</span>` : ''}${body}${reactions(m)}${net(c) ? '' : hoverBar(m)}</div></div>`
@@ -491,6 +534,7 @@ export function mount(root, conn) {
     box.innerHTML = `<div class="msgs-in">${earlier}${html}</div>`
     if (ui.keepPlace) { box.scrollTop = box.scrollHeight - before; ui.keepPlace = false }
     else if (force || atBottom || ui.firstPaint) box.scrollTop = box.scrollHeight
+    watchPhotos(box, list)
   }
 
   // ───────────── composer ─────────────
@@ -903,6 +947,7 @@ export function mount(root, conn) {
     if (!chat(id)) return
     const changed = id !== ui.cur
     ui.cur = id
+    photos.opened((S.messages[id] || []).map((m) => m.id))
     ui.view = 'chat'
     if (changed) { ui.replyTo = null; ui.observe = null }
     if (layout() === 'compact' && expand) {
@@ -957,12 +1002,12 @@ export function mount(root, conn) {
   // ───────────── files ─────────────
   const MAX_UPLOAD = 25 * 1024 * 1024
   const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
+  const blobOf = (r) => new Blob([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], { type: r.mime || 'application/octet-stream' })
   async function openFile(msgId) {
     flash('Opening…')
     const r = await conn.call('fetch_file', { msgId })
     if (!r?.data) throw new Error('That file is too big to open here.')
-    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'application/octet-stream' }))
+    const url = URL.createObjectURL(blobOf(r))
     if (/^image\//.test(r.mime || '')) {
       const v = document.createElement('div')
       v.className = 'viewer'
@@ -1198,6 +1243,7 @@ export function mount(root, conn) {
     if (d.cancelReply) { ui.replyTo = null; return renderFoot() }
     if (d.sees) return act(conn.call('set_sees', { chat: ui.cur, on: d.sees === '1' }))
     if (d.file) return act(openFile(d.file))
+    if (d.photo) return photos.get(d.photo)?.url ? act(openFile(d.photo)) : undefined
     if (d.attach) return $('.composer input[type=file]').click()
     if (d.closeView) return closeView()
     if (d.digest) { ui.digest.open = !ui.digest.open; return renderList() }

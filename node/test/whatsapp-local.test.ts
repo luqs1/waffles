@@ -292,6 +292,55 @@ describe('through the node', () => {
     expect(chatOf(await rpc('state'), `wa:${MUM}`).unread.u_alice).toBe(0)
   })
 
+  test('a photo opens from WhatsApp\'s own files, for the person and for an agent that can see the chat', async () => {
+    const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+    const SMALL = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9])
+    const folder = join(wa.dir, 'Message', 'Media', MUM, 'a', 'b')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'x.thumb'), SMALL)
+    writeFileSync(join(wa.dir, 'secret.jpg'), JPEG)
+    writeFileSync(join(folder, 'page.jpg'), '<html>')
+    const rel = `Media/${MUM}/a/b`
+    expect((await rpc('state')).bridges.whatsapp.photos).toBe(true)
+
+    const id = wa.message(MUM, null, { type: 1, caption: 'the dog' })
+    const words = wa.message(MUM, '[Photo] typed by hand', {})
+    const msgId = `wa:${id}`
+    await until(async () => (await rpc('state')).messages[`wa:${MUM}`].some((m: any) => m.id === `wa:${words}`), 'the messages')
+    const open = (m = msgId) => node.call('fetch_file', { msgId: m }) as Promise<any>
+    const asAgent = () => node.call('waffles_fetch_file', { msgId }, { person: false }) as Promise<any>
+
+    // Nothing on this Mac yet; then WhatsApp's small preview; then the photo.
+    await expect(open()).rejects.toMatchObject({ code: 'no_photo' })
+    wa.media(id, { thumb: `${rel}/x.thumb` })
+    expect(await open()).toMatchObject({ mime: 'image/jpeg', preview: true, data: SMALL.toString('base64') })
+    wa.media(id, { thumb: `${rel}/x.thumb`, file: `${rel}/x.jpg` })
+    expect(await open()).toMatchObject({ preview: true }) // named in the database, not downloaded yet
+    writeFileSync(join(folder, 'x.jpg'), JPEG)
+    const full = await open()
+    expect(full).toMatchObject({ mime: 'image/jpeg', size: JPEG.length, data: JPEG.toString('base64') })
+    expect(full.name).toMatch(/^WhatsApp photo \d{4}-\d\d-\d\d\.jpg$/)
+    expect(full.preview).toBeUndefined()
+    expect(full.path).toBeUndefined() // no copy is kept
+    // WhatsApp's folder for media is the only place read, and only pictures come out of it.
+    for (const file of ['../secret.jpg', join(wa.dir, 'secret.jpg'), `${rel}/page.jpg`]) {
+      wa.media(id, { file })
+      await expect(open()).rejects.toMatchObject({ code: 'no_photo' })
+    }
+    wa.media(id, { file: `${rel}/x.jpg` })
+    // Words that only look like a photo have none.
+    await expect(open(`wa:${words}`)).rejects.toMatchObject({ code: 'no_photo' })
+
+    // An agent: told there is a photo, may open it, and not once the chat is hidden from it.
+    const read = (await node.call('read', { chat: `wa:${MUM}` })) as any
+    expect(read.messages.find((m: any) => m.id === msgId)).toMatchObject({ text: '[Photo] the dog', photo: true })
+    expect(await asAgent()).toMatchObject({ data: JPEG.toString('base64') })
+    await rpc('set_sees', { chat: `wa:${MUM}`, on: false })
+    await expect(asAgent()).rejects.toMatchObject({ code: 'sees_off' })
+    expect(await open()).toMatchObject({ size: JPEG.length }) // the person still can
+    await rpc('set_sees', { chat: `wa:${MUM}`, on: true })
+  })
+
   test('edits, deletes and late captions reach the copy here', async () => {
     const texts = async () => (await rpc('state')).messages[`wa:${MUM}`] as any[]
     const id = wa.message(MUM, 'see you at 6', {})

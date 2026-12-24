@@ -68,6 +68,7 @@ WhatsApp for Windows has been WhatsApp Web inside Edge WebView2 since 9 December
 - The first import covers a year by default.
 - After that it handles new arrivals, messages deleted for everyone (`revoked`) or for me (the record goes), and WhatsApp's own unread and archive state.
 - Each message's text is what was typed, decrypted with the key taken at connect (below). A message with nothing typed shows its kind: `[Photo]`, `[Voice message]`, …
+- A photo is read when someone looks at it, and no copy is kept (`photo`). WhatsApp keeps the pictures it has shown lately, decrypted, in `Service Worker/CacheStorage` beside `IndexedDB`, under each picture's `filehash` (`node/src/lib/wa-media.ts`). When it has dropped one, there is the small preview inside the message, or nothing. On a real ZapZap store (24 December 2026, counts only) 3,617 photos gave 190 whole pictures, nearly all from the last 30 days, 2,138 previews and 1,289 with neither; about 50 ms each. Not tried on Windows yet.
 
 Run on the owner's real store (bench `test/bench/wa-win-real.ts`, counts only):
 

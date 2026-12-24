@@ -53,6 +53,7 @@ export type BridgeStatus = {
   // Windows encrypts them). Each message's text says what kind it is ("[Photo]").
   activityOnly?: boolean
   needsConnect?: boolean // found here, but connecting is for the person to ask for (WhatsApp on Windows and ZapZap: it restarts their app)
+  photos?: boolean // pictures in these chats can be opened here (Bridge.photo)
   via?: 'firefox' // WhatsApp: read from WhatsApp Web in Firefox, not from the WhatsApp app
   note?: string | null // a standing line about this bridge, for the status and the UI
   // Discord: what the app's cache holds, by kind of chat (counts only).
@@ -78,6 +79,8 @@ export type BridgedMessage = {
   history?: boolean // part of the first import, not a new arrival
   attachment?: { type: 'link' | 'file' | 'event'; title: string; subtitle?: string; url?: string }
 }
+
+export type BridgedPhoto = { data: Uint8Array; mime: string; preview?: boolean }
 
 // What the network itself says about a chat: its own unread count (so a chat
 // read on the phone is read here too), and whether it is archived there.
@@ -146,6 +149,10 @@ export interface Bridge {
   setChatFilter?(keep: (chatId: string) => boolean): void
   // Bring these chats' history in (just connected again).
   importChats?(ids: string[]): Promise<{ total: number }>
+  // The picture in a message whose text starts with "[Photo]", read from the
+  // app's own files when someone looks at it; Waffles keeps no copy. Null when
+  // it isn't on this computer. `preview`: only the app's small, blurry copy is.
+  photo?(m: { id: string; chatId: string; ts: number }): Promise<BridgedPhoto | null>
   // Begin work if there is a session already; stop everything.
   start?(): void
   stop?(): Promise<void>

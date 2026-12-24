@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writePrivate } from '../paths'
-import { decryptOpaque, looksLikeProto, messageText } from './wa-ear'
+import { decryptOpaque, looksLikeProto, messageText, messageThumb } from './wa-ear'
 
 export type Opaque = { _data: Buffer; iv: Buffer }
 export type Capture = { derivedAesCbc?: { key: string }[]; rawImport?: { key: string }[] }
@@ -32,6 +32,13 @@ export function textOf(key: Buffer | null, record: unknown): string {
   const o = opaqueOf(record)
   const plain = o && decryptOpaque(key, o)
   return plain ? messageText(plain) : ''
+}
+
+// The preview inside a photo's record, or null.
+export function thumbOf(key: Buffer | null, record: unknown): Buffer | null {
+  const o = key && opaqueOf(record)
+  const plain = o && decryptOpaque(key, o)
+  return plain ? messageThumb(plain) : null
 }
 
 export function candidateKeys(capture: unknown): Buffer[] {
