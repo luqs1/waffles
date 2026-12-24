@@ -159,6 +159,11 @@ function Install-Waffles {
       # The tray app beside it: with it there, the app is what starts at login and runs the node.
       $appDir = Join-Path $Tmp 'app'
       if (Test-Path $appDir) { Copy-Item -Path (Join-Path $appDir '*') -Destination $Bin -Recurse -Force -ErrorAction Stop }
+      # The build that is here now, for the tray app's updater. Without this file it never looks by itself.
+      if ((Test-Path $appDir) -and $info.build) {
+        $note = [ordered]@{ version = [string]$info.version; build = [long]$info.build; at = [DateTime]::UtcNow.ToString('o') }
+        [IO.File]::WriteAllText((Join-Path $Dir 'installed.json'), (ConvertTo-Json $note -Compress))
+      }
     }
     $App = Join-Path $Bin 'WafflesApp.exe'
     Set-UserPath $true

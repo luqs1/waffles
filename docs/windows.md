@@ -30,7 +30,7 @@ Status, 2026-12-17. Everything below was checked in a throwaway Windows 11 VM (E
   - The sequence:
     1. Check the SHA-256.
     2. Stop the running copy.
-    3. Put `waffles.exe` and the app into `%USERPROFILE%\.waffles\bin`.
+    3. Put `waffles.exe` and the app into `%USERPROFILE%\.waffles\bin`, and write the build number to `installed.json`. The app's updater only checks by itself when that file is there. Copies installed before 24 December 2026 don't have it: **Check for updates…** once, or the install command again, fixes that.
     4. Add that folder to the user's PATH.
     5. Sign in.
     6. Start.
