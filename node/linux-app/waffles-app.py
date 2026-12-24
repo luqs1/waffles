@@ -120,6 +120,13 @@ def auto_update():
     return s.get('autoUpdate', True) is not False
 
 
+def fetch(path, timeout):
+    # Named: Cloudflare, in front of the server, refuses Python's default user agent.
+    req = urllib.request.Request(server() + path, headers={'User-Agent': 'Waffles-Linux'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
 class Updater:
     """The node binary, from /dl/waffles-linux.json: { version, build, notes?, x64: {file, sha256}, arm64: {…} }."""
 
@@ -139,8 +146,7 @@ class Updater:
     def _check(self, by_hand):
         self._set('checking')
         try:
-            with urllib.request.urlopen(server() + '/dl/waffles-linux.json', timeout=20) as r:
-                m = json.loads(r.read().decode())
+            m = json.loads(fetch('/dl/waffles-linux.json', 20).decode())
             want = (m.get(ARCH) or {})
             sha, name = (want.get('sha256') or '').lower(), want.get('file')
             self.version, self.notes = m.get('version', ''), [n for n in (m.get('notes') or []) if isinstance(n, str)][:3]
@@ -159,8 +165,7 @@ class Updater:
                     self.version_ready = True
                     continue
                 self._set('downloading')
-                with urllib.request.urlopen(server() + '/dl/' + urllib.request.quote(ename), timeout=300) as r:
-                    data = r.read()
+                data = fetch('/dl/' + urllib.request.quote(ename), 300)
                 if hashlib.sha256(data).hexdigest() != esha:
                     raise Exception("the download didn't match its checksum")
                 tmp = path + '.download'
