@@ -20,7 +20,7 @@ import { localToken, saveConfig } from '../src/paths'
 import { chooseHarness, detectHarnesses, type Detection } from '../src/agent/detect'
 import { CODEX_DISABLE, claudeArgs, codexArgs, parseCodexEvents, scriptedHarness, type TurnRun } from '../src/agent/harness'
 import { DEFAULT_SETTINGS } from '../src/agent/rules'
-import { migrateSettings, renameSources } from '../src/agent/state'
+import { migrateSettings } from '../src/agent/state'
 import { fakeServer, type FakeServer } from './fake-server'
 
 delete process.env.WAFFLES_SERVER

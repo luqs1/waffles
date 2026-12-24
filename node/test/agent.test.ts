@@ -823,9 +823,9 @@ describe('a suggestion shows where the person can see it', () => {
     await dan.rpc('agent_send', { chat: ALICE.id, text: 'Dan is free 12-2 Thursday.' })
     const ag = await until(() => agentMsgs(alice, chat).find((m) => m.text.startsWith('Dan is free')), 'the agent message')
     const a = await alice.node.call('propose', { chat: chat, label: 'Reply', action: 'Send', payload: { kind: 'text', text: '12:30?' } }, { person: false }) as any
-    expect(alice.node.store.assist(a.id).msgId).toBe(human.id)
+    expect(alice.node.store.assist(a.id)!.msgId).toBe(human.id)
     const b = await alice.node.call('propose', { chat: chat, msgId: ag.id, label: 'Reply', action: 'Send', payload: { kind: 'text', text: '13:00?' } }, { person: false }) as any
-    expect(alice.node.store.assist(b.id).msgId).toBe(human.id)
+    expect(alice.node.store.assist(b.id)!.msgId).toBe(human.id)
     await Promise.all(all().map((r) => r.node.agent.idle()))
   })
 })

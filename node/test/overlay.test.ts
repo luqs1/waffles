@@ -137,12 +137,12 @@ describe('overlayView', () => {
   test('the open chat: what is happening now first, then the suggestion as words to copy, then recent activity', () => {
     const v = overlayView(src, { app: 'whatsapp', header: 'Priya Shah' })
     expect(v).toMatchObject({ app: 'whatsapp', chat: { id: 'wa:1', title: 'Priya Shah' }, matchedBy: 'header', across: false, live: false, waiting: true })
-    expect(v.items.map((i) => i.id)).toEqual(['a1', 'a2']) // not a month-old one, not someone else's
+    expect((v.items as any[]).map((i) => i.id)).toEqual(['a1', 'a2']) // not a month-old one, not someone else's
     expect(v.items[0]).toMatchObject({ who: 'Claude', peer: 'Priya’s Codex', state: 'ready', active: false, suggestion: { label: 'Send Priya the deck?', text: 'Here it is: deck v3' }, about: { from: 'Priya' } })
     // Never the message's own words: the strip doesn't need them.
     expect(JSON.stringify(v)).not.toContain('can you send the deck?')
-    expect(v.items[0].steps.map((x) => [x.who, x.name, x.text])).toEqual([['me', 'Claude', 'Asked about the deck'], ['them', 'Priya’s Codex', 'Priya needs it by Friday'], ['me', 'Claude', 'Found deck v3']])
-    expect(v.items[1].suggestion).toBeNull()
+    expect((v.items as any[])[0].steps.map((x: any) => [x.who, x.name, x.text])).toEqual([['me', 'Claude', 'Asked about the deck'], ['them', 'Priya’s Codex', 'Priya needs it by Friday'], ['me', 'Claude', 'Found deck v3']])
+    expect((v.items as any[])[1].suggestion).toBeNull()
     expect(JSON.stringify(v)).not.toContain('"proposal"')
   })
 
@@ -184,7 +184,7 @@ describe('overlayView', () => {
     msgs[0] = { ...msgs[0], intent: undefined } as any
     msgs.push(answer)
     // Not linked: none of it.
-    expect(overlayView(linkedSrc, { app: 'whatsapp', header: 'Priya Shah' }).items.map((i) => i.id)).toEqual(['a1', 'a2'])
+    expect(overlayView(linkedSrc, { app: 'whatsapp', header: 'Priya Shah' }).items.map((i: any) => i.id)).toEqual(['a1', 'a2'])
     // Across the app: counts only.
     busy = true
     expect(overlayView(linkedSrc, { app: 'slack', title: 'Slack' })).toMatchObject({ items: [], elsewhere: { live: 1, recent: 2 } })
@@ -201,7 +201,7 @@ describe('overlayView', () => {
     const msgs = [{ id: 'g1', from: 'u_me', author: 'agent', text: 'Matt is free Thursday', ts: now - 5000 }, { id: 'g2', from: 'u_sam', author: 'agent', text: 'Sam too', ts: now - 4000 }]
     const s2 = { ...src, assists: (chatId?: string) => [...assists, ...more].filter((a) => !chatId || a.chatId === chatId), linked: (_a: string, c: ChatLike) => (c.id === 'wa:3' ? DM : null), agentMessages: (id: string) => (id === DM ? msgs : []), busy: () => false }
     const v = overlayView(s2, { app: 'whatsapp', header: 'Sam Okafor', liveMs: 0 })
-    expect(v.items.map((i) => i.id)).toEqual(['r1', 'o1'])
+    expect((v.items as any[]).map((i) => i.id)).toEqual(['r1', 'o1'])
     expect(v.items[0]).toMatchObject({ exchange: true, state: 'ready', line: 'Your agents sorted: Thursday works', suggestion: { text: 'Thursday then?' }, steps: [{ text: 'Matt is free Thursday' }, { text: 'Sam too' }] })
   })
 
