@@ -105,7 +105,9 @@ export function zapzapSteps(env = process.env): UnlockSteps {
   if (!flatpak && run('which', ['zapzap']).status !== 0) throw new CaptureError('wa_not_installed', "ZapZap isn't on this computer.")
   return {
     running: () => (flatpak ? (run('flatpak', ['ps', '--columns=application']).stdout || '').split('\n').some((l) => l.trim() === ZAPZAP_FLATPAK) : run('pgrep', ['-x', 'zapzap']).status === 0),
-    stop: () => void (flatpak ? run('flatpak', ['kill', ZAPZAP_FLATPAK]) : run('pkill', ['-x', 'zapzap'])),
+    // ZapZap quits properly on SIGTERM, saving as it goes. Its own process, by name, in a Flatpak too:
+    // `flatpak kill` gives it no chance to save.
+    stop: () => void run('pkill', ['-TERM', '-u', String(process.getuid?.() ?? ''), '-x', 'zapzap']),
     start: (port) => flatpak
       ? detached('flatpak', ['run', ...(port ? [`--env=QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:${port}`] : []), ZAPZAP_FLATPAK])
       : detached('zapzap', [], port ? { ...env, QTWEBENGINE_REMOTE_DEBUGGING: `127.0.0.1:${port}` } : env),

@@ -12,6 +12,36 @@
 
 import AppKit
 
+// macOS gives Accessibility to a signature. When an update changes who signs the app (the move to our Developer ID),
+// the switch still shows on but does nothing, and switching it off and on keeps the old signature. Only removing the
+// entry helps, which an app may do for itself. Once per change of signer.
+enum StaleAccessibility {
+  /// Remove the entry an earlier signer left; true if this is the first start since the change and it isn't on.
+  static func clear() -> Bool {
+    let d = UserDefaults.standard, team = signingTeam()
+    guard AppConfig.isDefaultHome, !team.isEmpty, d.string(forKey: "signingTeam") != team else { return false }
+    d.set(team, forKey: "signingTeam")
+    guard !AXRead.trusted else { return false }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+    p.arguments = ["reset", "Accessibility", AppConfig.bundleId]
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return true }
+    p.waitUntilExit()
+    AppConfig.log("signed by a new team: cleared the old Accessibility entry (\(p.terminationStatus))")
+    return true
+  }
+
+  /// The Apple team that signed the running app; empty for a self-signed or ad-hoc build.
+  private static func signingTeam() -> String {
+    var me: SecCode?, onDisk: SecStaticCode?, info: CFDictionary?
+    guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &onDisk) == errSecSuccess, let onDisk,
+          SecCodeCopySigningInformation(onDisk, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return "" }
+    return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String ?? ""
+  }
+}
+
 final class OverlayPermissionController: NSObject, NSWindowDelegate {
   static let paneURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
   private var window: NSWindow?

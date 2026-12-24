@@ -21,8 +21,6 @@
 # Needs only Apple's Command Line Tools (swiftc, codesign, iconutil) and Bun.
 # Signing: see signing.sh (WAFFLES_SIGN_ID; a kept self-signed identity by default).
 # WAFFLES_NOTARY_PROFILE=<notarytool profile> notarizes and staples what a Developer ID signs.
-# WAFFLES_DOWNLOAD_SIGN_ID=<Developer ID> signs only the universal app (the website's download) with it. For
-# moving to a Developer ID: the updater's zips keep the signer installed apps accept (README.md).
 # WAFFLES_BUILD=<integer> sets the build number (default: the time, YYYYMMDDHHMM).
 set -eu
 cd "$(dirname "$0")/.."
@@ -75,12 +73,9 @@ NEXT_SIGNER="${WAFFLES_NEXT_SIGNER:-}"
 # A typo here would make every installed app refuse the next signer's updates: stop on one now.
 [ -z "$NEXT_SIGNER" ] || csreq -r "=$NEXT_SIGNER" -t >/dev/null
 
-UNIVERSAL_NOTARIZED=""
+eval "set -- $(sh "$HERE/signing.sh")"
+REAL_ID=""; case "${WAFFLES_SIGN_ID:-}" in ""|-) ;; *) REAL_ID=1 ;; esac
 for arch in arm64 x64 universal; do
-  ID="${WAFFLES_SIGN_ID:-}"
-  [ "$arch" != universal ] || ID="${WAFFLES_DOWNLOAD_SIGN_ID:-$ID}"
-  eval "set -- $(WAFFLES_SIGN_ID="$ID" sh "$HERE/signing.sh")"
-  REAL_ID=""; case "$ID" in ""|-) ;; *) REAL_ID=1 ;; esac
   APP="$OUT/$arch/Waffles.app"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/ui"
   # XML first (" becomes &quot;), then every & made literal for the sed below.
@@ -105,13 +100,31 @@ for arch in arm64 x64 universal; do
   fi
   codesign --force "$@" --identifier "$BUNDLE_ID" "$APP"
   codesign --verify --strict --deep "$APP"
-  if [ -n "$REAL_ID" ] && [ -n "${WAFFLES_NOTARY_PROFILE:-}" ]; then
-    ditto -c -k --keepParent "$APP" "$OUT/notarize-$arch.zip"
-    xcrun notarytool submit "$OUT/notarize-$arch.zip" --keychain-profile "$WAFFLES_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$APP"
-    rm -f "$OUT/notarize-$arch.zip"
-    [ "$arch" != universal ] || UNIVERSAL_NOTARIZED=', "notarized": true'
-  fi
+done
+
+# Apple checks the three at the same time: one answer can take minutes.
+NOTARIZED=""
+if [ -n "$REAL_ID" ] && [ -n "${WAFFLES_NOTARY_PROFILE:-}" ]; then
+  notarize() {
+    ditto -c -k --keepParent "$OUT/$1/Waffles.app" "$OUT/notarize-$1.zip"
+    xcrun notarytool submit "$OUT/notarize-$1.zip" --keychain-profile "$WAFFLES_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$OUT/$1/Waffles.app"
+    rm -f "$OUT/notarize-$1.zip"
+  }
+  # Each in its own shell with its own set -e; `wait <pid>` gives its result.
+  (set -e; notarize arm64) & A=$!
+  (set -e; notarize x64) & X=$!
+  (set -e; notarize universal) & U=$!
+  BAD=""
+  wait "$A" || BAD="$BAD arm64"
+  wait "$X" || BAD="$BAD x64"
+  wait "$U" || BAD="$BAD universal"
+  [ -z "$BAD" ] || { echo "not notarized:$BAD" >&2; exit 1; }
+  NOTARIZED=', "notarized": true'
+fi
+
+for arch in arm64 x64 universal; do
+  APP="$OUT/$arch/Waffles.app"
   if [ "$arch" = universal ]; then
     rm -f dist/Waffles-mac.zip
     ditto -c -k --keepParent "$APP" dist/Waffles-mac.zip
@@ -122,11 +135,11 @@ for arch in arm64 x64 universal; do
 done
 rm -rf "$OUT/obj"
 
-entry() { printf '{ "file": "%s-darwin-%s.zip", "sha256": "%s", "size": %s }' "$1" "$2" "$(shasum -a 256 "dist/$1-darwin-$2.zip" | cut -d' ' -f1)" "$(stat -f %z "dist/$1-darwin-$2.zip")"; }
+entry() { printf '{ "file": "%s-darwin-%s.zip", "sha256": "%s", "size": %s%s }' "$1" "$2" "$(shasum -a 256 "dist/$1-darwin-$2.zip" | cut -d' ' -f1)" "$(stat -f %z "dist/$1-darwin-$2.zip")" "$NOTARIZED"; }
 for n in Waffles; do
   m=$(echo "$n" | tr A-Z a-z)
   printf '{\n  "version": "%s",\n  "build": %s,\n  "minOS": "%s",\n  "name": "Waffles",\n  "notes": %s,\n  "arm64": %s,\n  "x64": %s,\n  "universal": { "file": "Waffles-mac.zip", "sha256": "%s", "size": %s%s }\n}\n' \
-    "$VERSION" "$BUILD" "$MIN" "$NOTES_JSON" "$(entry $n arm64)" "$(entry $n x64)" "$(shasum -a 256 dist/Waffles-mac.zip | cut -d' ' -f1)" "$(stat -f %z dist/Waffles-mac.zip)" "$UNIVERSAL_NOTARIZED" > "dist/$m-macos.json"
+    "$VERSION" "$BUILD" "$MIN" "$NOTES_JSON" "$(entry $n arm64)" "$(entry $n x64)" "$(shasum -a 256 dist/Waffles-mac.zip | cut -d' ' -f1)" "$(stat -f %z dist/Waffles-mac.zip)" "$NOTARIZED" > "dist/$m-macos.json"
 done
 
 echo

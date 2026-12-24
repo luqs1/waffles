@@ -12,7 +12,7 @@ import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
 import { defaultZapZapStoreDir, saveCapture, unlock, type UnlockSteps } from '../src/bridges/whatsapp-unlock'
 import { NEEDS_KEY, TEXT_NOTE, WhatsAppWindowsBridge } from '../src/bridges/whatsapp-windows'
 import { captureKeys, HOOK } from '../src/lib/wa-capture'
-import { candidateKeys, opaqueOf, pickKey, textOf } from '../src/lib/wa-key'
+import { candidateKeys, opaqueOf, pickKey, textOf, type Capture } from '../src/lib/wa-key'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
@@ -195,6 +195,43 @@ describe('in a node', () => {
   })
 })
 
+// The Windows app installs a waiting update by itself only when /health says nothing is under way.
+describe('what an update must not cut short', () => {
+  test('connecting an app, until it is done or has failed', async () => {
+    const fake = fakeServer(), home = mkdtempSync(join(tmpdir(), 'waffles-under-way-'))
+    const wa = fakeWhatsAppWindows(join(home, 'wa'))
+    let give = (_: Capture) => {}, fail = (_: Error) => {}, asked = 0
+    saveConfig(home, { server: fake.url, deviceName: 'friend-pc' })
+    fake.expectLogin({ id: 'u_friend', name: 'Friend' })
+    await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
+    const takeKey = () => new Promise<Capture>((res, rej) => { give = res; fail = rej; asked++ })
+    const node = await startNode({ home, readingMs: 50, bridges: { platform: 'win32', whatsapp: { mode: 'local', local: { dataDir: wa.dir, pollMs: 30, takeKey } as object } } })
+    try {
+      expect(node.underWay()).toBeNull()
+      for (const [i, end] of [() => fail(new Error('nope')), () => give(capture(KEY))].entries()) {
+        const linking = (node.call('bridge', { op: 'link', network: 'whatsapp' }) as Promise<unknown>).catch(() => {})
+        await until(() => asked > i, 'the key to be asked for')
+        expect(node.underWay()).toBe('connecting')
+        end()
+        await linking
+        expect(node.underWay()).toBeNull()
+      }
+    } finally { await node.stop(); fake.stop(); rmSync(home, { recursive: true, force: true }) }
+  })
+  test('a sign-in once its page is open in the browser, not merely offered', async () => {
+    const fake = fakeServer(), home = mkdtempSync(join(tmpdir(), 'waffles-under-way-'))
+    saveConfig(home, { server: fake.url, deviceName: 'friend-pc' })
+    fake.expectLogin({ id: 'u_friend', name: 'Friend' })
+    const node = await startNode({ home, openUrl: () => {}, loginPollMs: 60_000 })
+    try {
+      await node.call('sign_in', {})
+      expect(node.underWay()).toBeNull()
+      await node.call('sign_in', { open: true })
+      expect(node.underWay()).toBe('signing in')
+    } finally { await node.stop(); fake.stop(); rmSync(home, { recursive: true, force: true }) }
+  })
+})
+
 describe('ZapZap on Linux', () => {
   test('its store is found, and read by the same bridge', () => {
     const home = mkdtempSync(join(tmpdir(), 'waffles-zz-'))
@@ -308,7 +345,9 @@ describe('taking the key from the app', () => {
     expect(said.at(-1)).toContain('stayed open')
   })
 
-  test('WhatsApp for Windows is never force-killed: that can sign the person out', () => {
-    expect(readFileSync(join(import.meta.dir, '../src/bridges/whatsapp-unlock.ts'), 'utf8')).not.toMatch(/taskkill[^\n]*'\/F'/)
+  test('neither WhatsApp for Windows nor ZapZap is force-killed: that can sign the person out', () => {
+    const src = readFileSync(join(import.meta.dir, '../src/bridges/whatsapp-unlock.ts'), 'utf8')
+    expect(src).not.toMatch(/taskkill[^\n]*'\/F'/)
+    expect(src).not.toMatch(/'flatpak', \['kill'|SIGKILL|'-(9|KILL)'/)
   })
 })

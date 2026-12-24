@@ -119,7 +119,7 @@ export function startApi(o: ApiOpts) {
 
       const node = getNode()
       if (!node) return json({ app: 'waffles', home: homeId(o.home), ok: false, error: { code: 'starting', message: 'Waffles is starting.' } }, 503)
-      if (url.pathname === '/health') return json({ app: 'waffles', home: homeId(o.home), ok: true, version: VERSION, pid: process.pid, connected: node.connected, signedIn: !!node.config.user, busy: node.busyWith() })
+      if (url.pathname === '/health') return json({ app: 'waffles', home: homeId(o.home), ok: true, version: VERSION, pid: process.pid, connected: node.connected, signedIn: !!node.config.user, busy: node.busyWith(), underWay: node.underWay() })
 
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/sidebar')) {
         const code = url.searchParams.get('code')

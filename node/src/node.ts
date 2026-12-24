@@ -34,7 +34,7 @@ import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
-import { openStore, type Device, type Json } from './store'
+import { openStore, type Device, type Json, type Place } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
 import { AI_APPS, aiAppsStatus, connectAiApp, type AiApp } from './ai-apps'
@@ -855,6 +855,7 @@ export async function startNode(opts: NodeOpts) {
     return true
   }
 
+  const lateHistory = new Map<string, number>() // network → when old messages last turned up after the import
   function ingest(b: BridgeBatch, myId: string): Json[] {
     const outs: Json[] = []
     // A lot of history at once: no event per message, one "reload" at the end.
@@ -927,7 +928,15 @@ export async function startNode(opts: NodeOpts) {
       let id = m.id
       const there = store.chatOfMessage(id)
       if (there !== undefined) {
-        if (there === e.chat.id) return
+        if (there === e.chat.id) {
+          // Its words weren't readable the first time (WhatsApp writes some messages twice): put them in.
+          const had = m.text && m.text !== '[Message]' ? store.message(id) : undefined
+          if (had?.text !== '[Message]' || had.deleted) return
+          const next: Json = { ...had, text: m.text }
+          store.putMessage(next)
+          if (!hush) note({ type: 'message_update', chatId: e.chat.id, message: next })
+          return
+        }
         id = `${m.id}~${e.chat.id}`
         if (store.hasMessage(id)) return
       }
@@ -997,6 +1006,7 @@ export async function startNode(opts: NodeOpts) {
       if (e.settle && (!bulk || e.live)) note({ type: 'chat_update', chatId: e.chat.id, chat: e.chat })
     }
     if (bulk) note({ type: 'resync', reason: 'history', network: b.network })
+    if (bulk && !b.history) lateHistory.set(b.network, Date.now())
     return outs
   }
 
@@ -1076,6 +1086,16 @@ export async function startNode(opts: NodeOpts) {
   // and the node notices and connects. One link at a time.
   let pending: PendingLogin | null = null
   let starting: Promise<PendingLogin> | null = null
+  // What an update would cut short: a source being connected (WhatsApp is restarted for it), or a
+  // sign-in the person has open in their browser. The Windows app waits for it to be over (and
+  // knows by itself about Waffles' own sign-in when its window opened the page).
+  let connecting = 0
+  let mailSignIn = 0 // when a mail account's sign-in page was given out; 0 once it is done
+  const underWay = (): 'connecting' | 'signing in' | null =>
+    connecting ? 'connecting'
+      : Date.now() - mailSignIn < 10 * 60_000 || [...bridges.values()].some((b) => b.current?.()?.status === 'linking') ? 'signing in'
+      : pending && pending.expiresAt > Date.now() && Date.now() - Number(store.get('signin_opened_at') || 0) < 10 * 60_000 ? 'signing in'
+      : null
 
   async function signInLink(): Promise<PendingLogin> {
     if (pending && pending.expiresAt > Date.now() + 30_000) return pending
@@ -1131,6 +1151,30 @@ export async function startNode(opts: NodeOpts) {
     if (/^\d{10,}$/.test(s)) return Number(s)
     const t = Date.parse(s)
     return Number.isFinite(t) ? t : 0
+  }
+
+  // The same as a place in a chat, for the agent's tools: null when not given, and an error
+  // when it is neither a message nor a time (ignoring it answered with the newest messages instead).
+  function placeAt(v: unknown, name: string): Place | null {
+    if (v === undefined || v === null || v === '') return null
+    const m = store.placeOf(String(v))
+    if (m) return m
+    const ts = beforeTs(v)
+    if (!ts) throw new RpcError('bad_request', `\`${name}\` is neither a message id nor a date this understands. Use a date like 2026-03-01.`)
+    return { ts, row: 0 }
+  }
+  // How much of a chat is here and since when (and, for a period, how much in it), so a page isn't taken for all of it.
+  function historyOf(chatId: string, since = 0): Json {
+    const s = store.span(chatId)
+    return s.messages ? { history: { messages: s.messages, first: day(s.first), last: day(s.last), ...(since ? { since: store.span(chatId, since).messages } : {}) } } : {}
+  }
+  const day = (ts: number) => new Date(ts).toISOString().slice(0, 10)
+  // What to know before judging a source by what is here: its history is still coming in.
+  function comingIn(network: string, s: Json): string | null {
+    const name = s.name || NETWORK_NAME(network)
+    if (s.importing) return `${name} history is still being brought in (${s.importing.done} of ${s.importing.total}, newest chats first); older chats and messages may be missing until it finishes.`
+    if (Date.now() - (lateHistory.get(network) || 0) < 2 * 60_000) return `${name} is still fetching older messages; some may be missing until it finishes.`
+    return null
   }
 
   let runtime: Runtime // made below, once `methods` exists (it sends through them)
@@ -1189,11 +1233,11 @@ export async function startNode(opts: NodeOpts) {
       needMe()
       const chat = resolveChat(p.chat)
       const limit = Math.max(1, Math.min(Number(p.limit) || 100, 200))
-      const before = beforeTs(p.before)
+      const before = store.placeOf(String(p.before ?? '')) ?? beforeTs(p.before)
       const list = before ? store.messagesBefore(chat.id, before, limit) : store.messages(chat.id, limit)
       const users: Json = {}
       for (const id of new Set(list.map((m) => m.from))) { const u = store.user(id); if (u) users[id] = u }
-      return { chat: chat.id, messages: list, users, more: list.length >= limit && store.messagesBefore(chat.id, list[0].ts, 1).length > 0 }
+      return { chat: chat.id, messages: list, users, more: list.length >= limit && store.messagesBefore(chat.id, store.placeOf(list[0].id)!, 1).length > 0 }
     },
 
     // UI events after `since`. `reset` means "too far behind, reload state".
@@ -1216,7 +1260,7 @@ export async function startNode(opts: NodeOpts) {
       const limit = Math.max(1, Math.min(Number(p.limit) || 30, 100))
       const query = String(p.query ?? '').trim().toLowerCase()
       const network = String(p.network ?? '').trim().toLowerCase()
-      const since = beforeTs(p.since)
+      const since = placeAt(p.since, 'since')?.ts ?? 0
       const unreadOnly = p.unread_only === true || p.unreadOnly === true
       const withArchived = p.archived === true || !!query
       const [curTs, curId] = String(p.cursor ?? '').split('|')
@@ -1258,7 +1302,7 @@ export async function startNode(opts: NodeOpts) {
           ...(c.archived ? { archived: true } : {}),
           sees,
           ...(sees
-            ? { last: last ? { from: last.from === myId ? 'you' : store.user(last.from)?.name || last.from, text: last.deleted ? '(deleted)' : clip(last.text || last.attachment?.title || ''), ts: last.ts } : lastTs ? { ts: lastTs } : null,
+            ? { ...historyOf(c.id, since), last: last ? { from: last.from === myId ? 'you' : store.user(last.from)?.name || last.from, text: last.deleted ? '(deleted)' : clip(last.text || last.attachment?.title || ''), ts: last.ts } : lastTs ? { ts: lastTs } : null,
                 ...(pending.length ? { pending } : {}),
                 ...(lastAgent ? { fromTheirAgents: { count: fromAgents.length, last: { from: `${store.user(lastAgent.from)?.name || lastAgent.from}'s agent`, text: clip(lastAgent.text || lastAgent.attachment?.title || '', 300), ts: lastAgent.ts, msgId: lastAgent.id } } } : {}) }
             : { note: "You can't see this chat. Its owner hasn't switched it on." }),
@@ -1269,7 +1313,8 @@ export async function startNode(opts: NodeOpts) {
       const notices: string[] = []
       for (const [n, s] of Object.entries(bridgesState()) as [string, Json][]) {
         if (s.status !== 'linked') continue
-        if (s.importing) notices.push(`${s.name || n} history is still being brought in (${s.importing.done} of ${s.importing.total}, newest chats first); older chats and messages may be missing until it finishes.`)
+        const late = comingIn(n, s)
+        if (late) notices.push(late)
         if (s.stalled?.message) notices.push(s.stalled.message)
         else if (s.error?.message) notices.push(s.error.message)
       }
@@ -1297,10 +1342,14 @@ export async function startNode(opts: NodeOpts) {
       const chat = resolveChat(p.chat)
       if (!chat.sees?.[myId]) throw new RpcError('sees_off', `You can't see "${chat.title}". Its owner can switch it on in the Waffles panel.`)
       const limit = Math.max(1, Math.min(Number(p.limit) || 30, 200))
-      const before = beforeTs(p.before)
-      let msgs = before ? store.messagesBefore(chat.id, before, limit) : store.messages(chat.id, limit)
+      const before = placeAt(p.before, 'before')
+      const after = placeAt(p.after, 'after')
+      const isBefore = (m: Json, at: Place) => { const x = store.placeOf(m.id)!; return x.ts < at.ts || (x.ts === at.ts && x.row < at.row) }
+      // From `after` on, oldest first, up to `before`; without it, the newest (or those just before `before`).
+      const all = after ? store.messagesAfter(chat.id, after, limit).filter((m) => !before || isBefore(m, before)) : before ? store.messagesBefore(chat.id, before, limit) : store.messages(chat.id, limit)
+      let msgs = all
       const newest = msgs[msgs.length - 1]
-      if (newest && !before) {
+      if (newest && !before && !after) {
         const busy = store.assistsFor(newest.id).some((a) => ACTIVE.includes(a.state))
         if (!busy) {
           const a = putAssist({ id: `a_${randomUUID()}`, chatId: chat.id, msgId: newest.id, owner: myId, agents: [{ owner: myId, harness: harnessOf(p) }], state: 'reading', line: 'Reading', log: [], startedAt: Date.now() })
@@ -1310,17 +1359,20 @@ export async function startNode(opts: NodeOpts) {
           }, readingMs)
         }
       }
-      // Keep the newest messages that fit; the rest are a page away.
+      // Keep the messages that fit, from the end asked for; the rest are a page away.
       let room = READ_CHARS
-      let from = msgs.length
-      while (from > 0) {
-        const cost = Math.min(String(msgs[from - 1].text || '').length, READ_ONE) + 160
-        if (room - cost < 0 && from < msgs.length) break
+      let fit = 0
+      while (fit < all.length) {
+        const cost = Math.min(String(all[after ? fit : all.length - 1 - fit].text || '').length, READ_ONE) + 160
+        if (room - cost < 0 && fit > 0) break
         room -= cost
-        from--
+        fit++
       }
-      msgs = msgs.slice(from)
-      const older = msgs.length ? from > 0 || store.messagesBefore(chat.id, msgs[0].ts, 1).length > 0 : false
+      msgs = after ? all.slice(0, fit) : all.slice(all.length - fit)
+      const older = !after && msgs.length ? store.messagesBefore(chat.id, store.placeOf(msgs[0].id)!, 1).length > 0 : false
+      const next = after && msgs.length ? store.messagesAfter(chat.id, store.placeOf(msgs.at(-1)!.id)!, 1)[0] : undefined
+      const newer = !!next && (!before || isBefore(next, before))
+      const late = chat.transport === 'waffles' ? null : comingIn(chat.transport, (bridgesState() as Json)[chat.transport] || {})
       const name = (id: string) => store.user(id)?.name || id
       // A big group: who spoke in these messages, then a few others, and how many there are.
       const count = chat.members.length
@@ -1353,7 +1405,10 @@ export async function startNode(opts: NodeOpts) {
             ...(m.approved ? { approved: true } : {}),
           }
         }),
-        ...(older ? { more: true, before: msgs[0].id, note: `Older messages exist: call again with before: "${msgs[0].id}".` } : {}),
+        ...historyOf(chat.id),
+        ...(older ? { more: true, before: msgs[0].id, note: `Older messages exist: call again with before: "${msgs[0].id}", or with after: a date to start there. These alone don't show what the chat was like before ${day(msgs[0].ts)}.` } : {}),
+        ...(newer ? { more: true, after: msgs.at(-1)!.id, note: `Newer messages${before ? ' in this period' : ''} exist: call again with after: "${msgs.at(-1)!.id}"${before ? ' and the same before' : ''}.` } : {}),
+        ...(late ? { notices: [late] } : {}),
       }
     },
 
@@ -1748,8 +1803,8 @@ export async function startNode(opts: NodeOpts) {
           const emailOpts = Array.isArray(p.accounts) ? { accounts: p.accounts.map(String) } : undefined
           // WhatsApp: `capture` is a file `waffles whatsapp unlock` wrote in the node's own folder (the key that reads message text).
           const waOpts = network === 'whatsapp' && typeof p.capture === 'string' && resolve(p.capture).startsWith(resolve(home) + sep) ? { capture: p.capture } : undefined
-          const r = await b.link(slackOpts || emailOpts || teamsOpts || waOpts)
-          return { network, ...r }
+          connecting++
+          try { return { network, ...(await b.link(slackOpts || emailOpts || teamsOpts || waOpts)) } } finally { connecting-- }
         }
         // Email accounts that sign in (Gmail): the page for the person's
         // browser comes back; the node does not open it (the sidebar or the CLI
@@ -1758,7 +1813,8 @@ export async function startNode(opts: NodeOpts) {
           const eb = b as typeof b & { connect?: (provider: string, o?: { hint?: string }) => Promise<{ url: string; done: Promise<{ address: string }> }> }
           if (!eb.connect) throw new RpcError('not_supported', `${NETWORK_NAME(network)} has no accounts to sign in to.`)
           const { url, done } = await eb.connect(String(p.provider || 'gmail'), p.hint ? { hint: String(p.hint) } : {})
-          done.catch(() => {})
+          mailSignIn = Date.now()
+          done.catch(() => {}).finally(() => { mailSignIn = 0 })
           return { network, provider: String(p.provider || 'gmail'), url }
         }
         if (op === 'disconnect') {
@@ -2144,6 +2200,7 @@ export async function startNode(opts: NodeOpts) {
   return {
     call,
     busyWith,
+    underWay,
     methods: Object.keys(methods),
     store,
     keys,

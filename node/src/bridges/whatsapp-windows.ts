@@ -33,7 +33,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { blobPath, decodeEnvelope, decodeKey, IdbError, makePrefix, parseBlobList, openIndexedDb, readPrefix, type IndexedDb } from '../lib/indexeddb'
+import { blobPath, decodeEnvelope, decodeKey, IdbError, makePrefix, parseBlobList, openIndexedDbSlowly, readPrefix, type IndexedDb } from '../lib/indexeddb'
 import { dataFiles, hexKey, LevelDbFolder, LevelDbSeeker, newest, parseLog, parseTable, readVarint, type LevelRecord } from '../lib/leveldb'
 import { pictureMime } from '../lib/picture'
 import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, thumbOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
@@ -101,7 +101,15 @@ type State = {
   bounds?: { days: number }
   imported?: { at: number; messages: number; chats: number; kind: string }
   account?: string | null
+  waiting?: [key: string, seq: number, since: number][] // messages passed that couldn't be read yet: tried again
+  checked?: 1 // this store was read by a version that loses none of them (older ones get one more full read)
 }
+const WAIT_MS = 7 * 86400_000 // how long a message that can't be read is tried again
+const WAIT_MAX = 2000
+const BATCH = 1000 // messages handed over at a time
+const TURN_MS = 15 // how long reading goes on before the rest of the node gets a turn
+const STOPPED = new Error('stopped while reading')
+const HOLD_MS = 60_000 // how long the cursor waits for a file that couldn't be read whole
 
 export type WhatsAppWindowsOptions = {
   home: string
@@ -196,13 +204,14 @@ export class WhatsAppWindowsBridge implements Bridge {
 
   // ── WhatsApp's files ───────────────────────────────────────────────────
   // Which database and stores are WhatsApp's (ids that never change once made).
-  private open() {
+  private async open() {
     if (this.model) return
     if (!existsSync(this.levelDir)) {
       throw new BridgeError('wa_not_installed', this.app === 'WhatsApp for Windows' ? "WhatsApp for Windows isn't set up on this computer. Install it from the Microsoft Store, sign in on it, then try again." : `${this.app} isn't set up on this computer. Open it, sign in to WhatsApp, then try again.`)
     }
     let idb: IndexedDb
-    try { idb = openIndexedDb(this.levelDir) } catch (e) {
+    try { idb = await openIndexedDbSlowly(this.levelDir, () => this.rest()) } catch (e) {
+      if (e === STOPPED) throw e
       throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's files on this computer (${(e as Error).message}).`)
     }
     const model = idb.databases().find((d) => d.name === 'model-storage')
@@ -216,6 +225,16 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.model = model.id
   }
 
+  // Reading a big account takes many seconds, and this process also answers the window
+  // and the AI apps: work in short turns, and let everything else go in between.
+  private turn = 0
+  private due() { return performance.now() - this.turn > TURN_MS }
+  private async rest() {
+    await Bun.sleep(1)
+    this.turn = performance.now()
+    if (this.stopped) throw STOPPED
+  }
+
   // Each record of WhatsApp's four stores in the files (or only in the files
   // that changed since the last look), one file at a time: nothing is kept
   // but what `each` keeps.
@@ -225,26 +244,36 @@ export class WhatsAppWindowsBridge implements Bridge {
     for (const name of dataFiles(this.levelDir)) { try { const st = statSync(join(this.levelDir, name)); parts.push(`${name}:${st.size}:${st.mtimeMs}`) } catch {} }
     return parts.join('|')
   }
-  private scan(each: (store: string, r: LevelRecord) => void, onlyChanged: boolean) {
+  // Answers whether all of it could be read. Not when WhatsApp replaced a file while
+  // we looked (what was in it is in a newer file, seen on the next look), or was
+  // still writing one: that file is read again.
+  private broken = new Set<string>() // damage that stayed: not waited for again
+  private async scan(each: (store: string, r: LevelRecord) => void, onlyChanged: boolean): Promise<string[]> {
+    const missed: string[] = []
     const storeOf = this.storeOf
     const keep = (k: Uint8Array) => { const p = readPrefix(k); return !!p && storeOf.has(hexKey(k.subarray(0, p.length))) }
     const seen = new Map<string, string>()
     for (const name of dataFiles(this.levelDir)) {
       const path = join(this.levelDir, name)
       let stamp = ''
-      try { const st = statSync(path); stamp = `${st.size}:${st.mtimeMs}` } catch { continue }
+      try { const st = statSync(path); stamp = `${st.size}:${st.mtimeMs}` } catch { missed.push(name); continue }
       seen.set(name, stamp)
       if (onlyChanged && this.files.get(name) === stamp) continue
+      if (this.due()) await this.rest()
       let data: Uint8Array
-      try { data = readFileSync(path) } catch { continue } // compacted away while we looked
-      const { records } = name.endsWith('.log') ? parseLog(data, name, keep) : parseTable(data, name, keep)
+      try { data = readFileSync(path) } catch { missed.push(name); seen.delete(name); continue } // compacted away while we looked
+      const { records, damage } = name.endsWith('.log') ? parseLog(data, name, keep) : parseTable(data, name, keep)
       for (const r of records) {
+        if (this.due()) await this.rest()
         const store = storeOf.get(hexKey(r.key.subarray(0, readPrefix(r.key)!.length)))!
         if (store === BLOBS) { this.noteBlobs(r); continue }
         each(store, r)
       }
+      const torn = damage.map((d) => `${name}@${d.offset ?? ''}`).filter((d) => !this.broken.has(d))
+      if (torn.length) { missed.push(...torn); seen.delete(name) }
     }
     this.files = seen
+    return missed
   }
   private blobLists = new Map<string, { seq: number; numbers: number[] }>() // message key (hex) → its blob files
   private noteBlobs(r: LevelRecord) {
@@ -269,8 +298,8 @@ export class WhatsAppWindowsBridge implements Bridge {
   // One message's record, found by its id without reading the store. Its key
   // is `<fromMe>_<chat>_<stanza>[_<who>]`, so the ways it can start are known.
   private seeker: LevelDbSeeker | null = null
-  private record(chat: string, stanza: string): any {
-    this.open()
+  private async record(chat: string, stanza: string): Promise<any> {
+    await this.open()
     if (this.seeker?.dir !== this.levelDir) this.seeker = new LevelDbSeeker(this.levelDir)
     const store = (name: string) => readPrefix(Buffer.from([...this.storeOf].find(([, n]) => n === name)![0], 'hex'))!
     const at = store('message')
@@ -301,7 +330,7 @@ export class WhatsAppWindowsBridge implements Bridge {
   async photo(m: { id: string; chatId: string }): Promise<BridgedPhoto | null> {
     if (this.st.status !== 'linked') return null
     let v: any
-    try { v = this.record(m.chatId.slice(3), m.id.slice(3)) } catch (e) { this.log('whatsapp: reading a photo:', (e as Error).message); return null }
+    try { v = await this.record(m.chatId.slice(3), m.id.slice(3)) } catch (e) { this.log('whatsapp: reading a photo:', (e as Error).message); return null }
     if (v?.type !== 'image' || v.isViewOnce) return null
     this.media ??= new WaMediaCache(join(this.dataDir.replace(/[\\/][^\\/]*\.leveldb$/, ''), '..', 'Service Worker', 'CacheStorage'))
     const full = typeof v.filehash === 'string' ? this.media.find(v.filehash) : null
@@ -412,25 +441,38 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.running = run
     return run
   }
+  // Anything else that reads WhatsApp's files: never while a look is going on, nor the other way round.
+  private async alone<T>(work: () => Promise<T>): Promise<T> {
+    while (this.running) await this.running.catch(() => {})
+    const run = work()
+    this.running = run.then(() => 0, () => 0).finally(() => { this.running = null })
+    const done = this.running
+    try { return await run } finally { await done }
+  }
 
   private lastStamp = ''
+  private nextLook = 0 // after a look that took long (much is being written), as long a break
   private async look(force: boolean): Promise<number> {
     if (this.st.status !== 'linked' || this.stopped) return 0
+    if (!force && Date.now() < this.nextLook) return 0
     if (!this.deliver({ network: 'whatsapp', messages: [] })) { this.retry = true; this.setStatus({ waiting: 'The node is not taking messages yet.' }); return 0 }
     let n = 0
+    const began = performance.now()
     try {
-      this.open()
+      await this.open()
       const stamp = this.filesStamp()
       const needsImport = !!this.state.pending || typeof this.state.cursor !== 'number'
-      if (stamp === this.lastStamp && !force && !this.retry && !needsImport) return 0
+      if (stamp === this.lastStamp && !force && !this.retry && !needsImport && !this.waiting.size && !this.held) return 0
       this.retry = false
       const changedChats = new Set<string>()
       if (needsImport) n = await this.importHistory(changedChats)
-      else n = this.readNew(changedChats)
+      else n = await this.readNew(changedChats)
       if (!this.retry) this.syncChats(needsImport ? null : changedChats)
       if (!this.retry) this.lastStamp = stamp
       if (!this.st.connected || this.st.error || this.st.waiting) this.setStatus({ connected: true, error: null, waiting: null })
+      this.nextLook = Date.now() + Math.min(30_000, performance.now() - began)
     } catch (e) {
+      if (e === STOPPED) { this.files.clear(); this.lastStamp = ''; return n } // the cursor is where it was: read again after a start
       const err = e instanceof BridgeError ? e : new BridgeError(e instanceof IdbError ? 'wa_db_unreadable' : 'wa_read_failed', (e as Error).message)
       if (this.st.error?.code !== err.code) this.log(`whatsapp: ${err.code}: ${err.message}`)
       this.model = 0
@@ -456,7 +498,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     let topTs = 0
     const latest = new Map<string, { seq: number; v: Slim | null }>()
     const later: LevelRecord[] = []
-    this.scan((store, r) => {
+    const each = (store: string, r: LevelRecord) => {
       if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
       top = Math.max(top, r.seq)
       const k = hexKey(r.key)
@@ -464,11 +506,16 @@ export class WhatsAppWindowsBridge implements Bridge {
       let v: Slim | null = null
       if (r.live) try { v = this.slim(this.decode(r)) } catch { later.push(r) }
       latest.set(k, { seq: r.seq, v })
-    }, false)
+    }
+    // Files that were being replaced or written: look again at what changed.
+    let missed = await this.scan(each, false)
+    for (let i = 0; missed.length && i < 5 && !this.stopped; i++) { await Bun.sleep(200); missed = await this.scan(each, true) }
+    this.waiting.clear()
     // Values in blob files whose list came later in the scan.
-    for (const r of later) { const k = hexKey(r.key); if (latest.get(k)?.seq === r.seq) try { latest.set(k, { seq: r.seq, v: this.slim(this.decode(r)) }) } catch {} }
+    for (const r of later) { if (this.due()) await this.rest(); const k = hexKey(r.key); if (latest.get(k)?.seq === r.seq) try { latest.set(k, { seq: r.seq, v: this.slim(this.decode(r)) }) } catch { this.wait(k, r) } }
     const messages: BridgedMessage[] = []
     for (const x of latest.values()) {
+      if (this.due()) await this.rest()
       if (!x.v) continue
       topTs = Math.max(topTs, x.v.t)
       if (x.v.t < since) continue
@@ -481,7 +528,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     const fill = !!this.state.pending?.fill
     const chats = new Set(messages.map((m) => m.chat.id)).size
     this.log(`whatsapp: ${kind === 'first' ? 'first import' : 'import'}: ${messages.length} messages from ${chats} chats (${b.days ? `the last ${b.days} days` : 'all history'})`)
-    const size = Math.max(1, this.opts.batch ?? 1000)
+    const size = Math.max(1, this.opts.batch ?? BATCH)
     this.setStatus({ importing: { done: 0, total: messages.length } })
     for (let i = 0; i < messages.length; i += size) {
       if (this.stopped) return i
@@ -490,7 +537,8 @@ export class WhatsAppWindowsBridge implements Bridge {
       this.st.importing = { done: Math.min(i + size, messages.length), total: messages.length }
       await Bun.sleep(5)
     }
-    this.saveState({ cursor: top, cursorTs: topTs, pending: null, ...(this.state.pending ? { bounds: b } : {}), imported: { at: Date.now(), messages: messages.length, chats, kind }, account: this.state.account ?? null })
+    for (const m of missed) this.broken.add(m)
+    this.saveState({ cursor: top, cursorTs: topTs, pending: null, checked: 1, waiting: this.waitingState(), ...(this.state.pending ? { bounds: b } : {}), imported: { at: Date.now(), messages: messages.length, chats, kind }, account: this.state.account ?? null })
     this.setStatus({ importing: null })
     return messages.length
   }
@@ -501,26 +549,54 @@ export class WhatsAppWindowsBridge implements Bridge {
   // tick, a reaction) is already in the node, which knows it by id; one older
   // than what we had seen (history arriving from the phone) comes in as
   // history, never as a new arrival. After a start every file is read once.
-  private readNew(changedChats: Set<string>): number {
+  //
+  // What can't be read yet is not passed for good. A record whose value isn't
+  // there yet waits by itself (`waiting`) while the rest goes on. A file that
+  // couldn't be read whole holds the cursor back for a while: what it had comes
+  // in from a newer file, or from the same one when it is finished; records
+  // handed over twice meanwhile are known to the node by their ids.
+  private waiting = new Map<string, { r?: LevelRecord; seq: number; since: number }>()
+  private held: { since: number; top: number } | null = null
+  private wait(k: string, r: LevelRecord) {
+    const had = this.waiting.get(k)
+    // Copied: a record is a view into its whole file.
+    const own = { ...r, key: r.key.slice(), value: r.value.slice() }
+    this.waiting.set(k, { r: had?.r?.seq === r.seq ? had.r : own, seq: r.seq, since: had?.since ?? Date.now() })
+    if (this.waiting.size > WAIT_MAX) this.waiting.delete(this.waiting.keys().next().value!)
+  }
+  private waitingState(): State['waiting'] { return [...this.waiting].map(([k, w]) => [k, w.seq, w.since]) }
+  private async readNew(changedChats: Set<string>): Promise<number> {
     const cursor = this.state.cursor || 0
     const after = new Map<string, LevelRecord>()
-    this.scan((store, r) => {
+    const before = JSON.stringify(this.waitingState())
+    for (const [k, w] of this.waiting) if (Date.now() - w.since > WAIT_MS) this.waiting.delete(k)
+    const missed = await this.scan((store, r) => {
       if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
-      if (r.seq <= cursor) return
+      if (r.seq <= cursor && !this.waiting.size) return
       const k = hexKey(r.key)
+      if (r.seq <= cursor && !(this.waiting.has(k) && r.seq >= this.waiting.get(k)!.seq)) return
       const had = after.get(k)
       if (!had || r.seq > had.seq) after.set(k, r)
     }, true)
-    if (!after.size) return 0
+    for (const [k, w] of this.waiting) if (w.r && !((after.get(k)?.seq ?? -1) >= w.seq)) after.set(k, w.r)
+    if (missed.length) {
+      this.held ??= { since: Date.now(), top: cursor }
+      if (Date.now() - this.held.since > HOLD_MS) { for (const m of missed) this.broken.add(m); missed.length = 0 }
+    }
+    const ending = !!this.held && !missed.length
+    if (!after.size && !ending) return 0
     let top = cursor
     let topTs = this.state.cursorTs || 0
     const fresh: Slim[] = []
     const removed: string[] = []
-    for (const r of after.values()) {
+    const waited = new Map(this.waiting)
+    for (const [k, r] of after) {
+      if (this.due()) await this.rest()
       top = Math.max(top, r.seq)
+      if (!r.live) this.waiting.delete(k)
       if (!r.live) { const k = parseMsgKey(this.keyOf(r)); if (k) removed.push(`wa:${k.stanza}`); continue }
       let v: Slim | null = null
-      try { v = this.slim(this.decode(r)) } catch {}
+      try { v = this.slim(this.decode(r)); this.waiting.delete(k) } catch { this.wait(k, r) }
       if (!v) continue
       if (v.type === 'revoked') { const k = parseMsgKey(v.id); if (k) removed.push(`wa:${k.stanza}`); continue }
       fresh.push(v)
@@ -528,12 +604,22 @@ export class WhatsAppWindowsBridge implements Bridge {
     fresh.sort((a, b) => a.t - b.t)
     const messages: BridgedMessage[] = []
     for (const v of fresh) {
+      if (this.due()) await this.rest()
       const m = this.toBridged(v, v.t < (this.state.cursorTs || 0) - 600)
       if (m) messages.push(m)
       topTs = Math.max(topTs, v.t)
     }
-    if ((messages.length || removed.length) && !this.deliver({ network: 'whatsapp', messages, ...(removed.length ? { removed } : {}) })) { this.retry = true; this.files.clear(); return 0 }
-    this.saveState({ cursor: top, cursorTs: topTs })
+    // In parts, like an import: what is handed over is written in one go.
+    const size = Math.max(1, this.opts.batch ?? BATCH)
+    for (let i = 0; i < messages.length || (i === 0 && removed.length); i += size) {
+      if (i) await this.rest()
+      const last = i + size >= messages.length
+      if (!this.deliver({ network: 'whatsapp', messages: messages.slice(i, i + size), ...(last && removed.length ? { removed } : {}) })) { this.waiting = waited; this.retry = true; this.files.clear(); return 0 }
+    }
+    const waiting = this.waitingState()
+    if (this.held) { this.held.top = Math.max(this.held.top, top); top = missed.length ? cursor : this.held.top }
+    if (!missed.length) this.held = null
+    if (top !== cursor || topTs !== this.state.cursorTs || JSON.stringify(waiting) !== before) this.saveState({ cursor: top, cursorTs: topTs, waiting })
     return messages.filter((m) => !m.history).length
   }
 
@@ -561,6 +647,11 @@ export class WhatsAppWindowsBridge implements Bridge {
   }
   private run() {
     if (this.timer) return
+    this.waiting = new Map((this.state.waiting || []).map(([k, seq, since]) => [k, { seq, since }]))
+    this.held = null
+    // Read by an older version, which could pass a message it couldn't read: everything once
+    // more. The node knows what it has by id, so only what is missing comes in, as history.
+    if (typeof this.state.cursor === 'number' && !this.state.checked && !this.state.pending) this.saveState({ pending: { days: this.bounds().days } })
     this.timer = setInterval(() => void this.poll(), this.opts.pollMs ?? 2000)
     ;(this.timer as { unref?: () => void }).unref?.()
     queueMicrotask(() => void this.poll(true))
@@ -580,13 +671,13 @@ export class WhatsAppWindowsBridge implements Bridge {
     const linked = this.st.status === 'linked'
     if (linked && !opts?.capture) { this.run(); return { status: 'linked', account: this.st.account ?? null } }
     try {
-      this.open()
+      await this.alone(() => this.open())
       let capture: unknown
       if (opts?.capture) {
         try { capture = JSON.parse(readFileSync(opts.capture, 'utf8')) } catch (e) { throw new BridgeError('wa_capture_unreadable', `Can't read the key capture (${(e as Error).message}).`) } finally { rmSync(opts.capture, { force: true }) }
       } else capture = await (this.opts.takeKey || this.takeFromApp)()
       await this.running?.catch(() => {})
-      const key = pickKey(candidateKeys(capture), await this.samples())
+      const key = pickKey(candidateKeys(capture), await this.alone(() => this.samples()))
       if (!key) throw new BridgeError('wa_key_not_found', `The key taken from ${this.app} doesn't decrypt its messages. Try connecting again.`)
       writeKey(this.dir, key)
       this.key = key
@@ -621,8 +712,8 @@ export class WhatsAppWindowsBridge implements Bridge {
       const had = this.files
       try {
         this.model = 0
-        this.open()
-        this.scan((store, r) => {
+        await this.open()
+        await this.scan((store, r) => {
           if (store !== 'message' || !r.live || out.length >= 24) return
           try { const o = opaqueOf(this.decode(r)); if (o) out.push(o) } catch {}
         }, false)
@@ -651,15 +742,15 @@ export class WhatsAppWindowsBridge implements Bridge {
   async reimport(o: { days?: number | null } = {}) {
     if (this.st.status !== 'linked') throw new BridgeError('not_linked', "WhatsApp isn't connected on this computer.")
     const days = o.days === undefined ? this.bounds().days : o.days === null ? 0 : Math.max(0, Math.floor(Number(o.days) || 0))
-    await this.running?.catch(() => {})
+    while (this.running) await this.running.catch(() => {})
     this.saveState({ pending: { days } })
     // How many: what the import will hand over, counted the same way (it reads every file).
     let total = 0
-    try {
-      this.open()
+    const count = async () => {
+      await this.open()
       const since = days ? Date.now() / 1000 - days * 86400 : 0
       const latest = new Map<string, { seq: number; v: Slim | null }>()
-      this.scan((store, r) => {
+      await this.scan((store, r) => {
         if (store !== 'message') return void this.noteName(store, r)
         const k = hexKey(r.key)
         if ((latest.get(k)?.seq ?? -1) >= r.seq) return
@@ -668,7 +759,8 @@ export class WhatsAppWindowsBridge implements Bridge {
         latest.set(k, { seq: r.seq, v })
       }, false)
       for (const x of latest.values()) if (x.v && x.v.t >= since && this.toBridged(x.v, true)) total++
-    } catch {}
+    }
+    await this.alone(count).catch(() => {})
     void this.poll(true)
     return { total }
   }

@@ -3,11 +3,11 @@
 // thousand characters on an account with hundreds of chats and thousands of
 // WhatsApp people.
 
-export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thirty at a time: each with its unread count, last message, tier and whether you may read it (`sees`). Narrow with unread_only, since, network or query, and pass `next` as cursor for more; `agent` holds what the user\'s always-on agent picked up, and `notices` anything to tell the user.'
+export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thirty at a time: each with its unread count, last message, tier and whether you may read it (`sees`). Narrow with unread_only, since, network or query, and pass `next` as cursor for more; `agent` holds what the user\'s always-on agent picked up, and `notices` anything to tell the user. For a long period, choose chats by `history` (how many messages, from when), not by this order.'
 // `waffles mcp` on the user's own computer, where the chat apps' messages are. Without it, an agent asked
 // about WhatsApp went to the settings tool, or to WhatsApp Web in a browser.
 export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams, Discord and iMessage: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
-export const READ_DESCRIPTION = 'Read the latest messages in one chat the user lets you see; pass `before` for older ones. Each message\'s `author` says whether a person (human) or an agent wrote it.'
+export const READ_DESCRIPTION = 'Read one chat the user lets you see: its newest messages, or pass `before` for older ones or `after` to start from a date. `history` says how many there are and how far back they go. For a question about a long period (a year, "ever"), read parts from all through it, such as some of each month with `after` and `before`, not just the newest page, and tell the user what you covered. Each message\'s `author` says whether a person (human) or an agent wrote it.'
 export const CONTACTS_DESCRIPTION = 'Find the user\'s contacts: people on Waffles by default, or WhatsApp people with network "whatsapp" and a query. Each comes with the user\'s tier for them and that tier\'s rules; pass `who` for one person\'s verified addresses on every channel and how to reach them there.'
 
 export function listShapes(z: any) {
@@ -15,7 +15,7 @@ export function listShapes(z: any) {
     limit: z.number().int().min(1).max(100).optional().describe('How many chats (default 30)'),
     cursor: z.string().optional().describe('`next` from the previous answer, for the next page'),
     unread_only: z.boolean().optional().describe('Only chats with unread messages'),
-    since: z.union([z.string(), z.number()]).optional().describe('Only chats with a message since then: an ISO date/time, or milliseconds'),
+    since: z.union([z.string(), z.number()]).optional().describe('Only chats with a message since then: an ISO date/time, or milliseconds. Each then says how many it has since then'),
     network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']).optional().describe('Only chats on this network'),
     query: z.string().max(100).optional().describe('Only chats whose name contains this (for email: the subject, or a person in the thread)'),
     archived: z.boolean().optional().describe('Include chats archived in WhatsApp or in the mail app (left out by default)'),
@@ -23,7 +23,8 @@ export function listShapes(z: any) {
   const READ_SHAPE = {
     chat: z.string().describe('Chat id from waffles_inbox, or a contact\'s name'),
     limit: z.number().int().min(1).max(200).optional().describe('How many messages (default 30). Long ones may come as fewer, with `more`'),
-    before: z.union([z.string(), z.number()]).optional().describe('A message id (the `before` from the previous answer) or a time: read the messages older than it'),
+    before: z.union([z.string(), z.number()]).optional().describe('A message id (the `before` from the previous answer) or a time: read the messages older than it. Dates like 2026-04-01'),
+    after: z.union([z.string(), z.number()]).optional().describe('A date or time, or a message id (the `after` from the previous answer): read from there on, oldest first. With `before`, only the messages between the two'),
   }
   const CONTACTS_SHAPE = {
     network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'all']).optional().describe('waffles (default): people on Waffles. whatsapp: people from the user\'s WhatsApp chats'),

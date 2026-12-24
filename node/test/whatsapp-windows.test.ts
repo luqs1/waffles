@@ -227,6 +227,15 @@ describe('reading WhatsApp for Windows', () => {
       expect(read.messages.map((m: any) => m.text)).toEqual(['hello', 'are you coming on Sunday?', 'yes, at two', '[Photo] the garden']) // the first from 400 days ago
     })
 
+    test('a message whose words come later gets them', async () => {
+      const text = async () => ((await rpc('messages', { chat: 'wa:447700900111@s.whatsapp.net', limit: 5 })).messages as any[]).find((m) => m.id === 'wa:BLANK')?.text
+      const v = msg({ chat: MUM, stanza: 'BLANK', fromMe: true, t: wa.now + 1, words: 'on my way' })
+      wa.put('message', v.id, { ...v, msgRowOpaqueData: undefined })
+      await until(async () => (await text()) === '[Message]', 'the message without its words')
+      wa.put('message', v.id, v)
+      await until(async () => (await text()) === 'on my way', 'its words')
+    })
+
     // After signing in again WhatsApp fetches its old messages from the phone, thousands at a time.
     test('old messages that turn up late reload the window once; a new one among them still arrives by itself', async () => {
       const events: any[] = []
@@ -245,6 +254,9 @@ describe('reading WhatsApp for Windows', () => {
       expect(events.length).toBeLessThan(10)
       expect(await has('wa:447700900111@s.whatsapp.net', 'old 298')).toBe(true) // the old ones are in as well
       expect(await has(`wa:${FAMILY}`, 'old 299')).toBe(true)
+      // The import is over, but an agent is told that old messages are still turning up.
+      expect((await rpc('inbox')).notices.join()).toContain('still fetching older messages')
+      expect((await rpc('read', { chat: `wa:${FAMILY}` })).notices.join()).toContain('still fetching older messages')
 
       // Written again (a tick): known already, so nothing more is said about them.
       events.length = 0

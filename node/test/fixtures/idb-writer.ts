@@ -163,7 +163,7 @@ export type IdbStoreSpec = { name: string; records: IdbRec[] }
 export type IdbDbSpec = { id: number; name: string; stores: IdbStoreSpec[] }
 
 export const stringKey = (s: string) => Uint8Array.from([1, ...strWithLength(s)])
-const recordValue = (v: Uint8Array) => Uint8Array.from([...varint(1), ...v])
+export const recordValue = (v: Uint8Array) => Uint8Array.from([...varint(1), ...v])
 
 // The folder `<dir>` (and `<dir minus .leveldb>.blob` for blob values).
 // Metadata and the first version of each record go in a table; records with

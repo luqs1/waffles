@@ -355,6 +355,15 @@ export class LevelDbFollower {
   constructor(readonly dir: string) {}
 
   latest(keep: Keep | undefined, keepId = keep ? 'some' : 'all'): Latest {
+    const files = this.each(keep, keepId)
+    for (;;) { const x = files.next(); if (x.done) return x.value }
+  }
+  // The same with a pause after each file, for a big folder read by something that must keep answering.
+  async latestSlowly(keep: Keep | undefined, keepId: string, pause: () => Promise<void>): Promise<Latest> {
+    const files = this.each(keep, keepId)
+    for (;;) { const x = files.next(); if (x.done) return x.value; await pause() }
+  }
+  private *each(keep: Keep | undefined, keepId: string): Generator<void, Latest> {
     let f = this.by.get(keepId)
     if (!f) this.by.set(keepId, (f = { map: new Map(), done: new Map() }))
     const changed: LevelRecord[] = []
@@ -379,6 +388,7 @@ export class LevelDbFollower {
         changed.push(rec)
       }
       f.done.set(n, stamp)
+      yield
     }
     // Forget stamps of files that are gone (their records stay, see above).
     const now = new Set(dataFiles(this.dir))

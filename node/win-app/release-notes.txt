@@ -1,3 +1,3 @@
-Waffles for Windows is out of alpha, with new setup screens, settings in its own window, and one press to connect Claude or Codex.
-New until the end of January: your year on WhatsApp, at the top of your chats. Cards to keep or share, counted on your computer.
-Photos in WhatsApp chats now show, and Discord in Vesktop comes in. Fixed: the window freezing, connecting WhatsApp signing you out, example chats in Claude, and waffles open using the browser.
+New until the end of January: your year on WhatsApp, at the top of your chats. New setup screens too, with one press to connect Claude or Codex.
+Fixed: the window freezing or staying white, and WhatsApp messages going missing. Waffles reads WhatsApp once more after this update to fill the gaps.
+Photos in WhatsApp chats now show. If Claude or another AI app is open, quit it and open it again to finish updating.

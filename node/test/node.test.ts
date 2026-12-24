@@ -275,6 +275,8 @@ describe('the local API', () => {
     expect(no.status).toBe(401)
     const wrongHost = await fetch(`${alice.base}/health`, { headers: { host: 'evil.example' } })
     expect(wrongHost.status).toBe(421)
+    // What the Windows app reads before it installs an update by itself (win-app/Program.cs).
+    expect(await (await fetch(`${alice.base}/health`)).json()).toMatchObject({ ok: true, underWay: null })
     const ok = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-waffles-token': alice.token }, body: JSON.stringify({ method: 'status' }) })
     expect((await ok.json()).result.connected).toBe(true)
     const err = await fetch(`${alice.base}/rpc`, { method: 'POST', headers: { 'x-waffles-token': alice.token }, body: JSON.stringify({ method: 'read', params: { chat: 'nobody' } }) })
