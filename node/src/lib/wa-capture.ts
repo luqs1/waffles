@@ -19,7 +19,9 @@
 import type { Capture } from './wa-key'
 
 export const HOOK = `(()=>{if(self.__wk)return;self.__wk=[];const S=SubtleCrypto.prototype,dk=S.deriveKey,ex=S.exportKey;S.deriveKey=function(a,b,o,x,u){const p=dk.call(this,a,b,o,x,u);try{if(o&&o.name==='AES-CBC')dk.call(this,a,b,o,true,u).then(k=>ex.call(this,'raw',k)).then(r=>self.__wk.push(btoa(String.fromCharCode(...new Uint8Array(r))))).catch(()=>{})}catch(e){}return p}})()`
-const LOOK = `JSON.stringify({href:location.href,keys:self.__wk||[],chats:!!document.querySelector('#pane-side'),signIn:!!document.querySelector('canvas')&&!document.querySelector('#pane-side')})`
+// Signed out is the QR code, or (WhatsApp for Windows) a "Welcome to WhatsApp" page with a Log in
+// button and no account in its storage.
+export const LOOK = `JSON.stringify({href:location.href,keys:self.__wk||[],chats:!!document.querySelector('#pane-side'),signIn:!document.querySelector('#pane-side')&&(!!document.querySelector('canvas')||(!localStorage.getItem('last-wid-md')&&!!document.querySelector('#app button')))})`
 const WHATSAPP = 'https://web.whatsapp.com'
 
 export class CaptureError extends Error { constructor(public code: string, message: string) { super(message) } }

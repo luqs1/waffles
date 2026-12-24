@@ -128,7 +128,7 @@ namespace WafflesSetup {
 
     public static void Uninstall() {
       if (File.Exists(P.Exe)) Run(P.Exe, "service uninstall");
-      foreach (var n in new[] { "waffles.exe", "wafflesd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
+      foreach (var n in new[] { "waffles.exe", "wafflesd.exe", "WafflesApp.exe", "WafflesApp.exe.config", "uninstall.ps1", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.Wpf.dll" }) {
         var p = Path.Combine(P.Bin, n);
         try { if (File.Exists(p)) File.Delete(p); } catch { }
       }

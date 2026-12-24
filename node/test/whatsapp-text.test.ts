@@ -278,11 +278,37 @@ describe('taking the key from the app', () => {
       running: () => up, stop: () => { did.push('stop'); up = false }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true },
       before: () => did.push('before'), after: () => did.push('after'),
     }
-    const cap = await unlock({ steps, port: 1234, capture: async (o) => { did.push(`capture:${o.port}`); return { derivedAesCbc: [{ key: 'x' }] } } })
+    const cap = await unlock({ steps, port: 1234, settleMs: 0, capture: async (o) => { did.push(`capture:${o.port}`); return { derivedAesCbc: [{ key: 'x' }] } } })
     expect(cap).toEqual({ derivedAesCbc: [{ key: 'x' }] })
     expect(did).toEqual(['before', 'stop', 'capture:1234', 'start:port', 'after', 'stop', 'start'])
     did.length = 0
     await expect(unlock({ steps, port: 1234, capture: async () => { throw new Error('nope') } })).rejects.toThrow('nope')
     expect(did).toEqual(['before', 'stop', 'start:port', 'after', 'stop', 'start'])
+  })
+
+  test('it waits for the app to finish saving before starting it again', async () => {
+    const did: string[] = []
+    let up = true, saving = 0
+    const steps: UnlockSteps = { running: () => up, stop: () => { did.push('stop'); up = false; saving = 3 }, saving: () => saving > 0 && !!did.push(`saving:${saving--}`), start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
+    await unlock({ steps, port: 1234, settleMs: 0, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    const once = ['stop', 'saving:3', 'saving:2', 'saving:1']
+    expect(did).toEqual([...once, 'start:port', ...once, 'start'])
+  })
+
+  test('an app that will not close is left alone: asked to quit it before, still gives the key after', async () => {
+    const did: string[] = [], said: string[] = []
+    let up = true, closes = false
+    const steps: UnlockSteps = { running: () => up, stop: () => { did.push('stop'); if (closes) up = false }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
+    const o = { steps, port: 1234, settleMs: 0, closeMs: 20, say: (l: string) => said.push(l), capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) }
+    await expect(unlock(o)).rejects.toMatchObject({ code: 'wa_capture_still_running' })
+    expect(did).toEqual(['stop'])
+    did.length = 0; up = false
+    expect(await unlock(o)).toEqual({ derivedAesCbc: [{ key: 'x' }] })
+    expect(did).toEqual(['start:port', 'stop'])
+    expect(said.at(-1)).toContain('stayed open')
+  })
+
+  test('WhatsApp for Windows is never force-killed: that can sign the person out', () => {
+    expect(readFileSync(join(import.meta.dir, '../src/bridges/whatsapp-unlock.ts'), 'utf8')).not.toMatch(/taskkill[^\n]*'\/F'/)
   })
 })

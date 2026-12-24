@@ -5,7 +5,10 @@
 // key is read as WhatsApp starts (../lib/wa-capture.ts), and the app is
 // restarted again without the port. The key goes to the node in a file only
 // this account can read; the node keeps the one that decrypts the store and
-// removes the file. Run by the person, in their own session: it opens and
+// removes the file. The app is always asked to close, never killed: it keeps its
+// sign-in in browser storage that reaches the disk a little late, and killing it
+// can sign the person out. If it won't close, they are asked to quit it.
+// Run by the person, in their own session: it opens and
 // closes their WhatsApp.
 //
 //   Windows  the port is asked for through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
@@ -50,7 +53,8 @@ const detached = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => { spa
 
 export type UnlockSteps = {
   running: () => boolean
-  stop: () => void
+  stop: () => void // ask it to close, as its own close button does
+  saving?: () => boolean // closed, but its browser part is still writing its files
   start: (port: number | null) => void | Promise<void> // null: the ordinary way, no port
   before?: (port: number) => void // set what makes the app open the port
   after?: () => void // put it back
@@ -76,9 +80,13 @@ export function windowsSteps(env = process.env): UnlockSteps {
   const pkg = windowsPackage(env)
   if (!pkg) throw new CaptureError('wa_not_installed', "WhatsApp for Windows isn't on this computer.")
   let had: string | null = null
+  // WebView2 holds this file for as long as it has the profile open, and Windows removes it after.
+  const lock = join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Packages', pkg, 'LocalCache', 'EBWebView', 'lockfile')
   return {
     running: () => /WhatsApp\.Root\.exe/i.test(run('tasklist.exe', ['/FI', 'IMAGENAME eq WhatsApp.Root.exe', '/NH']).stdout || ''),
-    stop: () => void run('taskkill.exe', ['/F', '/T', '/IM', 'WhatsApp.Root.exe']),
+    // No /F: that sends its windows a close message, and it saves and exits by itself.
+    stop: () => void run('taskkill.exe', ['/IM', 'WhatsApp.Root.exe']),
+    saving: () => existsSync(lock),
     // With the port: as the person would open it. Without (the last start): minimised
     // and without taking the keyboard, so it doesn't land on top of what they are doing.
     start: (port) => port ? detached('explorer.exe', [`shell:AppsFolder\\${pkg}!App`]) : void spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(QUIETLY.replace('PKG', pkg), 'utf16le').toString('base64')], { stdio: 'ignore', windowsHide: true }).unref(), // not detached: PowerShell exits at once with no console at all
@@ -110,27 +118,41 @@ export function stepsFor(platform: string = process.platform, env = process.env)
   throw new CaptureError('not_supported', 'On a Mac, Waffles already reads message text from the WhatsApp app.')
 }
 
-async function gone(steps: UnlockSteps, ms = 15_000) { for (const t0 = Date.now(); steps.running() && Date.now() - t0 < ms; ) await sleep(300); return !steps.running() }
+// Ask the app to close and wait until it has, files and all. False: it is still open.
+async function close(steps: UnlockSteps, ms: number) {
+  steps.stop()
+  for (const t0 = Date.now(); steps.running(); ) { if (Date.now() - t0 > ms) return false; await sleep(300) }
+  // A lock left by a crash would never go, so this wait only has a limit, no verdict.
+  for (const t0 = Date.now(); steps.saving?.() && Date.now() - t0 < 10_000; ) await sleep(100)
+  return true
+}
 
 // Restart the app with the port, read the key, restart it without. Returns the capture.
-export async function unlock(o: { steps?: UnlockSteps; port?: number; timeoutMs?: number; say?: (line: string) => void; log?: (...a: unknown[]) => void; capture?: typeof captureKeys } = {}): Promise<Capture> {
+export async function unlock(o: { steps?: UnlockSteps; port?: number; timeoutMs?: number; closeMs?: number; settleMs?: number; say?: (line: string) => void; log?: (...a: unknown[]) => void; capture?: typeof captureKeys } = {}): Promise<Capture> {
   const steps = o.steps || stepsFor()
   const say = o.say || (() => {})
+  const closeMs = o.closeMs ?? 30_000
   const port = o.port ?? (await freePort())
   let opened = false
   try {
     steps.before?.(port)
-    if (steps.running()) { say('Closing WhatsApp…'); steps.stop(); if (!(await gone(steps))) throw new CaptureError('wa_capture_still_running', "WhatsApp didn't close. Quit it yourself, then try again.") }
+    if (steps.running()) { say('Closing WhatsApp…'); if (!(await close(steps, closeMs))) throw new CaptureError('wa_capture_still_running', "WhatsApp didn't close. Quit it yourself (also from its icon by the clock, if it has one), then try again.") }
     say('Starting WhatsApp to read its key…')
     const reading = (o.capture || captureKeys)({ port, timeoutMs: o.timeoutMs, log: o.log })
     reading.catch(() => {})
     opened = true
     await steps.start(port)
-    return await reading
+    const capture = await reading
+    await sleep(o.settleMs ?? 5_000) // it has only just loaded: let it finish what it does first
+    return capture
   } finally {
     try { steps.after?.() } catch {}
     // The port stays open for as long as that run of the app does: start it again the ordinary way.
-    if (opened) { say('Restarting WhatsApp the ordinary way…'); steps.stop(); await gone(steps); await steps.start(null) }
+    if (opened) { 
+      say('Restarting WhatsApp the ordinary way…')
+      if (await close(steps, closeMs)) await steps.start(null)
+      else { say('WhatsApp stayed open. Quit it and open it again when you can.'); o.log?.('whatsapp: it did not close after its key was read, so it still has the debugging port') }
+    }
   }
 }
 

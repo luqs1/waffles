@@ -34,9 +34,10 @@ Status, 2026-12-17. Everything below was checked in a throwaway Windows 11 VM (E
     2. Stop the running copy.
     3. Put `waffles.exe` and the app into `%USERPROFILE%\.waffles\bin`, and write the build number to `installed.json`. The app's updater only checks by itself when that file is there. Copies installed before 24 December 2026 don't have it: **Check for updates…** once, or the install command again, fixes that.
     4. Add that folder to the user's PATH.
-    5. Sign in.
-    6. Start.
+    5. Add the Start menu entry and the one in Settings › Apps, as `Waffles-setup.exe` does. Until the app's updater brings that setup along, uninstalling from Settings runs `bin\uninstall.ps1`, this script's own `-Uninstall`.
+    6. Start, in the tray.
     7. Run `claude mcp add -s user waffles <path>\waffles.exe mcp`.
+    8. Open the app's window, where the person signs in. Without the app, with `-NoService`, or over SSH, sign-in happens in the terminal before step 6 instead.
   - It has `-DryRun` and `-Uninstall`; uninstalling keeps keys and messages.
   - It works in Windows PowerShell 5.1 and in PowerShell 7.
 - **Privacy of files.** Windows has no mode bits. `%USERPROFILE%\.waffles` inherits the profile's access list (the user, SYSTEM, Administrators).
@@ -84,7 +85,7 @@ These figures are from before the key was read (structure and counts only). The 
 
 Released in 0.2.3 (24 December 2026). There is no activity-only mode any more: the bridge is not connected until it has the key. The same code reads ZapZap on Linux, which keeps WhatsApp Web's store the same way.
 
-- **What connecting does.** WhatsApp's page derives the AES-CBC key for `msgRowOpaqueData` with Web Crypto every time it starts. Connecting (the Connect button, or `waffles whatsapp link`) restarts the app once with a debugging port on this computer, adds one script to the page that wraps `SubtleCrypto.deriveKey`, and reads the derived key (`node/src/lib/wa-capture.ts`, `node/src/bridges/whatsapp-unlock.ts`). It then restarts the app without the port. The page is never reloaded or paused. Because it restarts the person's WhatsApp, it never happens by itself.
+- **What connecting does.** WhatsApp's page derives the AES-CBC key for `msgRowOpaqueData` with Web Crypto every time it starts. Connecting (the Connect button, or `waffles whatsapp link`) restarts the app once with a debugging port on this computer, adds one script to the page that wraps `SubtleCrypto.deriveKey`, and reads the derived key (`node/src/lib/wa-capture.ts`, `node/src/bridges/whatsapp-unlock.ts`). It then restarts the app without the port. The app is asked to close each time (`taskkill` without `/F`) and is given time to save, never killed: its connection keys are in local storage, which Chromium writes to disk late, and someone was signed out of WhatsApp after a killed restart on 24 December 2026. The page is never reloaded or paused. Because it restarts the person's WhatsApp, it never happens by itself.
 - **No administrator.** On Windows the port is asked for with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` in the person's own environment. Every WebView2 app started in those seconds would see it too, so it is set only while the key is read and then put back. ZapZap gets `QTWEBENGINE_REMOTE_DEBUGGING` for that one run.
 - **The key.** The candidate that decrypts the store is kept in `bridges/whatsapp-windows/key.json`, readable only by its owner, and removed on unlink. It was the same across restarts of one linked device. `waffles whatsapp unlock` takes it again, which is what a re-link of WhatsApp on the computer is expected to need; messages that had no words then get them.
 - **Checked.** In a Windows 11 VM with WhatsApp 2.2649.103.0 linked to a real account: 93,413 of 99,907 messages had text, the environment was left as it was, and the app stayed signed in. On Linux with ZapZap 7.5.1 (Flatpak): 43,438 of 46,499. The rest are media and other messages with nothing typed.
