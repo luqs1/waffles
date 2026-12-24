@@ -122,5 +122,4 @@ security reports.
 
 ## Licence
 
-BSD 3-Clause, see [LICENSE](LICENSE). Third-party code keeps its own licence
-(`node/bridges/whatsapp` builds against whatsmeow, MPL-2.0).
+BSD 3-Clause, see [LICENSE](LICENSE). Third-party code keeps its own licence.
