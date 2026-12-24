@@ -1,3 +1,3 @@
 Waffles for Linux (alpha)
-WhatsApp now works on Windows and Linux! Big shout-out to Sabith for his help!
-On Linux it reads ZapZap: connect WhatsApp in Waffles, which restarts ZapZap once.
+The "Create account or sign in" button now opens your browser.
+The window shows the Waffles icon on KDE and other Wayland desktops.

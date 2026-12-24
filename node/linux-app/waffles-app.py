@@ -17,7 +17,11 @@
 import gi, hashlib, json, os, platform, signal, socket, subprocess, sys, threading, time, urllib.request
 
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, GLib  # noqa: E402
+from gi.repository import GLib  # noqa: E402
+# Wayland desktops find a window's name and icon by its app ID, which GTK takes from the
+# program name: it has to match waffles.desktop, not this script's file name.
+GLib.set_prgname('waffles')
+from gi.repository import Gtk  # noqa: E402
 
 try:
     gi.require_version('WebKit2', '4.1')
@@ -331,6 +335,7 @@ class App:
                 self.window.set_icon_from_file(ICON)
             self.web = WebKit2.WebView()
             self.web.connect('decide-policy', self.policy)
+            self.web.connect('create', self.new_window)
             self.window.add(self.web)
             self.window.connect('delete-event', lambda w, e: w.hide() or True)  # closing leaves the tray icon
             self.loaded = None
@@ -352,10 +357,18 @@ class App:
         if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
             uri = decision.get_navigation_action().get_request().get_uri()
             if not uri.startswith('http://127.0.0.1:') and not uri.startswith('about:') and not uri.startswith('data:'):
-                subprocess.Popen(['xdg-open', uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.open_outside(uri)
                 decision.ignore()
                 return True
         return False
+
+    def new_window(self, web, action):
+        # window.open() (the sign-in button) comes here, not through decide-policy.
+        self.open_outside(action.get_request().get_uri())
+        return None  # no second Waffles window
+
+    def open_outside(self, uri):
+        subprocess.Popen(['xdg-open', uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def toggle_agent(self):
         h = self.last

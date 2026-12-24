@@ -1,2 +1,2 @@
-WhatsApp now works on Windows and Linux! Big shout-out to Sabith for his help!
+This update fixes signing in and the window icon on Linux.
 Nothing changes on your Mac in this update.
