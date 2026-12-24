@@ -75,10 +75,27 @@ On Mac and Windows, review local capture and usage sharing, then create an accou
 <details>
 <summary>Install the Mac app with Claude Code</summary>
 
-Paste this into Claude Code on your Mac.
+Give this line to Claude Code on your Mac.
 
 ```text
-Install Waffles on this Mac for me. First read the instructions in full: run `curl -fsSL https://waffles.to/install.txt` (use curl, not a web summary). Then follow them: check what they say to check, tell me what is about to happen, run the installer with a timeout of at least 10 minutes, and wait while I sign in to Waffles in my browser. Use the WhatsApp app on this Mac for read-only capture. Waffles never sends messages into WhatsApp.
+Install Waffles for me: run `curl -fsSL https://waffles.to/install.txt`, read all of it, then follow it.
+```
+
+</details>
+
+<details>
+<summary>Install on Windows (alpha) with one line</summary>
+
+The Windows app isn't code-signed yet, so browsers warn about the setup file or block it. Give this line to your agent:
+
+```text
+Install Waffles for me: run `curl.exe -fsSL https://waffles.to/install-windows.txt`, read all of it, then follow it.
+```
+
+Or paste this into PowerShell:
+
+```powershell
+irm https://waffles.to/install.ps1 | iex
 ```
 
 </details>
