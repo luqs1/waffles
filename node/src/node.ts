@@ -32,7 +32,7 @@ import { defaultYear, inSeason, story } from './wrapped'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
-import { loadConfig, saveConfig, type Config, type User } from './paths'
+import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
 import { openStore, type Device, type Json } from './store'
 import { policyGate } from './policy-gate'
@@ -858,12 +858,16 @@ export async function startNode(opts: NodeOpts) {
   function ingest(b: BridgeBatch, myId: string): Json[] {
     const outs: Json[] = []
     // A lot of history at once: no event per message, one "reload" at the end.
-    const quiet = !!b.history && b.messages.length + (b.updates?.length || 0) > 20
+    // It can arrive among new messages too (a phone sending its old ones after
+    // signing in again): the new ones still get their own events.
+    const old = b.messages.filter((m) => m.history ?? b.history).length + (b.history ? b.updates?.length || 0 : 0)
+    const bulk = old > 20
+    const quiet = bulk && !!b.history
     const note = (ev: Json) => { outs.push(record(ev)) }
     const users = new Map<string, Json | undefined>()
-    const chats = new Map<string, { chat: Json; lastTs: number; dirty: boolean; settle: boolean }>()
+    const chats = new Map<string, { chat: Json; lastTs: number; dirty: boolean; settle: boolean; live?: boolean }>()
 
-    const person = (p: BridgedPerson) => {
+    const person = (p: BridgedPerson, hush: boolean) => {
       const prev = users.has(p.id) ? users.get(p.id) : store.user(p.id)
       const name = p.name || prev?.name || p.handle || 'Someone'
       const handle = p.handle || prev?.handle || ''
@@ -873,7 +877,7 @@ export async function startNode(opts: NodeOpts) {
       if (prev && prev.name === next.name && prev.handle === next.handle && prev.bridge === b.network) { users.set(p.id, prev); return }
       users.set(p.id, next)
       store.putUser(next)
-      if (!quiet) note({ type: 'user', user: next })
+      if (!hush) note({ type: 'user', user: next })
     }
     const chatOf = (id: string) => {
       let e = chats.get(id)
@@ -887,8 +891,9 @@ export async function startNode(opts: NodeOpts) {
 
     // One message in. `history`: not a new arrival (never unread, never a nudge).
     const take = (m: BridgedMessage, history: boolean) => {
+      const hush = bulk && history
       const people = [...m.chat.members, ...(m.sender ? [m.sender] : [])]
-      for (const p of people) person(p)
+      for (const p of people) person(p, hush)
       const ids = [...new Set(people.map((p) => p.id))]
       let e = chatOf(m.chat.id)
       if (!e) {
@@ -905,7 +910,7 @@ export async function startNode(opts: NodeOpts) {
           sees: { [myId]: true },
         }
         chats.set(chat.id, (e = { chat, lastTs: m.ts, dirty: true, settle: false }))
-        if (!quiet) note({ type: 'chat_update', chatId: chat.id, chat })
+        if (!hush) note({ type: 'chat_update', chatId: chat.id, chat })
       } else {
         const chat = e.chat
         const title = m.chat.title && m.chat.title !== chat.title && !(genericTitle(m.chat.title) && !genericTitle(chat.title)) ? m.chat.title : chat.title
@@ -913,7 +918,7 @@ export async function startNode(opts: NodeOpts) {
         if (title !== chat.title || newcomers.length) {
           e.chat = { ...chat, title, members: [...chat.members, ...newcomers] }
           e.dirty = true
-          if (!quiet) note({ type: 'chat_update', chatId: chat.id, chat: e.chat })
+          if (!hush) note({ type: 'chat_update', chatId: chat.id, chat: e.chat })
         }
       }
       // Seen it? One message can sit in many chats under one id on its own
@@ -950,7 +955,9 @@ export async function startNode(opts: NodeOpts) {
         // chat_update at the end carries the real count.
         else e.settle = true
       }
-      if (!quiet) note({ type: 'message', chatId: e.chat.id, message: msg })
+      if (hush) return
+      e.live = true
+      note({ type: 'message', chatId: e.chat.id, message: msg })
     }
 
     for (const m of b.messages) take(m, !!(m.history ?? b.history))
@@ -987,9 +994,9 @@ export async function startNode(opts: NodeOpts) {
     }
     for (const e of chats.values()) {
       if (e.dirty) store.putChat(e.chat, e.lastTs)
-      if (e.settle && !quiet) note({ type: 'chat_update', chatId: e.chat.id, chat: e.chat })
+      if (e.settle && (!bulk || e.live)) note({ type: 'chat_update', chatId: e.chat.id, chat: e.chat })
     }
-    if (quiet) note({ type: 'resync', reason: 'history', network: b.network })
+    if (bulk) note({ type: 'resync', reason: 'history', network: b.network })
     return outs
   }
 
@@ -1103,7 +1110,7 @@ export async function startNode(opts: NodeOpts) {
   async function notSignedIn(): Promise<never> {
     const p = await signInLink().catch(() => null)
     if (!p) throw new RpcError('not_signed_in', "Not signed in to Waffles yet, and the Waffles server can't be reached right now. Check your internet connection.")
-    throw new RpcError('not_signed_in', `Not signed in yet — open ${p.verifyUrl} to link this Mac to Waffles.`, { url: p.verifyUrl, userCode: p.userCode })
+    throw new RpcError('not_signed_in', `Not signed in yet — open ${p.verifyUrl} to link ${THIS} to Waffles.`, { url: p.verifyUrl, userCode: p.userCode })
   }
 
   function reload() {

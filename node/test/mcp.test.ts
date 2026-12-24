@@ -307,7 +307,7 @@ describe('waffles mcp', () => {
     await until(() => fake.pendingLogins > 0, 'a sign-in to start')
     const r = await m.call('waffles_inbox')
     expect(r.isError).toBe(true)
-    expect(r.content[0].text).toMatch(/^Not signed in yet — open http:\/\/\S+\/verify\/\S+ to link this Mac to Waffles\.$/)
+    expect(r.content[0].text).toMatch(/^Not signed in yet — open http:\/\/\S+\/verify\/\S+ to link this (Mac|computer) to Waffles\.$/)
     expect(r.structuredContent.error).toMatchObject({ code: 'not_signed_in' })
     const link = r.structuredContent.error.url
     for (const name of ['waffles_read', 'waffles_send', 'waffles_sync']) {

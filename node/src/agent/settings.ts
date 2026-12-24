@@ -17,6 +17,7 @@
 // The always-on agent's own turns can't reach this: a turn token only opens
 // `agent_tool` (api.ts).
 
+import { THIS } from '../paths'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute } from 'node:path'
@@ -138,11 +139,11 @@ export function readSettings(ctx: SettingsCtx): Json {
     settings.push({
       key: 'overlay', label: 'Overlay', value: { on: o.on, apps: o.apps },
       explain: o.on
-        ? `On: on this Mac, Waffles draws lightly over ${overlayAppsText(o)} while you use them: under the message your agents are on, and words you could send by the text box, to copy. You keep messaging in those apps; nothing is sent from Waffles.`
+        ? `On: on ${THIS}, Waffles draws lightly over ${overlayAppsText(o)} while you use them: under the message your agents are on, and words you could send by the text box, to copy. You keep messaging in those apps; nothing is sent from Waffles.`
         : 'Off: Waffles stays in its own window. On, it draws lightly over WhatsApp, Slack, Discord and Teams while you use them: under the message your agents are on, for the chat you have open.',
       ifChanged: o.on
         ? 'Off: the overlay goes away at once. Per app: {"overlay": {"slack": false}}. Style: overlayStyle.'
-        : 'On: the Mac app asks for Accessibility (to see which chat is open in those apps, by its name). Nothing is sent into those apps. Needs confirm: true.',
+        : 'On: on a Mac, Waffles asks for Accessibility (to see which chat is open in those apps, by its name). On Windows it draws over WhatsApp only. Nothing is sent into those apps. Needs confirm: true.',
       recommended: false,
     })
     settings.push({
@@ -315,7 +316,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
     }
   }
   if ('overlay' in c) {
-    if (!ctx.home) throw new SettingsError('bad_request', 'overlay: only on the Waffles desktop app for Mac.')
+    if (!ctx.home) throw new SettingsError('bad_request', 'overlay: only in the Waffles app for Mac or Windows.')
     const was = overlayNext ?? readOverlay(ctx.home)
     let next: OverlaySetting
     try { next = parseOverlay(c.overlay, was) } catch (e) { throw new SettingsError('bad_request', (e as Error).message) }
@@ -323,7 +324,7 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
       overlayNext = next
       did.push(`Overlay: ${next.on ? `on (${overlayAppsText(next)})` : 'off'}`)
       const widened = next.on && (!was.on || OVERLAY_APPS.some((a) => next.apps[a] && !was.apps[a]))
-      if (widened) needs.push({ key: 'overlay', why: `Waffles would draw over ${overlayAppsText(next)} on this Mac, and the Mac app would ask for Accessibility so it can see which chat is open there (the chat's name only; nothing is sent into those apps).` })
+      if (widened) needs.push({ key: 'overlay', why: `Waffles would draw over ${overlayAppsText(next)} on ${THIS}${process.platform === 'darwin' ? ', and the app would ask for Accessibility so it can' : '. It would'} see which chat is open there (the chat's name only; nothing is sent into those apps).` })
     }
   }
   if ('alwaysOnAgent' in c) {

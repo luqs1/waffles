@@ -27,19 +27,19 @@ import { TIERS, TIER_PEOPLE, isTier } from './policy'
 import { appendFileSync, existsSync, openSync, readSync, closeSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { localClient } from './client'
-import { findMacApp, showMacApp } from './mac'
+import { findMacApp } from './mac'
+import { showApp } from './show-app'
 import { collapsing } from './log'
 import { login, logout, openInBrowser } from './login'
-import { ensureHome, loadConfig, localToken, wafflesHome } from './paths'
+import { THIS, ensureHome, loadConfig, localToken, wafflesHome } from './paths'
 import { serverApi } from './server-api'
 import { installService, isWindows, label as serviceLabel, lingerHint, serviceInstalled, startWindows, stopWindows, supervisorPid, uninstallService, unitName } from './service'
 
-const THIS = process.platform === 'darwin' ? 'this Mac' : 'this computer'
 const HELP = `Waffles: messages beside your agent (the command is waffles)
 
   waffles login                  link ${THIS} to your Waffles account
   waffles status                 check that everything's running
-  waffles open                   open your chats: the Waffles app on a Mac, else the browser
+  waffles open                   open your chats: the Waffles app, or the browser if it isn't installed
                                    --browser (always the browser)
   waffles contacts               list the people you can message
                                    waffles contacts whatsapp [name]
@@ -822,7 +822,7 @@ async function main() {
     case 'status':
       return status()
     case 'open': {
-      if (sub !== '--browser' && showMacApp(home)) return say('Opened Waffles.')
+      if (sub !== '--browser' && (await showApp(home))) return say('Opened Waffles.')
       const h = await localClient({ home }).health()
       if (!h.base) return say(nodeLine(h))
       // A one-time link: the sidebar page only opens with one (api.ts).

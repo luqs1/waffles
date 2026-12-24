@@ -226,5 +226,33 @@ describe('reading WhatsApp for Windows', () => {
       const read = await rpc('read', { chat: 'wa:447700900111@s.whatsapp.net' })
       expect(read.messages.map((m: any) => m.text)).toEqual(['hello', 'are you coming on Sunday?', 'yes, at two', '[Photo] the garden']) // the first from 400 days ago
     })
+
+    // After signing in again WhatsApp fetches its old messages from the phone, thousands at a time.
+    test('old messages that turn up late reload the window once; a new one among them still arrives by itself', async () => {
+      const events: any[] = []
+      const off = node.subscribe((e: any) => events.push(e))
+      const put = (o: Parameters<typeof msg>[0]) => { const v = msg(o); wa.put('message', v.id, v) }
+      const old = (i: number) => ({ chat: i % 2 ? FAMILY : MUM, stanza: `LATE${i}`, t: wa.now - 200 * 86400 + i, words: `old ${i}`, ...(i % 2 ? { participant: SAM_LID } : {}) })
+      const has = async (chat: string, text: string) => ((await rpc('messages', { chat, limit: 100 })).messages as any[]).some((m) => m.text === text)
+      for (let i = 0; i < 300; i++) {
+        put(old(i))
+        if (i === 150) put({ chat: MUM, stanza: 'NOW1', t: wa.now + 5, words: 'are you up?' })
+      }
+      await until(() => has('wa:447700900111@s.whatsapp.net', 'are you up?'), 'the new message')
+      await until(() => events.some((e) => e.type === 'resync'), 'the reload')
+      expect(events.filter((e) => e.type === 'message').map((e) => e.message.text)).toEqual(['are you up?'])
+      expect(events.filter((e) => e.type === 'resync')).toHaveLength(1)
+      expect(events.length).toBeLessThan(10)
+      expect(await has('wa:447700900111@s.whatsapp.net', 'old 298')).toBe(true) // the old ones are in as well
+      expect(await has(`wa:${FAMILY}`, 'old 299')).toBe(true)
+
+      // Written again (a tick): known already, so nothing more is said about them.
+      events.length = 0
+      for (let i = 0; i < 300; i++) put(old(i))
+      put({ chat: MUM, stanza: 'NOW2', t: wa.now + 10, words: 'hello?' })
+      await until(() => events.some((e) => e.type === 'message'), 'the next new message')
+      expect(events.filter((e) => e.type === 'message').map((e) => e.message.text)).toEqual(['hello?'])
+      off()
+    })
   })
 })

@@ -1,3 +1,3 @@
 Waffles for Linux is out of alpha.
 New until the end of January: your year on WhatsApp, at the top of your chats. Cards to keep or share, counted on your computer.
-Photos in WhatsApp chats now show, and Discord in Vesktop comes in. Fixed: the window freezing while history comes in, updating itself, example chats in the Claude panel, and sources asking for a terminal.
+Photos in WhatsApp chats now show, and Discord in Vesktop comes in. Fixed: the window freezing, updating itself, example chats in Claude, and waffles open using the browser.

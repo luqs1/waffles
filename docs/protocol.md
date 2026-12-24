@@ -3,7 +3,7 @@
 Three programs, one contract.
 
 - **server** handles sign-in, contacts, presence and sealed envelope delivery.
-- **node**: Bun, compiled to one binary, running on each person's Mac as a launchd agent. It holds that person's messages in local SQLite, their device keys and their bridges (WhatsApp first), and serves local clients.
+- **node**: Bun, compiled to one binary, running on each person's computer (Mac, Windows or Linux) and started at login. It holds that person's messages in local SQLite, their device keys and their bridges (WhatsApp first), and serves local clients.
 - **ui** is an HTML bundle served by the local node as an MCP App resource or a local page.
 
 ## Identity and keys
