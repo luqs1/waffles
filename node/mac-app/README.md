@@ -104,12 +104,23 @@ certificate. Apps signed before can't take it as an update; people reinstall,
 and it is published under its own manifest, `waffles-macos.json`, while
 `waffles-mac.json` stays frozen for the old apps.
 
-**Moving to a Developer ID later** changes the identity once more. To let installed
-apps follow, ship one last build signed the old way with
-`WAFFLES_NEXT_SIGNER='anchor apple generic and certificate leaf[subject.OU] = "TEAMID"'`:
-the updater accepts an update that satisfies either its own requirement or
-that one. Then build with `WAFFLES_SIGN_ID`. People will have to switch Full Disk
-Access on once more (new identity), and never again.
+**Moving to a Developer ID** changes the identity once more. To let installed
+apps follow, ship at least one build signed the old way with `WAFFLES_NEXT_SIGNER`
+set to the designated requirement a Developer ID build gets (see what
+`codesign -d -r-` prints for one), for example
+`identifier "<bundle id>" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "TEAMID"`.
+The updater accepts an update that satisfies either its own requirement or
+that one; build.sh refuses a requirement that doesn't parse. Check it before
+publishing: `codesign -v --strict --deep -R "=<requirement>" <Developer ID build>`
+must pass. Then build with `WAFFLES_SIGN_ID` (and `WAFFLES_NOTARY_PROFILE`).
+People will have to switch Full Disk Access and Accessibility on once more (new
+identity), and never again.
+
+New people needn't wait for that: `WAFFLES_DOWNLOAD_SIGN_ID` (with
+`WAFFLES_NOTARY_PROFILE`) signs only the universal app, the website's download,
+with the Developer ID, while the updater's zips keep the old signer. The
+manifest then says `"notarized": true` for it. Those copies accept only the
+Developer ID from then on, so every later build must be signed with it.
 
 ## Permissions
 

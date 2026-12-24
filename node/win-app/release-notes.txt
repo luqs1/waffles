@@ -1,2 +1,2 @@
 Waffles for Windows (alpha)
-When you invite someone, you now choose how you know them: close, team, group or acquaintance. They see it before they accept.
+Small fixes behind the scenes; nothing new to try in this update.

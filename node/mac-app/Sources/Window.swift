@@ -261,7 +261,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   // Closing the window leaves Waffles running in the menu bar.
   func windowWillClose(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
-    onVisibility?(false)
+    // After the close: until then the window still counts as visible, and a waiting update would not install.
+    DispatchQueue.main.async { [weak self] in self?.onVisibility?(false) }
   }
 
   // Follow the node: load its page when it is up, cover the window when it isn't.
