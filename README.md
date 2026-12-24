@@ -66,6 +66,13 @@ Browser tabs and cloud API connections are outside this table.
 
 On Mac and Windows, review local capture and usage sharing, then create an account or sign in. Windows shows the available desktop apps after sign-in. On either platform, connect your AI and check the CLI from the menu bar or system tray.
 
+### Waffles Wrapped
+
+In December and January, your year on WhatsApp is at the top of your chats in the Waffles window. It plays there: who you talked to most, your
+longest daily streak, the hour you text most. Save or copy any card, or send it on WhatsApp. It counts on your
+computer, with no AI and nothing sent, from the chats you connected. Your agent can add cards of its own: ask it to
+look at `waffles wrapped guide`.
+
 ## Get started
 
 1. **[Download the desktop app](https://waffles.to/download)** for macOS 12+, 64-bit Windows 10 or 11 (alpha), or 64-bit Linux (alpha) with systemd. Sign in and connect the apps you use. On Mac, keep Waffles running in the menu bar and allow access when prompted.

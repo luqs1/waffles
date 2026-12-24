@@ -1,3 +1,3 @@
 Waffles for Linux (alpha)
-Photos in WhatsApp chats now show, and your AI can open them. Discord in Vesktop comes in, and connecting a source never asks for a terminal.
-Fixed: Waffles could fail to update itself, its panel in Claude could show example chats, and the list of chats to choose from jumped to the top.
+New until the end of January: your year on WhatsApp, at the top of your chats. Cards to keep or share, counted on your computer.
+Photos in WhatsApp chats now show, and Discord in Vesktop comes in. Fixed: updating itself, example chats in the Claude panel, and sources asking for a terminal.

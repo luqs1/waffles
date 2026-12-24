@@ -27,6 +27,8 @@ import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEv
 import { basename, join as joinPath, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { defaultYear, inSeason, story } from './wrapped'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
@@ -176,6 +178,17 @@ export async function fetchPublic(raw: string): Promise<{ data: Uint8Array; name
     return { data, name, mime: (res.headers.get('content-type') || '').split(';')[0].trim() }
   }
   throw new RpcError('bad_request', 'Too many redirects.')
+}
+
+// A picture the person saves from the window, into Downloads, never over a file that is there.
+export function savePicture(name: string, data: string, dir = joinPath(homedir(), 'Downloads')): string {
+  const png = Buffer.from(data, 'base64')
+  if (!/^[a-z0-9-]{1,60}$/.test(name) || png.length > 10_000_000 || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new RpcError('bad_request', 'That is not a picture Waffles made.')
+  mkdirSync(dir, { recursive: true })
+  for (let n = 1; ; n++) {
+    const path = joinPath(dir, `${name}${n > 1 ? `-${n}` : ''}.png`)
+    try { writeFileSync(path, png, { flag: 'wx' }); return path } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 200) throw e }
+  }
 }
 
 export async function startNode(opts: NodeOpts) {
@@ -1849,6 +1862,22 @@ export async function startNode(opts: NodeOpts) {
       if (op === 'seen') { runtime.state.markSeen(p.id ? String(p.id) : undefined); return { ok: true, unseen: runtime.state.digest().length } }
       const items = runtime.state.digest({ all: op === 'all' || p.all === true, limit: Math.max(1, Math.min(Number(p.limit) || 50, 200)) })
       return { items, unseen: runtime.state.digest().length }
+    },
+
+    // The year as a story (wrapped.ts), and saving one of its pictures. The Mac app saves
+    // with its own dialog: this process writing to Downloads would make macOS ask.
+    async wrapped(p) {
+      needMe()
+      // Fixed, never from the page. (The Mac app opens it itself.)
+      if (p.op === 'send') { openInBrowser('whatsapp://send'); return { ok: true } }
+      if (p.op === 'save') return { path: savePicture(String(p.name || ''), String(p.data || '')) }
+      const year = defaultYear()
+      // The banner over the chat list: in season, with messages to count, until the person hides it.
+      if (p.op === 'hide') { store.set(`wrapped_hidden:${year}`, '1'); return { ok: true } }
+      if (p.op === 'offer') return { year, show: inSeason() && !store.get(`wrapped_hidden:${year}`) && !(await bridges.get('whatsapp')?.status())?.importing && store.countsFor('wa:').messages > 0 }
+      const im = (await bridges.get('whatsapp')?.status())?.importing
+      if (im) throw new RpcError('importing', `${im.total ? `${Math.floor((im.done / im.total) * 100)}% so far. ` : ''}Try again in a few minutes, so nothing is left out.`)
+      try { return await story(home) } catch (e) { throw new RpcError('no_year', (e as Error).message) }
     },
 
     // The owner's picture: what they care about now, and who may hear of each thing.

@@ -190,6 +190,14 @@ namespace Waffles {
         web.CoreWebView2.Navigate(go);
       }
     }
+
+    // The page may still be loading: ask until it is there, for ten seconds.
+    public async Task PlayYear() {
+      for (int i = 0; i < 40 && !IsDisposed; i++) {
+        if (web.CoreWebView2 != null && await web.CoreWebView2.ExecuteScriptAsync("window.wafflesWrapped ? (window.wafflesWrapped(), true) : false") == "true") return;
+        await Task.Delay(250);
+      }
+    }
   }
 
   // Updates (what the Mac's Updater.swift does, for Windows). The server publishes
@@ -396,6 +404,8 @@ namespace Waffles {
         if (last?.SignedIn == true) Add(menu, "Connect apps and AI…", () => ShowSetup(true));
       }
       Add(menu, "Open Waffles", OpenWindow).Font = new Font(menu.Font, FontStyle.Bold);
+      // In December and January (node/src/wrapped.ts, inSeason).
+      if (DateTime.Now.Month == 12 || DateTime.Now.Month == 1) Add(menu, "Your year on WhatsApp…", ShowYear, enabled: !paused);
       var a = Agent;
       if (a != null && last != null && last.SignedIn && !paused) {
         var digest = a.TryGetValue("digest", out var dg) ? Convert.ToInt32(dg) : 0;
@@ -465,7 +475,8 @@ namespace Waffles {
       MessageBox.Show(notes.Length > 0 ? "• " + string.Join("\n• ", notes) : "Waffles was updated to the newest version.", "Waffles is updated", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    async void OpenWindow() {
+    async void OpenWindow() => await OpenWindowAsync();
+    async Task OpenWindowAsync() {
       if (first) { ShowSetup(false); return; }
       if (window == null || window.IsDisposed) window = new MainWindow();
       var h = last ?? await api.HealthAsync();
@@ -481,6 +492,12 @@ namespace Waffles {
       psi.EnvironmentVariables["WAFFLES_HOME"] = Config.Home;
       psi.EnvironmentVariables["WAFFLES_SERVICE_QUIET"] = "1";
       try { Process.Start(psi).WaitForExit(15000); } catch { }
+    }
+
+    // The year on WhatsApp plays in our own window (ui/src/wrapped.js).
+    async void ShowYear() {
+      await OpenWindowAsync();
+      if (window != null && !window.IsDisposed) await window.PlayYear();
     }
 
     // Quit asks first, as on the Mac: quitting stops the reading.

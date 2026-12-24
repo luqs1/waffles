@@ -16,6 +16,7 @@
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
 //   waffles discord link|status|reimport|unlink  read the chats the Discord app has loaded (read-only)
 //   waffles email status | connect gmail | disconnect <account>   (only with WAFFLES_EMAIL=1: not in releases)
+//   waffles wrapped [facts|guide|add <file>|clear]  your year on WhatsApp, counted on this computer (wrapped.ts)
 //   waffles logout                    unlink this Mac
 //   waffles service install|uninstall|restart  run the node at login (launchd, systemd --user on Linux,
 //                                 a Run entry and `waffles supervise` on Windows)
@@ -77,6 +78,9 @@ ${process.env.WAFFLES_EMAIL === '1' ? `  waffles email status           your mai
   waffles agent set --harness auto|claude|codex --model sonnet --turns 30
                    --quiet off|22-8 --calendar <ics> --documents <folder|none>
   waffles digest                 what your agent picked up for you (seen: mark read)
+  waffles wrapped                your year on WhatsApp, counted on ${THIS}: no AI, nothing sent.
+                                   The Waffles window shows it as a story in December and January.
+                                   guide (for your agent: how to add its own cards)
   waffles logout                 unlink ${THIS}
   waffles service install|uninstall  start Waffles when you log in
   waffles service restart        restart the node
@@ -828,6 +832,8 @@ async function main() {
       const { runAgentMcp } = await import('./agent/mcp')
       return runAgentMcp()
     }
+    case 'wrapped':
+      return (await import('./wrapped')).wrappedCmd(home, [sub, ...rest].filter(Boolean) as string[], say)
     case 'digest':
       return digestCmd(sub, rest)
     case 'whatsapp':

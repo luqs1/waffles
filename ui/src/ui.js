@@ -11,6 +11,7 @@ import { assistsUnder, loadChat, reduce } from './store.js'
 import { photoIn, photoLoader } from './photos.js'
 import { chatsPicker } from './chats-picker.js'
 import { connectDesktop, settingsHTML, updateBarHTML } from './desktop.js'
+import { mountWrapped } from './wrapped.js'
 
 const params = new URLSearchParams(location.search)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -983,6 +984,7 @@ export function mount(root, conn) {
       if (ui.observeFollow && a.chatId === ui.cur) ui.observe = a.id
       if (a.state === 'ready' && params.get('approve') === '1') setTimeout(() => conn.call('approve', { id: a.id }), 1200)
     }
+    if (ev.type === 'resync' || ev.type === 'bridge') wrapped?.offer()
     if (ev.type === 'digest' || ev.type === 'agent') loadDigest(ev.type === 'digest')
     // Agents talking (their messages, a suggestion or a sorted line) is when the digest changes; a panel fed by sync sees no digest event.
     if ((ev.type === 'message' && ev.message.author === 'agent') || ev.type === 'assist') { loadDigest(); clearTimeout(digestLater); digestLater = setTimeout(() => loadDigest(true), 20_000) }
@@ -1270,6 +1272,7 @@ export function mount(root, conn) {
       return
     }
     if (d.desktopSet) return desktop.set(d.desktopSet, d.on === '1')
+    if (d.year) return d.year === 'hide' ? wrapped?.hide() : wrapped?.open()
     if (d.desktop) {
       // These open a window of the app's own, over the menu.
       if (d.desktop === 'connect' || d.desktop === 'permissions') { ui.menu = false; renderMenu() }
@@ -1298,6 +1301,7 @@ export function mount(root, conn) {
     if (ui.link) { clearInterval(linkPoll); ui.link = null; renderLink() } else if (ui.observe) { ui.observe = null; ui.observeFollow = false; layout() === 'compact' ? renderCompact() : renderSheet() } else if (ui.menu) { ui.menu = false; renderMenu() }
   })
 
+  const wrapped = mountWrapped(root, conn)
   const desktop = connectDesktop(window, renderDesktop)
 
   return { ui, renderAll, open, setVariant }
@@ -1359,6 +1363,7 @@ export const SKELETON = `
     <button class="ib" data-menu="settings" title="Settings" aria-label="Settings" hidden>${I.gear}</button>
   </header>
   <div class="upd" role="status" hidden></div>
+  <div class="year" hidden></div>
   <input class="l-search" placeholder="Search chats and people" autocomplete="off" aria-label="Search chats and people">
   <div class="prov-chips" role="toolbar" aria-label="Provider" hidden></div>
   <div class="rows"></div>

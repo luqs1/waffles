@@ -7,6 +7,7 @@
 //                {op: 'hello'}                 send me the state
 //                {op: 'set', id, on}           a switch
 //                {op: 'do', id}                a button (install, check, pause, resume, connect, permissions)
+//                {op: 'picture', id, name, data}  a PNG to copy or save (wrapped.js).
 // The same page elsewhere (Claude's panel, a browser) has no handler: nothing is drawn.
 //
 // state: { version, build, update: { phase, version?, message?, updated? },

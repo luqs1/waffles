@@ -17,6 +17,7 @@
 //   <app> --show-guide choose|blocked|every|files   the walk-through on screen, nothing else (files: the macOS 27 route)
 
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 
 if AppConfig.args.contains("--probe") {
@@ -432,6 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     menu.addItem(.separator())
     add("Open Waffles", #selector(showWindow), key: "o")
+    // In December and January (node/src/wrapped.ts, inSeason).
+    if [12, 1].contains(Calendar(identifier: .gregorian).component(.month, from: Date())) { add("Your Year on WhatsApp…", #selector(showYear), enabled: node.state == .running) }
     if let a = agent, node.state == .running {
       let digest = a["digest"] as? Int ?? 0
       if digest > 0 { add("Your Agent Picked Up \(digest) Thing\(digest == 1 ? "" : "s")…", #selector(showWindow)) }
@@ -535,6 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         s.apps[a] = on
         o.set(s)
       }
+    case "picture": return takePicture(m)
     case "do":
       switch id {
       case "install": installUpdate()
@@ -557,6 +561,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       .version: "build \(AppConfig.build)",
       .credits: UpdateNote.aboutCredits(),
     ])
+  }
+
+  // The year on WhatsApp plays in our own window (ui/src/wrapped.js).
+  @objc private func showYear() {
+    showWindow()
+    main?.playYear()
+  }
+
+  // A card from it: onto the clipboard (and WhatsApp opened, to paste it in), or into a file the person picks.
+  private func takePicture(_ m: [String: Any]) {
+    guard let s = m["data"] as? String, let png = Data(base64Encoded: s), let image = NSImage(data: png) else { return }
+    if let id = m["id"] as? String, id == "copy" || id == "send" {
+      let b = NSPasteboard.general
+      b.clearContents()
+      let item = NSPasteboardItem()
+      item.setData(png, forType: .png)
+      if let t = image.tiffRepresentation { item.setData(t, forType: .tiff) }
+      b.writeObjects([item])
+      if id == "send", let url = URL(string: "whatsapp://send"), !NSWorkspace.shared.open(url), let w = main?.window {
+        let a = NSAlert()
+        a.messageText = "WhatsApp isn't on this Mac"
+        a.informativeText = "The picture is copied: paste it wherever you like."
+        a.beginSheetModal(for: w)
+      }
+      return
+    }
+    guard let w = main?.window, w.attachedSheet == nil else { return }
+    let p = NSSavePanel()
+    p.nameFieldStringValue = ((m["name"] as? String) ?? "waffles-wrapped") + ".png"
+    p.allowedContentTypes = [.png]
+    p.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+    p.beginSheetModal(for: w) { r in
+      guard r == .OK, let url = p.url else { return }
+      do { try png.write(to: url) } catch { NSAlert(error: error).beginSheetModal(for: w) }
+    }
   }
 
   @objc private func showPermission() { permissions.show() }

@@ -285,6 +285,8 @@ class App:
         if (read('update-note.json', {}) or {}).get('pending'):
             add(self.menu, 'Updated: see what changed', self.show_note)
         add(self.menu, 'Open Waffles', self.open_window)
+        if time.localtime().tm_mon in (12, 1):  # node/src/wrapped.ts, inSeason
+            add(self.menu, 'Your year on WhatsApp…', self.show_year)
         a = (self.status or {}).get('agent')
         if a is not None and self.last and self.last.get('signedIn') and not self.paused:
             if a.get('digest'):
@@ -374,6 +376,20 @@ class App:
 
     def open_outside(self, uri):
         subprocess.Popen(['xdg-open', uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def show_year(self):
+        # The year on WhatsApp plays in our own window (ui/src/wrapped.js). The page may
+        # still be loading: ask until it is there, for ten seconds.
+        self.open_window()
+        if self.web is None:
+            return  # no WebKit here: the page is in the browser
+        left = [40]
+
+        def ask():
+            left[0] -= 1
+            self.web.run_javascript('window.wafflesWrapped ? (document.querySelector(".wrapped") || window.wafflesWrapped(), document.title = "Waffles year") : 0', None, None)
+            return left[0] > 0 and self.web.get_title() != 'Waffles year'
+        GLib.timeout_add(250, ask)
 
     def toggle_agent(self):
         h = self.last

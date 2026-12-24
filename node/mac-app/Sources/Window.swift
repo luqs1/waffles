@@ -28,14 +28,14 @@ html, body { overscroll-behavior: none; }
 private let dragRegionsJS = """
 (() => {
   const STRIP = \(Int(ShellWindow.dragStrip));
-  const HEADS = '.l-head, .ch';
+  const HEADS = '.l-head, .ch'; // under the year on WhatsApp (.wrapped), only the strip
   const LIVE = 'a[href], button, input, select, textarea, label, summary, [role=button], [role=switch], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true], .menu:not([hidden]), .notice';
   const box = (r) => [r.left, r.top, r.width, r.height];
   const shown = (r) => r.width > 0 && r.height > 0;
   let queued = false, last = '';
   const send = () => {
     queued = false;
-    const drag = [...document.querySelectorAll(HEADS)].map((e) => e.getBoundingClientRect()).filter(shown);
+    const drag = (document.querySelector('.wrapped') ? [] : [...document.querySelectorAll(HEADS)]).map((e) => e.getBoundingClientRect()).filter(shown);
     const keep = [...document.querySelectorAll(LIVE)].filter((e) => e.closest(HEADS) || e.getBoundingClientRect().top < STRIP)
       .map((e) => e.getBoundingClientRect()).filter(shown);
     const msg = JSON.stringify({ drag: drag.map(box), keep: keep.map(box) });
@@ -128,6 +128,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   // The page's update button and settings (ui/src/desktop.js): what it asked for, {op, id, on}.
   var onDesktop: (([String: Any]) -> Void)?
   private var desktopSent = ""
+  private var pageReady = false
+  private var yearWaiting = false
 
   override init() {
     let w = ShellWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
@@ -193,7 +195,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     // Only the node's own page may press the app's buttons, never a frame inside it.
     if message.name == "desktop" {
       guard message.frameInfo.isMainFrame, isOurs(message.frameInfo.request.url), let m = message.body as? [String: Any] else { return }
-      if m["op"] as? String == "hello" { desktopSent = "" } // a fresh page has nothing yet
+      if m["op"] as? String == "hello" { // a fresh page has nothing yet
+        desktopSent = ""
+        pageReady = true
+        if yearWaiting { playYear() }
+      }
       onDesktop?(m)
       return
     }
@@ -279,6 +285,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         // The node serves its page, with the panel key for the person's own
         // actions, only to a caller holding the local token (node/src/api.ts).
         req.setValue(node.api.token, forHTTPHeaderField: "x-waffles-token")
+        pageReady = false
         web.load(req)
       }
       cover.isHidden = true
@@ -353,6 +360,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     guard let d = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]), let json = String(data: d, encoding: .utf8), json != desktopSent else { return }
     desktopSent = json
     web.evaluateJavaScript("window.wafflesDesktop && window.wafflesDesktop(\(json)); 0", completionHandler: nil)
+  }
+
+  // The year on WhatsApp (ui/src/wrapped.js): now, or as soon as the page is up.
+  func playYear() {
+    yearWaiting = !pageReady
+    if pageReady { evaluate("window.wafflesWrapped && window.wafflesWrapped(); 0") }
   }
 
   func evaluate(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }

@@ -1,3 +1,3 @@
-Photos in WhatsApp chats now show in Waffles, and your AI can open them in the chats it can see.
-Connecting Teams or Gmail opens the sign-in page from the window, with no terminal. Discord in Vesktop now comes in.
-Fixed: the panel in Claude could show example chats when Waffles was slow to start, and the list of chats to choose from jumped to the top.
+New until the end of January: your year on WhatsApp, at the top of your chats. Cards to keep or share, counted on your computer.
+Photos in WhatsApp chats now show, and your AI can open them in the chats it can see. Discord in Vesktop now comes in.
+Fixed: example chats in the Claude panel, sign-in for Teams and Gmail needing a terminal, and the list of chats to choose from jumping to the top.
