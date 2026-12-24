@@ -19,8 +19,8 @@ ciphertext, and the key travels inside the sealed message. See
 
 ## What the server sees
 
-**Not your app messages.** Messages captured from WhatsApp, Slack, Discord,
-Teams or email are kept in the node's own database on your computer. The node
+**Not your app messages.** Messages captured from WhatsApp, iMessage, Slack,
+Discord, Teams or email are kept in the node's own database on your computer. The node
 does not upload them, encrypted or otherwise. To check this in the code:
 
 - [`node/src/node.ts`](node/src/node.ts): `ingest` writes captured messages to

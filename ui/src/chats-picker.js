@@ -24,7 +24,7 @@ export function chatsPicker({ conn, getS, esc, when, rerender, flash, note }) {
   let view = null // the open dialog's element
   let g = null // { session, network, phase, rows, orig: Set, sel: Set, bulk: Set, q, error, connecting }
   // Our own spelling first: a node may name a source in lower case ('discord').
-  const name = (n) => ({ whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams', email: 'Email' })[n] || getS().bridges?.[n]?.name || n
+  const name = (n) => ({ whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams', email: 'Email', imessage: 'iMessage' })[n] || getS().bridges?.[n]?.name || n
   const count = (n) => Number(n || 0).toLocaleString()
   const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many}`
 

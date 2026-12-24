@@ -6,7 +6,7 @@
 export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thirty at a time: each with its unread count, last message, tier and whether you may read it (`sees`). Narrow with unread_only, since, network or query, and pass `next` as cursor for more; `agent` holds what the user\'s always-on agent picked up, and `notices` anything to tell the user.'
 // `waffles mcp` on the user's own computer, where the chat apps' messages are. Without it, an agent asked
 // about WhatsApp went to the settings tool, or to WhatsApp Web in a browser.
-export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams and Discord: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
+export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams, Discord and iMessage: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
 export const READ_DESCRIPTION = 'Read the latest messages in one chat the user lets you see; pass `before` for older ones. Each message\'s `author` says whether a person (human) or an agent wrote it.'
 export const CONTACTS_DESCRIPTION = 'Find the user\'s contacts: people on Waffles by default, or WhatsApp people with network "whatsapp" and a query. Each comes with the user\'s tier for them and that tier\'s rules; pass `who` for one person\'s verified addresses on every channel and how to reach them there.'
 
@@ -16,7 +16,7 @@ export function listShapes(z: any) {
     cursor: z.string().optional().describe('`next` from the previous answer, for the next page'),
     unread_only: z.boolean().optional().describe('Only chats with unread messages'),
     since: z.union([z.string(), z.number()]).optional().describe('Only chats with a message since then: an ISO date/time, or milliseconds'),
-    network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord']).optional().describe('Only chats on this network'),
+    network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']).optional().describe('Only chats on this network'),
     query: z.string().max(100).optional().describe('Only chats whose name contains this (for email: the subject, or a person in the thread)'),
     archived: z.boolean().optional().describe('Include chats archived in WhatsApp or in the mail app (left out by default)'),
   }
@@ -26,7 +26,7 @@ export function listShapes(z: any) {
     before: z.union([z.string(), z.number()]).optional().describe('A message id (the `before` from the previous answer) or a time: read the messages older than it'),
   }
   const CONTACTS_SHAPE = {
-    network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'all']).optional().describe('waffles (default): people on Waffles. whatsapp: people from the user\'s WhatsApp chats'),
+    network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'all']).optional().describe('waffles (default): people on Waffles. whatsapp: people from the user\'s WhatsApp chats'),
     query: z.string().max(100).optional().describe('Part of a name, number or email'),
     limit: z.number().int().min(1).max(200).optional().describe('How many (default 50 for WhatsApp people)'),
     cursor: z.string().optional().describe('`next` from the previous answer'),

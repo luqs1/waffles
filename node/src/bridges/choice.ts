@@ -12,7 +12,7 @@
 //   - Disconnecting a chat removes what Waffles has of it; connecting it again
 //     brings its history in again (the node does both; see ../chat-choice.ts).
 //   - A bridge says whether its source is personal or professional
-//     (`Bridge.source`). Personal (WhatsApp, Discord): connecting shows what is
+//     (`Bridge.source`). Personal (WhatsApp, Discord, iMessage): connecting shows what is
 //     coming in, with every chat switchable right there. Professional (Slack,
 //     Teams, email): it connects silently; the same choice is in its settings.
 //

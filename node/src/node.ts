@@ -151,7 +151,7 @@ const READ_ONE = 6_000
 const READ_MEMBERS = 12
 const NETWORK_NAME = (n: string) => ({ whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Teams', email: 'Email', discord: 'Discord', imessage: 'iMessage' } as Record<string, string>)[n] || n
 // Where each network's ids start, for counting what is here.
-const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:' }
+const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:', imessage: 'im:' }
 const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
@@ -1011,10 +1011,10 @@ export async function startNode(opts: NodeOpts) {
   }
 
   // Chats from other apps are read-only copies: Waffles never sends into
-  // WhatsApp, Slack, Teams, Discord or email. The person replies in that app.
+  // WhatsApp, Slack, Teams, Discord, iMessage or email. The person replies in that app.
   function readOnly(chat: Json) {
     const name = NETWORK_NAME(chat.transport)
-    return new RpcError(`${chat.transport === 'whatsapp' ? 'wa' : chat.transport}_read_only`, `This chat is a copy from ${name}: Waffles only reads it. Reply in ${chat.transport === 'email' ? 'your mail app' : `${name} itself`}.`)
+    return new RpcError(`${chat.transport === 'whatsapp' ? 'wa' : chat.transport}_read_only`, `This chat is a copy from ${name}: Waffles only reads it. Reply in ${chat.transport === 'email' ? 'your mail app' : chat.transport === 'imessage' ? 'the Messages app' : `${name} itself`}.`)
   }
 
   for (const [network, b] of bridges) {

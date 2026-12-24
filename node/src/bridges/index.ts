@@ -24,6 +24,9 @@
 // (./discord-local.ts): what the app has fetched, read-only, never Discord's
 // servers. There on every node the person runs; nothing is read until linked.
 //
+// iMessage reads the Messages app's database on a Mac (./imessage-local.ts):
+// read-only, Mac only, and nothing is read until it is linked.
+//
 // Email reads the mail apps' own stores (./email.ts, a reader per app; Apple
 // Mail first): every account, read-only. Off unless asked for (`email: {}` or WAFFLES_EMAIL=1);
 // releases leave it off (the owner, 2026-12-17: agents reach email themselves),
@@ -43,10 +46,11 @@ import { slackBridge, type SlackOptions } from './slack'
 import { teamsBridge, type TeamsOptions } from './teams'
 import { teamsAppInstalled, teamsLocalBridge, type TeamsLocalOptions } from './teams-local'
 import { discordLocalBridge, type DiscordLocalOptions } from './discord-local'
+import { imessageLocalBridge, type IMessageLocalOptions } from './imessage-local'
 
 export type { Bridge, BridgeBatch, BridgedChatState, BridgeStatus, BridgedMessage, BridgedPerson, MailAccount, Network } from './types'
 
-export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord']
+export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']
 
 export type BridgeOptions = {
   home: string
@@ -61,6 +65,8 @@ export type BridgeOptions = {
   teams?: (Partial<Omit<TeamsOptions, 'home' | 'log'>> & { mode?: TeamsMode; local?: Partial<Omit<TeamsLocalOptions, 'home' | 'log'>> }) | false
   // false turns Discord off. It reads nothing until someone switches it on.
   discord?: Partial<Omit<DiscordLocalOptions, 'home' | 'log'>> | false
+  // false turns iMessage off. Mac only (a folder given here runs it anywhere, for tests); it reads nothing until someone switches it on.
+  imessage?: Partial<Omit<IMessageLocalOptions, 'home' | 'log'>> | false
   // Email (Apple Mail on a Mac, Gmail by signing in). Absent: only when WAFFLES_EMAIL=1. false: off.
   email?: (Partial<Omit<EmailOptions, 'home' | 'log'>> & { gmail?: Partial<Omit<GmailOptions, 'home' | 'log'>> }) | false
 }
@@ -155,6 +161,11 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
     const dc = opts.discord || {}
     bridges.set('discord', discordLocalBridge({ home: opts.home, log: opts.log, ...dc, blocked: dc.blocked !== undefined ? dc.blocked : appBlock('discord', 'Discord', !!dc.dirs || !!process.env.WAFFLES_DISCORD_DIR) }))
   }
+  if (opts && opts.imessage !== false && ((opts.platform ?? process.platform) === 'darwin' || opts.imessage?.dataDir)) {
+    // The Messages app's database (./imessage-local.ts): read-only, off until linked.
+    const im = opts.imessage || {}
+    bridges.set('imessage', imessageLocalBridge({ home: opts.home, log: opts.log, ...im, blocked: im.blocked !== undefined ? im.blocked : appBlock('imessage', 'iMessage', !!im.dataDir || !!process.env.WAFFLES_IMESSAGE_DIR) }))
+  }
   const email = opts?.email
   if (opts && email !== false && (email || process.env.WAFFLES_EMAIL === '1')) {
     // The same rule as WhatsApp: on a Mac only Waffles.app's node reads Mail's folder (mac.ts).
@@ -173,6 +184,6 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
 
 // Plain English for "this bridge doesn't exist yet".
 export function notSetUp(network: string) {
-  const name = network === 'whatsapp' ? 'WhatsApp' : network === 'slack' ? 'Slack' : network === 'teams' ? 'Teams' : network === 'email' ? 'Email' : network === 'discord' ? 'Discord' : network
+  const name = network === 'whatsapp' ? 'WhatsApp' : network === 'slack' ? 'Slack' : network === 'teams' ? 'Teams' : network === 'email' ? 'Email' : network === 'discord' ? 'Discord' : network === 'imessage' ? 'iMessage' : network
   return { code: 'not_set_up', message: `${name} bridging isn't set up yet.` }
 }

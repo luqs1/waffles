@@ -38,6 +38,9 @@ process.env.WAFFLES_TEAMS_DIR ||= join(tmpdir(), 'waffles-test-no-teams')
 // Discord: never the Discord app's real cache.
 process.env.WAFFLES_DISCORD_DIR ||= join(tmpdir(), 'waffles-test-no-discord')
 
+// iMessage: never the real Messages database (nor Contacts beside it).
+process.env.WAFFLES_IMESSAGE_DIR ||= join(tmpdir(), 'waffles-test-no-imessage')
+
 // Gmail: never Google. No OAuth client (so nothing can start a real sign-in),
 // and every endpoint at a closed port. Tests that want Gmail pass a fake.
 process.env.WAFFLES_GMAIL_BASE ||= 'http://127.0.0.1:9'

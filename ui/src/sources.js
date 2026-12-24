@@ -1,9 +1,9 @@
 // The menu's rows for the sources that came after WhatsApp and Slack (Teams,
-// email, Discord): what each row says, from the node's word on that bridge. A row
+// email, Discord, iMessage): what each row says, from the node's word on that bridge. A row
 // appears only when the node has the bridge (it reports a `mode`); nothing
 // here switches anything on.
 
-export const MORE_SOURCES = ['teams', 'email', 'discord']
+export const MORE_SOURCES = ['teams', 'email', 'discord', 'imessage']
 
 // Which computer this is, in one word: 'Mac' in the Mac app's web view (and when there is
 // no browser to ask, as in tests); 'computer' on Windows, Linux and anything else.
@@ -15,8 +15,8 @@ export function onLinux(ua = globalThis.navigator?.userAgent || '') {
   return /Linux|X11/.test(ua) && !/Android|CrOS/.test(ua)
 }
 
-const NAME = { teams: 'Teams', email: 'Email', discord: 'Discord' }
-const APP = { teams: 'Teams', email: 'Mail', discord: 'Discord' }
+const NAME = { teams: 'Teams', email: 'Email', discord: 'Discord', imessage: 'iMessage' }
+const APP = { teams: 'Teams', email: 'Mail', discord: 'Discord', imessage: 'Messages' }
 
 // { title, note, linked, here, browser } or null for no row. Every row connects from
 // this window. `here`: a click asks the node to connect (it answers with what is

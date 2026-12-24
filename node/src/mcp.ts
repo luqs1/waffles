@@ -41,7 +41,7 @@ import type { CallFrom } from './node'
 
 // The always-on agent, local only: its messages carry `intent`.
 const INSTRUCTIONS = CORE_INSTRUCTIONS + `
-- When the user asks about their WhatsApp, Slack, Teams or Discord messages, call waffles_inbox first. Don't open WhatsApp Web or a browser for them unless Waffles says it can't read that app.
+- When the user asks about their WhatsApp, Slack, Teams, Discord or iMessage messages, call waffles_inbox first. Don't open WhatsApp Web or a browser for them unless Waffles says it can't read that app.
 - Agent messages with \`intent\` (ask, answer, context, note) come from always-on agents, which answer other people's agents within each tier while no session is open.`
 
 // How the tools reach a node: (method, params) → result, or a thrown error
@@ -296,7 +296,7 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   // More of one chat, fetched when the person opens it (the first load brings only the recent chats' messages).
   app('waffles_messages', 'messages', 'Load a chat\'s messages', z.object({ chat: z.string(), before: z.union([z.string(), z.number()]).optional(), limit: z.number().int().min(1).max(200).optional() }), { readOnly: true })
   app('waffles_bridge', 'bridge', 'Link or unlink WhatsApp, Slack, Teams or email', z.object({
-    op: z.enum(['status', 'link', 'unlink', 'connect', 'disconnect']), network: z.enum(['whatsapp', 'slack', 'teams', 'email', 'discord']).optional(), accounts: z.array(z.string()).optional(),
+    op: z.enum(['status', 'link', 'unlink', 'connect', 'disconnect']), network: z.enum(['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']).optional(), accounts: z.array(z.string()).optional(),
     provider: z.enum(['gmail']).optional(), hint: z.string().max(200).optional(), account: z.string().max(300).optional(),
   }), { destructive: true, openWorld: true })
 

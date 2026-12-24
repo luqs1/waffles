@@ -9,11 +9,12 @@
 // IndexedDB. Discord (./discord-local.ts) reads the
 // Discord app's own HTTP cache, read-only. Email (./email.ts) reads mail apps' stores
 // the same way (Apple Mail first): every account, threads as chats, read-only.
+// iMessage (./imessage-local.ts) reads the Messages app's database on a Mac, read-only.
 // This file is the contract they all meet.
 
 import type { ChatInfo, SourceKind } from './choice'
 
-export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord'
+export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord' | 'imessage'
 
 // One of the owner's own mail accounts, as an email bridge sees it.
 export type MailAccount = { id: string; address: string | null; addresses: string[]; kind: 'gmail' | 'exchange' | 'imap' | 'local'; on: boolean; messages?: number }
@@ -138,7 +139,7 @@ export interface Bridge {
   onStatus?(fn: (s: BridgeStatus) => void): () => void
   // Read history again, on purpose. Bounds default to the first import's.
   reimport?(opts?: { days?: number | null; perChat?: number | null; chats?: number | null }): Promise<{ total: number }>
-  // Personal (WhatsApp, Discord) or professional (Slack, Teams, email): how
+  // Personal (WhatsApp, Discord, iMessage) or professional (Slack, Teams, email): how
   // connecting it looks (./choice.ts). Personal shows what comes in, with
   // every chat switchable; professional connects silently.
   readonly source?: SourceKind

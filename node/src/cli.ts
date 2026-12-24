@@ -15,6 +15,7 @@
 //   waffles slack link|status|unlink|reimport|manifest  read Slack: from the Slack app on this computer, or through an app you create
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
 //   waffles discord link|status|reimport|unlink  read the chats the Discord app has loaded (read-only)
+//   waffles imessage link|status|reimport|unlink  read the Messages app's chats on this Mac (read-only)
 //   waffles email status | connect gmail | disconnect <account>   (only with WAFFLES_EMAIL=1: not in releases)
 //   waffles wrapped [facts|guide|add <file>|clear]  your year on WhatsApp, counted on this computer (wrapped.ts)
 //   waffles logout                    unlink this Mac
@@ -52,7 +53,7 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles whatsapp link          connect WhatsApp (Windows; ZapZap on Linux).
                                    Restarts WhatsApp once to take its key.
   waffles whatsapp unlock        take the key again, after WhatsApp was linked again here
-  waffles whatsapp chats         which chats come in (also slack, discord, teams, email)
+  waffles whatsapp chats         which chats come in (also slack, discord, teams, imessage, email)
                                    connect|disconnect <name or id>... [--confirm]
   waffles slack link             bring in your Slack (read-only)
   waffles slack status|unlink|reimport
@@ -64,6 +65,9 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles discord status|reimport|unlink
   waffles discord inspect        what the Discord app keeps on this computer, as counts
                                    (counts only, no messages)
+  waffles imessage link          read the Messages app's chats on this Mac (reply in Messages)
+  waffles imessage status|reimport|unlink
+  waffles imessage inspect       what Messages keeps on this Mac, as counts
 ${process.env.WAFFLES_EMAIL === '1' ? `  waffles email status           your mail accounts, and which are read
   waffles email connect gmail    add a Gmail account (opens Google's consent page)
 ` : ''}  waffles settings               your settings, each with what it does (guide: how to set up)
@@ -351,6 +355,7 @@ async function status() {
     if (sl && s.signedIn) for (const l of slackLines(await local.rpc('bridge', { op: 'status', network: 'slack' }).catch(() => sl))) say(l)
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
     if (s.bridges?.discord && s.signedIn) for (const l of discordLines(await local.rpc('bridge', { op: 'status', network: 'discord' }).catch(() => s.bridges.discord))) say(l)
+    if (s.bridges?.imessage?.mode && s.signedIn) for (const l of imessageLines(await local.rpc('bridge', { op: 'status', network: 'imessage' }).catch(() => s.bridges.imessage))) say(l)
   } catch {}
 }
 
@@ -467,6 +472,52 @@ async function teams(sub: string | undefined, args: string[]) {
     return say('Teams is disconnected and its sign-in forgotten. What came in stays here.')
   }
   say('Usage: waffles teams link [--chats-only] [--device] | status | reimport [--days N | --all] | unlink | inspect [folder]')
+}
+
+// iMessage's line(s) for `waffles status` and `waffles imessage status`.
+function imessageLines(s: any, full = false): string[] {
+  if (s?.code === 'not_set_up') return full ? ['iMessage comes in on a Mac only, through Waffles for Mac: it reads the Messages app there.'] : []
+  if (!s || s.status === 'unlinked' || !s.status) return full ? [s?.error?.message ? `iMessage: not connected. ${s.error.message}` : 'iMessage: not connected. `waffles imessage link` to read the Messages app on this Mac.'] : []
+  const out = [`iMessage: reading the Messages app on this Mac${s.account ? ` (${s.account})` : ''}, read-only (reply in Messages itself)`]
+  if (s.here) out.push(`  Here: ${num(s.here.chats)} chats, ${num(s.here.messages)} messages`)
+  if (s.importing) out.push(`  Importing: ${num(s.importing.done)} of ${num(s.importing.total)} messages`)
+  else if (full && s.imported) out.push(`  Last import: ${num(s.imported.messages)} messages from ${num(s.imported.chats)} chats, ${ago(s.imported.at)}`)
+  if (full && s.history?.partial) out.push(`  Only part of the history is here${s.history.days ? ` (the last ${s.history.days} days)` : ''}. \`waffles imessage reimport --all\` brings in the rest.`)
+  if (s.error?.message) out.push(`  Problem: ${s.error.message}`)
+  return out
+}
+
+async function imessage(sub: string | undefined, args: string[]) {
+  // A look at the Messages database on this Mac, as counts only (no names, no
+  // text). Reads it from this program, so macOS judges the terminal, not the app.
+  if (sub === 'inspect') {
+    const { inspectMessages } = await import('./bridges/imessage-local')
+    return say(JSON.stringify(inspectMessages(args.find((a) => !a.startsWith('--'))), null, 2))
+  }
+  const local = localClient({ home })
+  const h = await local.health()
+  if (!h.ok) return say(nodeLine(h))
+  const st = () => local.rpc('bridge', { op: 'status', network: 'imessage' })
+  if (sub === 'status' || sub === undefined) {
+    for (const l of imessageLines(await st(), true)) say(l)
+    return
+  }
+  if (sub === 'link') {
+    await local.rpc('bridge', { op: 'link', network: 'imessage' })
+    return say('Connected: Waffles reads the Messages app\'s chats on this Mac (read-only; reply in Messages). Nothing is sent, and nothing leaves this Mac.\nEvery chat with a person or a group comes in, with its history; texts from short codes and named senders (one-time codes, delivery notices) are left out. `waffles imessage chats` chooses which chats; `waffles imessage status` shows how far along it is.')
+  }
+  if (sub === 'reimport') {
+    const all = args.includes('--all')
+    const days = flag(args, '--days')
+    if (days !== undefined && !/^\d+$/.test(days)) return say('--days takes a number of days, like --days 30. For everything, use --all.')
+    const r = await local.rpc('bridge', { op: 'reimport', network: 'imessage', ...(all ? { all: true } : {}), ...(days !== undefined ? { days: Number(days) } : {}) })
+    return say(`Reading Messages again (${num(r.total)} messages${all ? ', all history' : days !== undefined ? `, the last ${days} days` : ''}). What is already here is left as it is. \`waffles imessage status\` shows how far along it is.`)
+  }
+  if (sub === 'unlink') {
+    await local.rpc('bridge', { op: 'unlink', network: 'imessage' })
+    return say('iMessage is disconnected: Waffles stops reading the Messages app. What came in stays here.')
+  }
+  say('Usage: waffles imessage link | status | reimport [--days N | --all] | unlink | inspect')
 }
 
 // Discord's line(s) for `waffles status` and `waffles discord status`.
@@ -743,7 +794,7 @@ async function digestCmd(sub: string | undefined, args: string[]) {
 async function main() {
   const [cmd, sub, ...rest] = process.argv.slice(2)
   // `waffles <source> chats` (and `groups`, only groups): which chats come in (cli-chats.ts).
-  if ((sub === 'chats' || sub === 'groups') && ['whatsapp', 'slack', 'teams', 'email', 'discord'].includes(cmd)) {
+  if ((sub === 'chats' || sub === 'groups') && ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage'].includes(cmd)) {
     const local = localClient({ home })
     const h = await local.health()
     if (!h.ok) return say(nodeLine(h))
@@ -846,6 +897,8 @@ async function main() {
       return email(sub, rest)
     case 'discord':
       return discord(sub, rest)
+    case 'imessage':
+      return imessage(sub, rest)
     case undefined:
     case 'help':
     case '-h':

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { MORE_SOURCES, onLinux, sourceRow } from '../src/sources.js'
 
 test('Teams and email rows: none when the node has no such bridge', () => {
-  expect(MORE_SOURCES).toEqual(['teams', 'email', 'discord'])
+  expect(MORE_SOURCES).toEqual(['teams', 'email', 'discord', 'imessage'])
   expect(sourceRow('email', undefined)).toBeNull()
   // bridgesState() names every network; without a bridge there is no mode.
   expect(sourceRow('email', { name: 'Email', status: 'unlinked' })).toBeNull()

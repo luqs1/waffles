@@ -26,7 +26,7 @@
 
 ## Your app messages stay off our servers
 
-**Waffles does not store the messages it captures from WhatsApp, Slack, Discord, Teams or email on its servers, not even encrypted.** They are read on your computer and kept there, in `~/.waffles`.
+**Waffles does not store the messages it captures from WhatsApp, iMessage, Slack, Discord, Teams or email on its servers, not even encrypted.** They are read on your computer and kept there, in `~/.waffles`.
 
 | | Where it's stored | Can the Waffles operator read it? |
 | --- | --- | --- |
@@ -47,11 +47,13 @@ Browser tabs and cloud API connections are outside this table.
 | Provider | Mac | Windows | Linux |
 | --- | --- | --- | --- |
 | [WhatsApp](node/src/bridges/whatsapp-local.ts) | Message text | [Message text](docs/windows.md) | Message text, from ZapZap |
+| [iMessage](node/src/bridges/imessage-local.ts) | Message text | No | No |
 | [Slack](node/src/bridges/slack-desktop/reader.ts) | Cached messages | Cached messages | Cached messages |
 | [Discord](node/src/bridges/discord-local.ts) | Cached messages | Cached messages | Cached messages |
 | [Microsoft Teams](node/src/bridges/teams-local.ts) | Cached messages | Cached messages (experimental) | No |
 
 - **WhatsApp on Windows, and ZapZap on Linux**, keep message text encrypted on disk. Connecting WhatsApp restarts it once so Waffles can read the key from your own app; nothing is read before that ([how](docs/windows.md)).
+- **iMessage** reads the Messages app’s database on a Mac, with the SMS and RCS texts your iPhone forwards to it. It is off until you connect it and needs Full Disk Access. Texts from short codes and named senders (one-time codes, delivery notices) are left out. Names come from the Contacts app on that Mac.
 - **Slack** updates its cache while the app runs. **Discord** keeps recent pages from DMs, group DMs and server channels you’ve opened.
 - **Teams** reads the new Teams desktop app’s cache. Capture has worked on Mac. Windows has [fixture tests](node/test/teams-local.test.ts) and still needs confirmation on a real installation.
 - **Email** capture is off by default. The desktop node can enable [Apple Mail on Mac and Gmail via OAuth](node/src/bridges/mail/) with `WAFFLES_EMAIL=1`. Gmail also needs OAuth client credentials. Your agent’s own email connectors work independently.

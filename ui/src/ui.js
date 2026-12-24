@@ -89,7 +89,7 @@ export function mount(root, conn) {
   const gp = chatsPicker({ conn, getS: () => S, esc, when: (ts) => timeLabel(ts), flash: (m) => flash(m), note: (n) => bridgeNote(n), rerender: () => renderAll() })
   // The full step lives in the dialog; the inline list in the menu.
   const gpFull = () => !!gp.open
-  // A personal source (the bridge says: WhatsApp, Discord) shows what is coming in as it connects; a professional one connects silently.
+  // A personal source (the bridge says: WhatsApp, Discord, iMessage) shows what is coming in as it connects; a professional one connects silently.
   function afterLinked(network, account) {
     if (S.bridges?.[network]?.chats?.source === 'personal') {
       ui.link = null
@@ -284,7 +284,7 @@ export function mount(root, conn) {
     const archived = q ? [] : all.filter((c) => c.archived && c.id !== ui.cur)
     const rows = q || ui.showArchived ? all : all.filter((c) => !c.archived || c.id === ui.cur)
     const cap = q ? 200 : ui.listCap || LIST_PAGE
-    const note = q ? '' : (ui.provider ? [ui.provider] : ['whatsapp', 'slack', 'teams', 'email', 'discord']).map(bridgeNote).filter(Boolean)[0]
+    const note = q ? '' : (ui.provider ? [ui.provider] : ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']).map(bridgeNote).filter(Boolean)[0]
     let html = (q || ui.provider ? '' : digestHTML()) + (note ? `<div class="rows-k rows-note">${esc(note)}</div>` : '') + rows.slice(0, cap).map((c) => rowHTML(c)).join('')
     if (rows.length > cap) html += `<button class="cp-more" data-more-chats="1">Show more (${count(rows.length - cap)} more chats)</button>`
     if (archived.length) html += `<button class="cp-more" data-archived="1">${ui.showArchived ? 'Hide archived' : `${count(archived.length)} archived`}</button>`

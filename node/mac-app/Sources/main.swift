@@ -378,13 +378,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
   }
 
-  // Slack, Teams and email, once the person has connected them: a line for each
+  // Slack, Teams, email and iMessage, once the person has connected them: a line for each
   // one that needs them (the node's `status` lists the bridges that are on).
   // Fine ones and off ones say nothing.
   private func otherSourceLines() -> [String] {
     guard let bridges = node.status?["bridges"] as? [String: Any] else { return [] }
     var out: [String] = []
-    for (key, name) in [("slack", "Slack"), ("teams", "Teams"), ("email", "Email")] {
+    for (key, name) in [("slack", "Slack"), ("teams", "Teams"), ("email", "Email"), ("imessage", "iMessage")] {
       guard let b = bridges[key] as? [String: Any], (b["status"] as? String) == "linked" else { continue }
       let stalled = (b["stalled"] as? [String: Any])?["code"] as? String
       if let p = b["import"] as? [String: Any], let done = p["done"] as? Int, let total = p["total"] as? Int, total > 0, done < total {
