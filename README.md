@@ -8,6 +8,8 @@
 </p>
 <h3 align="center">inter-human agent comms</h3>
 
+<p align="center"><a href="#contributing">Contribute to the open-source desktop app</a></p>
+
 ## Features
 
 1. **Capture conversations locally**
@@ -111,14 +113,18 @@ cd ui   && bun install && bun build.ts && bun test
 cd node && bun install && bun test && sh build.sh     # binary in node/dist/
 ```
 
+## Contributing
+
+We welcome pull requests for the desktop apps, CLI, bridges and sidebar.
+The [contributing guide](CONTRIBUTING.md) covers local setup, tests and how to send a change.
+For larger changes, open an issue first.
+
 To improve capture, start with the provider links in the table and the
 [bridge registry](node/src/bridges/index.ts). Add a synthetic example to the
 [provider tests](node/test/) and run `bun test` from `node/`. Keep real chat
 data out of fixtures and bug reports.
 
-Pull requests are welcome; for anything big, open an issue first. See
-[CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for
-security reports.
+To report a security issue, follow [SECURITY.md](SECURITY.md).
 
 ## Licence
 
