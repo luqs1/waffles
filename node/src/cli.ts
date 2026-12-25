@@ -16,6 +16,7 @@
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
 //   waffles discord link|status|reimport|unlink  read the chats the Discord app has loaded (read-only)
 //   waffles imessage link|status|reimport|unlink  read the Messages app's chats on this Mac (read-only)
+//   waffles telegram import <result.json>  read a Telegram Desktop export
 //   waffles email status | connect gmail | disconnect <account>   (only with WAFFLES_EMAIL=1: not in releases)
 //   waffles wrapped [facts|guide|add <file>|clear]  your year on WhatsApp, counted on this computer (wrapped.ts)
 //   waffles logout                    unlink this Mac
@@ -68,6 +69,8 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles imessage link          read the Messages app's chats on this Mac (reply in Messages)
   waffles imessage status|reimport|unlink
   waffles imessage inspect       what Messages keeps on this Mac, as counts
+  waffles telegram import <result.json>  read a Telegram Desktop export
+  waffles telegram status|unlink
 ${process.env.WAFFLES_EMAIL === '1' ? `  waffles email status           your mail accounts, and which are read
   waffles email connect gmail    add a Gmail account (opens Google's consent page)
 ` : ''}  waffles settings               your settings, each with what it does (guide: how to set up)
@@ -356,6 +359,10 @@ async function status() {
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
     if (s.bridges?.discord && s.signedIn) for (const l of discordLines(await local.rpc('bridge', { op: 'status', network: 'discord' }).catch(() => s.bridges.discord))) say(l)
     if (s.bridges?.imessage?.mode && s.signedIn) for (const l of imessageLines(await local.rpc('bridge', { op: 'status', network: 'imessage' }).catch(() => s.bridges.imessage))) say(l)
+    if (s.bridges?.telegram?.status === 'linked' && s.signedIn) {
+      const tg = await local.rpc('bridge', { op: 'status', network: 'telegram' }).catch(() => null)
+      if (tg?.here) say(telegramLine(tg.here))
+    }
   } catch {}
 }
 
@@ -569,6 +576,29 @@ async function discord(sub: string | undefined, args: string[]) {
     return say('Discord is disconnected: Waffles stops reading the Discord app. What came in stays here.')
   }
   say('Usage: waffles discord link | status | reimport [--days N | --all] | unlink | inspect [folder]')
+}
+
+const telegramLine = (here: { messages: number; chats: number }) =>
+  `Telegram: ${num(here.messages)} messages in ${num(here.chats)} chats, read-only. Import a new export to add more messages.`
+
+async function telegram(sub: string | undefined, args: string[]) {
+  const usage = 'Usage: waffles telegram import <result.json> | status | unlink'
+  if (sub === '--help' || sub === '-h') return say(usage)
+  if (sub === 'import') {
+    if (args.length !== 1 || args[0].startsWith('--')) throw new Error(usage)
+  } else if (args.length || (sub && sub !== 'status' && sub !== 'unlink')) throw new Error(usage)
+  const local = localClient({ home })
+  const h = await local.health()
+  if (!h.ok) throw new Error(nodeLine(h))
+  if (sub === 'import') {
+    await local.rpc('bridge', { op: 'link', network: 'telegram', exportPath: resolve(args[0]) }, { person: true })
+  } else if (sub === 'unlink') {
+    await local.rpc('bridge', { op: 'unlink', network: 'telegram' }, { person: true })
+    return say('Removed imported Telegram history from Waffles.')
+  }
+  const s = await local.rpc('bridge', { op: 'status', network: 'telegram' })
+  if (s.status === 'unlinked') return say('Telegram: no export imported. Use `waffles telegram import <result.json>`.')
+  say(telegramLine(s.here))
 }
 
 // Email: which accounts, and adding a Gmail one by signing in. The node keeps
@@ -899,6 +929,8 @@ async function main() {
       return discord(sub, rest)
     case 'imessage':
       return imessage(sub, rest)
+    case 'telegram':
+      return telegram(sub, rest)
     case undefined:
     case 'help':
     case '-h':

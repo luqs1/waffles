@@ -14,7 +14,7 @@
 
 import type { ChatInfo, SourceKind } from './choice'
 
-export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord' | 'imessage'
+export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord' | 'imessage' | 'telegram'
 
 // One of the owner's own mail accounts, as an email bridge sees it.
 export type MailAccount = { id: string; address: string | null; addresses: string[]; kind: 'gmail' | 'exchange' | 'imap' | 'local'; on: boolean; messages?: number }
@@ -127,7 +127,8 @@ export interface Bridge {
   // person is done there.
   //
   // Email: `accounts` picks which of the owner's mail accounts to read (all by default).
-  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[]; capture?: string }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
+  // Telegram: `exportPath` is the local file chosen by the person.
+  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[]; capture?: string; exportPath?: string }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
   // `team` (Slack): only that workspace.
   unlink(opts?: { team?: string }): Promise<void>
   // Called for every inbound message; returns an unsubscribe function.

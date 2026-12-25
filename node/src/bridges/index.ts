@@ -47,10 +47,12 @@ import { teamsBridge, type TeamsOptions } from './teams'
 import { teamsAppInstalled, teamsLocalBridge, type TeamsLocalOptions } from './teams-local'
 import { discordLocalBridge, type DiscordLocalOptions } from './discord-local'
 import { imessageLocalBridge, type IMessageLocalOptions } from './imessage-local'
+import { telegramExportBridge } from './telegram-export'
+import { sourceName, type Kv } from './choice'
 
 export type { Bridge, BridgeBatch, BridgedChatState, BridgeStatus, BridgedMessage, BridgedPerson, MailAccount, Network } from './types'
 
-export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']
+export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram']
 
 export type BridgeOptions = {
   home: string
@@ -67,6 +69,8 @@ export type BridgeOptions = {
   discord?: Partial<Omit<DiscordLocalOptions, 'home' | 'log'>> | false
   // false turns iMessage off. Mac only (a folder given here runs it anywhere, for tests); it reads nothing until someone switches it on.
   imessage?: Partial<Omit<IMessageLocalOptions, 'home' | 'log'>> | false
+  // Telegram reads a user-selected export only when asked.
+  telegram?: false
   // Email (Apple Mail on a Mac, Gmail by signing in). Absent: only when WAFFLES_EMAIL=1. false: off.
   email?: (Partial<Omit<EmailOptions, 'home' | 'log'>> & { gmail?: Partial<Omit<GmailOptions, 'home' | 'log'>> }) | false
 }
@@ -119,7 +123,7 @@ export function whatsappMode(wa: Exclude<BridgeOptions['whatsapp'], false | unde
   return defaultFirefoxWaStore(env) ? 'web' : null
 }
 
-export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
+export function createBridges(opts?: BridgeOptions, kv?: Kv): Map<Network, Bridge> {
   const bridges = new Map<Network, Bridge>()
   if (opts && opts.whatsapp !== false) {
     const { local } = opts.whatsapp || {}
@@ -166,6 +170,7 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
     const im = opts.imessage || {}
     bridges.set('imessage', imessageLocalBridge({ home: opts.home, log: opts.log, ...im, blocked: im.blocked !== undefined ? im.blocked : appBlock('imessage', 'iMessage', !!im.dataDir || !!process.env.WAFFLES_IMESSAGE_DIR) }))
   }
+  if (opts && opts.telegram !== false) bridges.set('telegram', telegramExportBridge(kv))
   const email = opts?.email
   if (opts && email !== false && (email || process.env.WAFFLES_EMAIL === '1')) {
     // The same rule as WhatsApp: on a Mac only Waffles.app's node reads Mail's folder (mac.ts).
@@ -184,6 +189,5 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
 
 // Plain English for "this bridge doesn't exist yet".
 export function notSetUp(network: string) {
-  const name = network === 'whatsapp' ? 'WhatsApp' : network === 'slack' ? 'Slack' : network === 'teams' ? 'Teams' : network === 'email' ? 'Email' : network === 'discord' ? 'Discord' : network === 'imessage' ? 'iMessage' : network
-  return { code: 'not_set_up', message: `${name} bridging isn't set up yet.` }
+  return { code: 'not_set_up', message: `${sourceName(network)} bridging isn't set up yet.` }
 }

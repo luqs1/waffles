@@ -390,7 +390,7 @@ export function createRuntime(n: NodeSurface, o: RuntimeOpts) {
   const ACKISH = /^(ok(ay)?|thanks?( you)?|thx|ty|cool|great|got it|noted|👍|🙏|✅)[.!\s]*$/i
   const lastEnrich = new Map<string, number>()
   function onEvent(ev: Json) {
-    if (stopped || ev.type !== 'message' || !ev.message) return
+    if (stopped || ev.type !== 'message' || ev.history || !ev.message) return
     const s = st.settings()
     if (!s.on || !me()) return
     const m = ev.message
