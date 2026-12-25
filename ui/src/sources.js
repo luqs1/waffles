@@ -30,7 +30,7 @@ export function sourceRow(n, b, { THIS = 'this Mac', note = '' } = {}) {
   if (st === 'linked') {
     // Discord's account is a number; its name reads better.
     const who = (n === 'discord' ? b.accountName : b.account) || (Array.isArray(b.accounts) ? b.accounts.filter((a) => a.on).map((a) => a.address || a.id).join(', ') : '')
-    return { title: name, linked: true, here: true, note: note || (who ? `Reading ${who}` : 'Connected') }
+    return { title: name, linked: true, here: true, note: note || (who ? `Getting messages · ${who}` : 'Connected') }
   }
   const browser = b.mode !== 'local' || (n === 'email' && !b.available)
   if (st === 'linking') return { title: `Connect ${name}`, linked: false, here: true, browser, note: 'Waiting for you to finish signing in' }

@@ -112,7 +112,7 @@ export async function facts(db: Database, me: string, o: { year: number; now?: n
   const start = reachesBack(db.query<{ chat_id: string; ts: number }, [number, number]>('select chat_id, ts from messages where ts >= ? and ts < ? order by ts').all(newYear, end).filter((r) => chats.has(r.chat_id)).map((r) => r.ts), newYear)
 
   const f: Facts = {
-    year: o.year, from: end, to: end, wholeYear: false, sent: 0, received: 0, chats: 0, activeDays: 0, people: [], streak: null, startsPct: null, replyMins: null,
+    year: o.year, from: end, to: end === new Date(o.year + 1, 0, 1).getTime() ? end - 1 : end, wholeYear: false, sent: 0, received: 0, chats: 0, activeDays: 0, people: [], streak: null, startsPct: null, replyMins: null,
     hours: Array(24).fill(0), busiest: null, laughs: 0, emoji: [], voice: 0, photos: 0, group: null, quiet: null, waited: null, warrior: null,
   }
   const perDay = new Map<string, number>()
@@ -182,14 +182,18 @@ export async function facts(db: Database, me: string, o: { year: number; now?: n
   const g = all.filter((c) => c.kind === 'group' && c.mine).sort((a, b) => b.mine - a.mine)[0]
   if (g) f.group = { name: g.name || 'A group', mine: g.mine, total: g.total }
   // Talked a lot, then six weeks of nothing. Named people only: a number is usually a business.
-  f.quiet = f.people.find((p) => p.name && p.total >= 60 && p.days >= 5 && end - p.last >= 42 * DAY) ?? null
+  // In January the year has ended but the chat may not have: anything since counts too.
+  const since = db.query<{ n: number }, [string, number]>('select count(*) as n from messages where chat_id = ? and ts >= ?')
+  f.quiet = f.people.find((p) => p.name && p.total >= 60 && p.days >= 5 && end - p.last >= 42 * DAY && !since.get(p.id, end)!.n) ?? null
   for (const [id, count] of [...notes].sort((a, b) => b[1] - a[1])) {
     const name = nameOf(users.get(id)?.name)
     if (name && count >= 5) { f.warrior = { id, name, count }; break }
   }
   // Left on read: still unanswered counts too, if WhatsApp shows the chat as read. Named people
   // the user really talks with (a shop's "How did we do?" is nobody waiting), and not the quiet one.
-  for (const c of both) if (c.asked && !c.unread) waits.push({ c, asked: c.asked, till: end, open: true })
+  // In January the answer may have come after the year ended.
+  const answered = db.query<{ ts: number | null }, [string, number, string]>("select min(ts) as ts from messages where chat_id = ? and ts >= ? and json_extract(json, '$.from') = ?")
+  for (const c of both) if (c.asked && !c.unread) { const ts = answered.get(c.id, end, me)!.ts; waits.push({ c, asked: c.asked, till: ts ?? end, open: !ts }) }
   const w = waits.filter(({ c }) => c.name && c.mine >= 20 && c.theirs >= 20 && c.id !== f.quiet?.id).sort((a, b) => b.till - b.asked - (a.till - a.asked))[0]
   const waited = w ? Math.round((w.till - w.asked) / DAY) : 0 // rounded: a clock change makes a day an hour short
   if (w && waited >= 2) f.waited = { id: w.c.id, name: w.c.name!, asked: w.asked, days: waited, open: w.open }
@@ -198,6 +202,8 @@ export async function facts(db: Database, me: string, o: { year: number; now?: n
 
 // ── The questions, each a card ────────────────────────────────────────────
 const num = (n: number) => n.toLocaleString('en-GB')
+// "1 photo", "271 photos".
+const some = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${num(n)} times`)
 const date = (ts: number | string, year = false) => new Date(typeof ts === 'string' ? `${ts}T12:00` : ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) })
 const clock = (h: number) => (h === 0 ? 'midnight' : h === 12 ? 'midday' : h < 12 ? `${h}am` : `${h - 12}pm`)
@@ -214,8 +220,8 @@ export function cards(f: Facts): Card[] {
   const top = f.people[0]
   const period = periodOf(f)
 
-  out.push({ id: 'total', tone: 'midnight', kicker: `${period} on WhatsApp`, big: num(f.sent + f.received), line: `messages. You sent ${num(f.sent)} of them, on ${num(f.activeDays)} different days.` })
-  if (top) out.push({ id: 'person', tone: 'oxblood', kicker: 'The person you talked to most', big: who(top, 'You know who'), line: `${num(top.total)} messages between you. You both wrote on ${num(top.days)} days.` })
+  out.push({ id: 'total', tone: 'midnight', kicker: `${period} on WhatsApp`, big: num(f.sent + f.received), line: `${f.sent + f.received === 1 ? 'message' : 'messages'}. You sent ${num(f.sent)} of them, on ${some(f.activeDays, 'day', 'different days')}.` })
+  if (top) out.push({ id: 'person', tone: 'oxblood', kicker: 'The person you talked to most', big: who(top, 'You know who'), line: `${some(top.total, 'message')} between you.${top.days ? ` You both wrote on ${some(top.days, 'day')}.` : ''}` })
   if (f.people.length >= 3) out.push({ id: 'top', tone: 'cream', kicker: 'Your people', rows: f.people.slice(0, 5).map((p, i) => ({ label: who(p, ['First', 'Second', 'Third', 'Fourth', 'Fifth'][i]), value: p.total })), line: 'Messages between you, both ways.' })
   if (f.streak && f.streak.streak >= 3) out.push({ id: 'streak', tone: 'midnight', kicker: 'Longest run without missing a day', big: `${num(f.streak.streak)} days`, line: `You and ${who(f.streak, 'one person')} both wrote, every single day.` })
   if (f.sent >= 50) {
@@ -224,14 +230,17 @@ export function cards(f: Facts): Card[] {
     out.push({ id: 'clock', tone: 'cream', kicker: 'You text most at', big: clock(peak), bars: f.hours, line: late ? `${num(late)} went out between midnight and 5am.` : 'Not one after midnight.' })
   }
   if (f.startsPct !== null) out.push({ id: 'first', tone: 'midnight', kicker: 'You text first', big: `${f.startsPct}%`, line: `of the time.${f.replyMins !== null ? ` When someone texts you, you usually answer in ${spell(f.replyMins)}.` : ''}` })
-  if (f.waited) out.push({ id: 'waited', tone: 'cream', kicker: 'Who you left on read the longest', big: f.waited.name, line: `${num(f.waited.days)} days. They asked you something on ${date(f.waited.asked)}${f.waited.open ? '. You still haven’t answered.' : ', and you got there in the end.'}` })
-  if (f.busiest && f.busiest.count >= 20) out.push({ id: 'busiest', tone: 'oxblood', kicker: 'Your loudest day', big: date(f.busiest.day), line: `${num(f.busiest.count)} messages came and went.` })
-  if (f.emoji.length >= 3) out.push({ id: 'emoji', tone: 'cream', kicker: 'What you mostly said', big: f.emoji.slice(0, 3).map((e) => e.emoji).join(' '), line: `${f.emoji[0].emoji} ${times(f.emoji[0].count)}.${f.laughs ? ` You laughed in ${num(f.laughs)} messages.` : ''}` })
-  if (f.group) out.push({ id: 'group', tone: 'midnight', kicker: 'The group you never shut up in', big: f.group.name, line: `${num(f.group.mine)} of its ${num(f.group.total)} messages were yours.` })
+  if (f.waited) out.push({ id: 'waited', tone: 'cream', kicker: 'Who you left on read the longest', big: f.waited.name, line: `${some(f.waited.days, 'day')}. They asked you something on ${date(f.waited.asked)}${f.waited.open ? '. You still haven’t answered.' : ', and you got there in the end.'}` })
+  if (f.busiest && f.busiest.count >= 20) out.push({ id: 'busiest', tone: 'oxblood', kicker: 'Your loudest day', big: date(f.busiest.day), line: `${some(f.busiest.count, 'message')} came and went.` })
+  if (f.emoji.length >= 3) out.push({ id: 'emoji', tone: 'cream', kicker: 'What you mostly said', big: f.emoji.slice(0, 3).map((e) => e.emoji).join(' '), line: `${f.emoji[0].emoji} ${times(f.emoji[0].count)}.${f.laughs ? ` You laughed in ${some(f.laughs, 'message')}.` : ''}` })
+  if (f.group && f.group.total >= 20) out.push({ id: 'group', tone: 'midnight', kicker: 'The group you never shut up in', big: f.group.name, line: `${num(f.group.mine)} of its ${num(f.group.total)} messages were yours.` })
   if (f.warrior) out.push({ id: 'warrior', tone: 'oxblood', kicker: 'The voice note warrior in your contacts', big: f.warrior.name, line: `${num(f.warrior.count)} voice notes. You sent ${f.voice ? num(f.voice) : 'none'}, in all.` })
-  if (f.voice + f.photos >= 10) out.push({ id: 'media', tone: 'cream', kicker: 'Too long to type', big: num(f.voice + f.photos), line: `${num(f.voice)} voice notes and ${num(f.photos)} photos sent.` })
+  // Whichever the user sends more of: voice notes are too long to type, photos aren't.
+  if (f.voice + f.photos >= 10) out.push(f.voice > f.photos
+    ? { id: 'media', tone: 'cream', kicker: 'Too long to type', big: num(f.voice), line: `voice notes sent${f.photos ? `, plus ${some(f.photos, 'photo')}` : ''}.` }
+    : { id: 'media', tone: 'cream', kicker: 'Easier to show than tell', big: num(f.photos), line: `photos sent${f.voice ? `, plus ${some(f.voice, 'voice note')}` : ''}.` })
   // Never offered for sharing. It may be someone the user lost or left, so it states and doesn't push.
-  if (f.quiet) out.push({ id: 'quiet', tone: 'oxblood', private: true, kicker: 'Just for you', big: f.quiet.name!, line: `${num(f.quiet.total)} messages together, the last on ${date(f.quiet.last)}. If it feels right, today is a good day to write.` })
+  if (f.quiet) out.push({ id: 'quiet', tone: 'oxblood', private: true, kicker: 'You haven’t talked in a while', big: f.quiet.name!, line: `${some(f.quiet.total, 'message')} between you, and none since ${date(f.quiet.last)}. Been meaning to say hi?` })
   if (f.people.length) out.push({ id: 'close', tone: 'midnight', kicker: period, big: `${num(f.people.length)} ${f.people.length === 1 ? 'person' : 'people'}`, line: `wrote to you, and you wrote back. Keep ${f.people.length === 1 ? 'that one' : 'the good ones'} close.` })
   return out
 }

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { createBridges, whatsappMode, type BridgeBatch } from '../src/bridges'
 import { defaultZapZapStoreDir, saveCapture, unlock, type UnlockSteps } from '../src/bridges/whatsapp-unlock'
 import { NEEDS_KEY, TEXT_NOTE, WhatsAppWindowsBridge } from '../src/bridges/whatsapp-windows'
-import { captureKeys, HOOK } from '../src/lib/wa-capture'
+import { CaptureError, captureKeys, HOOK } from '../src/lib/wa-capture'
 import { candidateKeys, opaqueOf, pickKey, textOf, type Capture } from '../src/lib/wa-key'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
@@ -315,19 +315,19 @@ describe('taking the key from the app', () => {
       running: () => up, stop: () => { did.push('stop'); up = false }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true },
       before: () => did.push('before'), after: () => did.push('after'),
     }
-    const cap = await unlock({ steps, port: 1234, settleMs: 0, capture: async (o) => { did.push(`capture:${o.port}`); return { derivedAesCbc: [{ key: 'x' }] } } })
+    const cap = await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, capture: async (o) => { did.push(`capture:${o.port}`); return { derivedAesCbc: [{ key: 'x' }] } } })
     expect(cap).toEqual({ derivedAesCbc: [{ key: 'x' }] })
-    expect(did).toEqual(['before', 'stop', 'capture:1234', 'start:port', 'after', 'stop', 'start'])
+    expect(did).toEqual(['stop', 'capture:1234', 'before', 'start:port', 'after', 'stop', 'start'])
     did.length = 0
-    await expect(unlock({ steps, port: 1234, capture: async () => { throw new Error('nope') } })).rejects.toThrow('nope')
-    expect(did).toEqual(['before', 'stop', 'start:port', 'after', 'stop', 'start'])
+    await expect(unlock({ steps, port: 1234, lookMs: 0, capture: async () => { throw new Error('nope') } })).rejects.toThrow('nope')
+    expect(did).toEqual(['stop', 'before', 'start:port', 'after', 'stop', 'start'])
   })
 
   test('it waits for the app to finish saving before starting it again', async () => {
     const did: string[] = []
     let up = true, saving = 0
     const steps: UnlockSteps = { running: () => up, stop: () => { did.push('stop'); up = false; saving = 3 }, saving: () => saving > 0 && !!did.push(`saving:${saving--}`), start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
-    await unlock({ steps, port: 1234, settleMs: 0, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
     const once = ['stop', 'saving:3', 'saving:2', 'saving:1']
     expect(did).toEqual([...once, 'start:port', ...once, 'start'])
   })
@@ -336,13 +336,128 @@ describe('taking the key from the app', () => {
     const did: string[] = [], said: string[] = []
     let up = true, closes = false
     const steps: UnlockSteps = { running: () => up, stop: () => { did.push('stop'); if (closes) up = false }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
-    const o = { steps, port: 1234, settleMs: 0, closeMs: 20, say: (l: string) => said.push(l), capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) }
+    const o = { steps, port: 1234, settleMs: 0, lookMs: 0, closeMs: 20, answers: async () => true, endBrowser: async () => { did.push('endBrowser') }, say: (l: string) => said.push(l), capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) }
     await expect(unlock(o)).rejects.toMatchObject({ code: 'wa_capture_still_running' })
     expect(did).toEqual(['stop'])
     did.length = 0; up = false
     expect(await unlock(o)).toEqual({ derivedAesCbc: [{ key: 'x' }] })
-    expect(did).toEqual(['start:port', 'stop'])
+    expect(did).toEqual(['start:port', 'stop', 'endBrowser', 'stop']) // our copy is told through its port too
     expect(said.at(-1)).toContain('stayed open')
+  })
+
+  test('running with no window it ignores being asked to close: its window is brought up and it is asked again', async () => {
+    const did: string[] = []
+    let up = true, window = false
+    const steps: UnlockSteps = {
+      running: () => up, stop: () => { did.push('stop'); if (window) up = false }, show: () => { did.push('show'); window = true },
+      start: (port) => { did.push(port ? 'start:port' : 'start'); up = window = true },
+    }
+    await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, nudgeMs: 10, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    expect(did).toEqual(['stop', 'show', 'stop', 'start:port', 'stop', 'start'])
+  })
+
+  test('signed in, WhatsApp only hides when asked to close: its own Exit ends it, first time', async () => {
+    const did: string[] = []
+    let up = true
+    const steps: UnlockSteps = { running: () => up, stop: async () => { did.push('exit'); await Bun.sleep(5); up = false }, ask: () => { did.push('ask') }, show: () => { did.push('show') }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
+    await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, nudgeMs: 10, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    expect(did).toEqual(['exit', 'start:port', 'exit', 'start'])
+  })
+
+  test('with no Exit to press (signed out, say), it is asked as its close button does', async () => {
+    const did: string[] = []
+    let up = true
+    const steps: UnlockSteps = { running: () => up, stop: () => { did.push('exit') }, ask: () => { did.push('ask'); up = false }, show: () => { did.push('show') }, start: (port) => { did.push(port ? 'start:port' : 'start'); up = true } }
+    await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, nudgeMs: 10, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    expect(did).toEqual(['exit', 'ask', 'start:port', 'exit', 'ask', 'start'])
+  })
+
+  test('our own copy that ignores all of it is shut down through its port', async () => {
+    let up = false, port = false, ended = 0
+    const steps: UnlockSteps = { running: () => up, stop: () => { if (!port) up = false }, start: (p) => { up = true; port = !!p } }
+    const said: string[] = []
+    await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, closeMs: 40, nudgeMs: 10, answers: async () => port && up, endBrowser: async () => { ended++; up = port = false }, say: (l) => said.push(l), capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+    expect({ up, port, ended, warned: said.some((l) => l.includes('could control it')) }).toEqual({ up: true, port: false, ended: 1, warned: false })
+  })
+
+  test('the Exit it presses: only a menu with the two items we know, and nothing by force', () => {
+    const src = readFileSync(join(import.meta.dir, '../src/bridges/whatsapp-unlock.ts'), 'utf8')
+    expect(src).toContain("GetMenuItemCount($menu) -ne 2) { [Wf.Tray]::PostMessage($m, 0x100, [IntPtr]0x1B")
+    expect(src).not.toMatch(/RmShutdown|Stop-Process|\/F'|\.Kill\(/)
+  })
+
+  test('whatever starts WhatsApp while it is being closed, no copy is left with the port open', async () => {
+    // A pretend Windows: a copy started while the setting is there has the port. The old copy ends just as
+    // `show` is called, so `show` starts a new one; and the new one may be slow to close.
+    for (const slowness of [0, 1, 2, 5, 1000]) {
+      let setting = false, copy: { port: boolean; closes: number } | null = { port: false, closes: 1000 }
+      let shows = 0, changedWithoutUs = false
+      const steps: UnlockSteps = {
+        running: () => !!copy,
+        stop: () => { if (copy && copy.closes-- <= 0) copy = null },
+        show: () => { shows++; if (copy?.closes && copy.closes > 100) copy = null; copy ??= { port: setting, closes: slowness } },
+        start: () => { copy ??= { port: setting, closes: slowness > 100 ? 3 : slowness } },
+        before: () => { setting = true }, after: () => { if (!setting) changedWithoutUs = true; setting = false },
+      }
+      await unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, closeMs: 1500, nudgeMs: 20, startMs: 50, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) }).catch(() => {})
+      expect(shows).toBeGreaterThan(0)
+      expect({ slowness, running: !!copy, port: (copy as { port: boolean } | null)?.port, setting, changedWithoutUs }).toEqual({ slowness, running: true, port: false, setting: false, changedWithoutUs: false })
+    }
+  }, 60_000)
+
+  test('the port is looked for after WhatsApp is back: one that outlives the app, or comes back with it, is not left', async () => {
+    const run = async (o: { outlives?: number; again?: number }) => {
+      let up = false, port = false, closedAt = 0, again = o.again ?? 0, starts = 0
+      const steps: UnlockSteps = {
+        running: () => up, stop: () => { up = false; closedAt = Date.now() },
+        // Started while the old browser part is alive, it joins it, port and all.
+        start: (p) => { up = true; starts++; port = !!p || (port && Date.now() - closedAt < (o.outlives ?? 0)) || (!p && again-- > 0) },
+      }
+      const said: string[] = []
+      const answers = async () => port && (up || Date.now() - closedAt < (o.outlives ?? 0))
+      const cap = await unlock({ steps, port: 1234, settleMs: 0, lookMs: 30, closeMs: 1000, answers, say: (l) => said.push(l), capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })
+      expect(cap).toEqual({ derivedAesCbc: [{ key: 'x' }] })
+      return { up, port, starts, warned: said.some((l) => l.includes('could control it')) }
+    }
+    expect(await run({})).toEqual({ up: true, port: false, starts: 2, warned: false })
+    expect(await run({ outlives: 700 })).toEqual({ up: true, port: false, starts: 2, warned: false }) // waited for
+    expect(await run({ again: 1 })).toEqual({ up: true, port: false, starts: 3, warned: false }) // closed once more
+    expect(await run({ again: 99 })).toEqual({ up: true, port: true, starts: 4, warned: true }) // can't be cured: said
+  }, 30_000)
+
+  test('a port that could not be closed is said in the window, until it is gone', async () => {
+    const browser = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ Browser: 'Edg/140', webSocketDebuggerUrl: 'ws://x' }) })
+    const b = new WhatsAppWindowsBridge({ home: mkdtempSync(join(tmpdir(), 'waffles-port-')), pollMs: 30, takeKey: async () => { throw new Error('no') } })
+    const seen: (string | undefined)[] = []
+    b.onStatus((s) => seen.push(s.stalled?.message))
+    ;(b as unknown as { portLeft(p: number): void }).portLeft(browser.port!)
+    await Bun.sleep(150)
+    expect(b.current().stalled?.message).toContain('Quit WhatsApp and open it again')
+    await browser.stop(true)
+    await until(() => !b.current().stalled, 'the note to go')
+    expect(seen.length).toBe(2)
+  })
+
+  test('an app that closes only after we gave up is opened again, and a setting we never made is left alone', async () => {
+    const did: string[] = []
+    let up = true
+    const steps: UnlockSteps = { running: () => up, stop: () => {}, show: () => { did.push('show') }, after: () => { did.push('after') }, start: (port, show) => { did.push(port ? 'start:port' : show ? 'start:front' : 'start'); up = true } }
+    setTimeout(() => { up = false }, 600)
+    await expect(unlock({ steps, port: 1234, settleMs: 0, lookMs: 0, closeMs: 20, nudgeMs: 1000, capture: async () => ({ derivedAesCbc: [{ key: 'x' }] }) })).rejects.toMatchObject({ code: 'wa_capture_still_running' })
+    expect(did).toEqual(['start:front'])
+  })
+
+  test('a start that comes to nothing is tried again, in plain sight; signed out, it comes back in front', async () => {
+    const did: string[] = []
+    let up = false, lost = 0
+    const steps: UnlockSteps = { running: () => up, stop: () => { up = false }, start: (port, show) => { did.push(`${port ? 'port' : 'plain'}${show ? ':show' : ''}`); if (lost-- <= 0) up = true; else up = false } }
+    const o = { steps, port: 1234, settleMs: 0, lookMs: 0, startMs: 20 }
+    await unlock({ ...o, capture: async () => { await Bun.sleep(5); lost = 1; return { derivedAesCbc: [{ key: 'x' }] } } })
+    expect(did).toEqual(['port', 'plain', 'plain:show'])
+    expect(up).toBe(true)
+    did.length = 0; lost = 0; up = false
+    await expect(unlock({ ...o, capture: async () => { throw new CaptureError('wa_capture_signed_out', 'signed out') } })).rejects.toMatchObject({ code: 'wa_capture_signed_out' })
+    expect(did).toEqual(['port', 'plain:show'])
   })
 
   test('neither WhatsApp for Windows nor ZapZap is force-killed: that can sign the person out', () => {

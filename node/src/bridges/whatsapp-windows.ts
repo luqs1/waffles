@@ -184,7 +184,7 @@ export class WhatsAppWindowsBridge implements Bridge {
   private setStatus(patch: Partial<BridgeStatus>) {
     const prev = this.st
     this.st = { ...prev, ...patch }
-    if (prev.status !== this.st.status || prev.connected !== this.st.connected || (prev.error?.code || '') !== (this.st.error?.code || '') || !!prev.importing !== !!this.st.importing || prev.account !== this.st.account) {
+    if (prev.status !== this.st.status || (prev.stalled?.code || '') !== (this.st.stalled?.code || '') || prev.connected !== this.st.connected || (prev.error?.code || '') !== (this.st.error?.code || '') || !!prev.importing !== !!this.st.importing || prev.account !== this.st.account) {
       const out = this.current()
       for (const fn of this.statusFns) try { fn(out) } catch (e) { this.log('whatsapp status listener:', e) }
     }
@@ -682,6 +682,8 @@ export class WhatsAppWindowsBridge implements Bridge {
       writeKey(this.dir, key)
       this.key = key
     } catch (e) {
+      // Nothing to read until the person signs in on it: open it for them.
+      if (/^wa_not_(signed_in|installed)$/.test((e as { code?: string }).code || '')) await this.openApp()
       const err = e instanceof BridgeError ? e : new BridgeError((e as { code?: string }).code || 'wa_link_failed', (e as Error).message)
       if (!linked) this.st = { ...this.st, error: { code: err.code, message: err.message } }
       throw err
@@ -693,14 +695,29 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.setStatus({ status: 'linked', account, connected: true, error: null })
     this.run()
     void this.poll(true)
-    return { status: 'linked', account, warning: TEXT_NOTE }
+    return { status: 'linked', account, warning: this.st.stalled?.message || TEXT_NOTE }
   }
 
+  private async openApp() {
+    if (process.env.WAFFLES_WA_TAKE_KEY === 'off' || this.opts.takeKey) return
+    const { openWhatsApp } = await import('./whatsapp-unlock')
+    await openWhatsApp()
+  }
+  // WhatsApp couldn't be restarted the ordinary way: said in the window until it has been.
+  private portLeft(port: number) {
+    this.setStatus({ stalled: { code: 'wa_port_open', message: 'Quit WhatsApp and open it again: until then, other programs on this computer could control it.' } })
+    const timer = setInterval(async () => {
+      if (await (await import('./whatsapp-unlock')).portAnswers(port)) return
+      clearInterval(timer)
+      this.setStatus({ stalled: null })
+    }, this.opts.pollMs ?? 5_000)
+    ;(timer as { unref?: () => void }).unref?.()
+  }
   private takeFromApp = async (): Promise<Capture> => {
     // Tests never touch a real WhatsApp (test/setup.ts).
     if (process.env.WAFFLES_WA_TAKE_KEY === 'off') throw new BridgeError(NEEDS_KEY, `${this.app} needs to be restarted once to read its messages, and that is switched off here.`)
     const { unlock } = await import('./whatsapp-unlock')
-    return unlock({ log: this.log })
+    return unlock({ log: this.log, left: (port) => this.portLeft(port) })
   }
 
   // A few encrypted message bodies to check a key against. The app may just

@@ -35,9 +35,9 @@ const button = (kind, id, text, name, busy = false) => `<button class="line" dat
 export function sourceRow([id, name], s = { busy: 'look' }) {
   const short = id === 'teams' ? 'Teams' : name
   const opts = { tag: id === 'teams' ? 'Experimental' : '' }
-  if (s.busy === 'link') return row(logos[id], name, id === 'whatsapp' ? 'Restarting WhatsApp to read your messages. This takes about half a minute…' : `Connecting ${short}…`, button('source', id, 'Connecting…', name, true), opts)
+  if (s.busy === 'link') return row(logos[id], name, id === 'whatsapp' ? 'Restarting WhatsApp to get your messages. This takes about half a minute…' : `Connecting ${short}…`, button('source', id, 'Connecting…', name, true), opts)
   if (s.busy) return row(logos[id], name, `Looking for ${short}…`, button('source', id, 'Connect', name, true), opts)
-  if (s.status === 'linked') return row(logos[id], name, 'Reading your messages', ok, opts)
+  if (s.status === 'linked') return row(logos[id], name, 'Getting your messages', ok, opts)
   if (s.error) return row(logos[id], name, s.error, button(s.available === false ? 'look' : 'source', id, 'Try again', name), { ...opts, bad: true })
   if (s.available) return row(logos[id], name, id === 'whatsapp' ? 'Restarts WhatsApp once' : `From the ${short} app`, button('source', id, 'Connect', name), opts)
   return row(logos[id], name, `Not found. Install ${short} and sign in to it.`, button('look', id, 'Check again', name), opts)
@@ -62,7 +62,7 @@ export function setupHTML(st) {
     <footer><div class="use">${sw('share', st.share, 'Share usage data')}<span aria-hidden="true">Share usage data</span><span class="dim">Never your messages</span></div><nav><button class="a" data-open="privacy">Privacy policy</button><button class="a" data-open="terms">Terms</button></nav></footer>`
   if (st.page === 'ai') return `<div class="in"><div class="step"><small>Step 2 of 2</small><h1>Connect your <em>AI</em></h1><p>Let it search your chats and help you reply. You decide what it can see.</p><ul class="rows">${AIS.map((a) => aiRow(a, st.ai?.[a[0]])).join('')}</ul></div></div>
     <footer><button class="txt" data-page="apps">Back</button><button class="pri" data-done="1">Open Waffles</button></footer>`
-  return `<div class="in"><div class="step"><small>Step 1 of 2</small><h1>Connect your <em>apps</em></h1><p>Waffles reads the messages from the apps already on this PC.</p><ul class="rows">${SOURCES.map((s) => sourceRow(s, st.sources?.[s[0]])).join('')}</ul>${overlayHTML(st.overlay)}</div></div>
+  return `<div class="in"><div class="step"><small>Step 1 of 2</small><h1>Connect your <em>apps</em></h1><p>Waffles gets the messages from the apps already on this PC.</p><ul class="rows">${SOURCES.map((s) => sourceRow(s, st.sources?.[s[0]])).join('')}</ul>${overlayHTML(st.overlay)}</div></div>
     <footer><span class="dim">You can change this later in Waffles</span><button class="pri" data-page="ai">Continue</button></footer>`
 }
 

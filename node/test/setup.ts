@@ -3,9 +3,18 @@
 // WhatsApp bridge on and import the developer's real chats into a test home.
 // Point it at a folder that doesn't exist; tests that want WhatsApp pass a
 // fixture (`dataDir`).
-import { mkdtempSync } from 'node:fs'
+import { afterAll } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+// Every temporary folder a test makes goes inside one per run, removed at the
+// end: /tmp is often memory, and leftovers filled it. An afterAll here runs
+// after the last file, failures included; bun test never fires 'exit'.
+// The name is short because socket paths have a length limit.
+const run = mkdtempSync(join(tmpdir(), 'wt-'))
+process.env.TMPDIR = run
+afterAll(() => rmSync(run, { recursive: true, force: true }))
 
 process.env.WAFFLES_WA_DIR ||= join(tmpdir(), 'waffles-test-no-whatsapp')
 // Nor WhatsApp Web in the developer's own Firefox profiles.

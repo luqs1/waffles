@@ -1,3 +1,3 @@
 New: iMessage, from the + button. And until the end of January, your year on WhatsApp, at the top of your chats.
-Waffles is now signed with our Apple certificate. If your WhatsApp chats stop updating, switch it on again in System Settings > Privacy & Security > Full Disk Access.
-Copies downloaded from the website update themselves again. If Claude or another AI app is open, quit it and open it again to finish updating.
+If your WhatsApp chats stop updating, switch Waffles on again in System Settings > Privacy & Security > Full Disk Access. You only need to do it once.
+If Claude or another AI app is open, quit it and open it again. Copies downloaded from the website can now update themselves again.

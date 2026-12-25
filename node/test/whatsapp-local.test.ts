@@ -727,6 +727,27 @@ describe('nothing is lost, skipped or imported twice', () => {
     await b.stop()
   })
 
+  test('connecting opens WhatsApp if it is closed, and leaves an open one alone', async () => {
+    let open: boolean | null = false
+    const opened: boolean[] = []
+    const b = make(fresh(), { appRunning: () => open, openApp: (front: boolean) => { opened.push(front); open = true } })
+    await b.link()
+    expect(opened).toEqual([false]) // behind what the person is doing
+    await b.link()
+    expect(opened).toEqual([false])
+    open = false
+    await b.link() // pressed again while connected
+    expect(opened).toEqual([false, false])
+    await b.stop()
+    // Never signed in on: in front, to sign in.
+    const dir = join(fresh(), 'wa')
+    mkdirSync(dir, { recursive: true })
+    open = false
+    const c = new WhatsAppLocalBridge({ home: fresh(), dataDir: dir, account: { jid: ME }, appRunning: () => open, openApp: (front: boolean) => { opened.push(front) } })
+    await expect(c.link()).rejects.toMatchObject({ code: 'wa_not_signed_in' })
+    expect(opened).toEqual([false, false, true])
+  })
+
   test('a database that cannot be read says exactly which program to let in', async () => {
     const dir = join(fresh(), 'wa')
     mkdirSync(dir, { recursive: true })

@@ -63,7 +63,7 @@ export function mountWrapped(root, conn, win = window) {
   }
   function foot() {
     const s = slides[i], last = i === slides.length - 1
-    $('.wr-foot').innerHTML = s.private ? '<span>This one is only for you.</span>'
+    $('.wr-foot').innerHTML = s.private ? '' // nothing to share it with
       : `${note && i === 0 ? `<span class="wr-note">${esc(note)}</span>` : ''}
         <button class="wr-ic" data-w="save" aria-label="Save picture" title="Save picture">${SAVE}</button>
         ${canCopy ? `<button class="wr-ic" data-w="copy" aria-label="Copy picture" title="Copy picture">${COPY}</button><button class="wr-ic" data-w="send" aria-label="Send on WhatsApp" title="Send on WhatsApp">${SEND}</button>` : ''}

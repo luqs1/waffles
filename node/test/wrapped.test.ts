@@ -95,6 +95,37 @@ describe('waffles wrapped', () => {
     expect(cards(f).find((c) => c.id === 'warrior')!.big).toBe('Priya')
   })
 
+  test('photos and voice notes: named for whichever there is more of, one is singular', async () => {
+    const f = await facts(small().db, ME, { year: 2026, now: NOW })
+    const media = (voice: number, photos: number) => { const c = cards({ ...f, voice, photos }).find((c) => c.id === 'media')!; return `${c.kicker}: ${c.big} ${c.line}` }
+    expect(media(1, 271)).toBe('Easier to show than tell: 271 photos sent, plus 1 voice note.')
+    expect(media(40, 1)).toBe('Too long to type: 40 voice notes sent, plus 1 photo.')
+    expect(media(0, 12)).toBe('Easier to show than tell: 12 photos sent.')
+    expect(media(12, 0)).toBe('Too long to type: 12 voice notes sent.')
+  })
+
+  test('someone the user hasn’t talked to in a while, unless they have since the year ended', async () => {
+    const store = small()
+    const quiet = async () => cards(await facts(store.db, ME, { year: 2026, now: new Date(2027, 0, 9).getTime() })).find((c) => c.id === 'quiet')
+    expect(await quiet()).toMatchObject({ kicker: 'You haven’t talked in a while', big: 'Hidden One', line: '80 messages between you, and none since 8 February. Been meaning to say hi?' })
+    put(store, { id: 'wa:secret2', name: 'x' }) // another chat changes nothing
+    store.putMessage({ id: 'wa:secret/new', chatId: 'wa:secret', from: ME, kind: 'text', text: 'happy new year', ts: new Date(2027, 0, 2).getTime(), via: 'whatsapp', reactions: {} })
+    expect(await quiet()).toBeUndefined()
+  })
+
+  test('in January: the dates end with the year, and an answer given since then counts', async () => {
+    const store = openStore(home())
+    const jan = new Date(2027, 0, 9).getTime()
+    const a = put(store, { id: 'wa:a', name: 'Ana' })
+    for (let i = 0; i < 25; i++) { a(true, at(1, 2 + i, 9), 'hi'); a(false, at(1, 2 + i, 10), 'hello') }
+    a(false, at(12, 10), 'are you coming?')
+    const open = await facts(store.db, ME, { year: 2026, now: jan })
+    expect(datesOf(open)).toBe('1 January – 31 December 2026')
+    expect(open.waited).toMatchObject({ name: 'Ana', days: 22, open: true })
+    a(true, new Date(2027, 0, 2, 12).getTime(), 'yes!')
+    expect((await facts(store.db, ME, { year: 2026, now: jan })).waited).toMatchObject({ name: 'Ana', days: 23, open: false })
+  })
+
   test('the agent gets no chat it may not see', async () => {
     const f = await facts(small().db, ME, { year: 2026, now: NOW, agent: true })
     expect(JSON.stringify(f)).not.toContain('Hidden One')

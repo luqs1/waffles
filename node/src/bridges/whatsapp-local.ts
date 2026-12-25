@@ -98,6 +98,7 @@ export type WhatsAppLocalOptions = {
   yieldMs?: number // …and waits this long between batches so the node can answer (default 5)
   refreshDays?: number // rows this recent are watched for edits and deletes (default 3)
   appRunning?: () => boolean | null // is the WhatsApp app running? (tests; default: ask the system)
+  openApp?: (front: boolean) => void | Promise<unknown> // open the WhatsApp app (tests; default: ask macOS)
   quietAfterMs?: number // app open but nothing written for this long (awake): say so (default 6 hours)
   now?: () => number // the clock, for mutes that run out (tests)
   // This process may not read WhatsApp's files (mac.ts: on a Mac only
@@ -333,7 +334,7 @@ export class WhatsAppLocalBridge implements Bridge {
       if (!existsSync(path) && !/authoriz|permit|denied/i.test(msg) && tryWhatsAppAccess(dirname(path)) !== 'denied') {
         throw new BridgeError('wa_not_signed_in', "WhatsApp for Mac hasn't got any chats yet. Open it, sign in, then try again.")
       }
-      throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's messages on this Mac (${path}). ${accessHint()}`)
+      throw new BridgeError('wa_db_unreadable', `Waffles can't read WhatsApp's messages on this Mac. ${accessHint()}`)
     }
   }
 
@@ -557,6 +558,18 @@ export class WhatsAppLocalBridge implements Bridge {
     try { running = Bun.spawnSync(['/usr/bin/pgrep', '-x', 'WhatsApp'], { stdout: 'ignore', stderr: 'ignore' }).exitCode === 0 } catch {}
     this.app = { at: Date.now(), running }
     return running
+  }
+
+  // Messages only arrive while WhatsApp is open, so connecting opens it if it isn't: behind
+  // what the person is doing, or in front when they have to sign in on it.
+  private async openIfClosed(front = false) {
+    this.app.at = 0
+    if (this.appRunning() !== false) return
+    try {
+      if (this.opts.openApp) await this.opts.openApp(front)
+      else await Bun.spawn(['/usr/bin/open', ...(front ? [] : ['-g']), '-b', WHATSAPP_APP_ID], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }).exited
+    } catch (e) { this.log("whatsapp: couldn't open the app:", (e as Error).message) }
+    this.app.at = 0
   }
 
   // Linked and reading fine, but is anything going to arrive? Not while the
@@ -932,6 +945,7 @@ export class WhatsAppLocalBridge implements Bridge {
   // Nothing to scan: check that we can read, then switch on.
   async link() {
     if (this.st.status === 'linked') {
+      await this.openIfClosed()
       this.run()
       return { status: 'linked', account: this.st.account ?? null, accountName: this.st.accountName ?? null }
     }
@@ -944,8 +958,10 @@ export class WhatsAppLocalBridge implements Bridge {
     } catch (e) {
       const err = e instanceof BridgeError ? e : new BridgeError('wa_link_failed', (e as Error).message)
       this.st = { ...this.st, error: { code: err.code, message: err.message } }
+      if (err.code === 'wa_not_signed_in') await this.openIfClosed(true)
       throw err
     }
+    await this.openIfClosed()
     const acct = this.readAccount()
     const phone = acct ? phoneOfJid(acct.jid) : ''
     const account = phone ? `+${phone}` : null
