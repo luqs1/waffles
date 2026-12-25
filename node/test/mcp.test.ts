@@ -102,6 +102,88 @@ afterAll(async () => {
 })
 
 describe('waffles mcp', () => {
+  test('imports Telegram exports through the CLI and reads them through MCP', async () => {
+    const home = await linked(CAROL, 'telegram-export')
+    const node = await startNode({ home, bridges: { whatsapp: false, slack: false, teams: false, discord: false, imessage: false, email: false } })
+    const port = freePort()
+    const api = startApi({ node, token: localToken(home), port, home })
+    cleanups.push(async () => { api.stop(); await node.stop() })
+    await until(() => node.connected, 'the Telegram test node connected')
+    const framesBeforeImport = fake.frames.length
+    const m = await mcp(home, port)
+    const cli = async (...args: string[]) => {
+      const proc = Bun.spawn([process.execPath, CLI, 'telegram', ...args], {
+        env: { ...process.env, WAFFLES_HOME: home, WAFFLES_PORT: String(port), WAFFLES_NO_BROWSER: '1' },
+        stdout: 'pipe', stderr: 'pipe',
+      })
+      const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+      return { code, out, err }
+    }
+    const file = join(home, 'Telegram export.json')
+    const ts = Math.floor(Date.now() / 1000)
+    const dm = {
+      id: 4294967301, type: 'personal_chat', name: 'Maya',
+      messages: [
+        { id: 1, type: 'message', date_unixtime: String(ts - 2), from: 'Maya', from_id: 'user4294967301', text: ['Meet at ', { type: 'bold', text: 'the library' }, ' 📚'] },
+        { id: 2, type: 'message', date_unixtime: String(ts - 1), from: 'Carol', from_id: 'user7', text: 'I will be there', reply_to_message_id: 1 },
+        { id: 3, type: 'service', date_unixtime: String(ts), text: 'Service event' },
+        { id: 4, type: 'message', date_unixtime: String(ts), from_id: 'user7', photo: 'photos/one.jpg', text: '' },
+      ],
+    }
+    const group = {
+      id: 4294967301, type: 'private_supergroup', name: 'Book Club',
+      messages: [
+        { id: -999999999, type: 'message', date_unixtime: String(ts - 1), from: 'Maya', from_id: 'user4294967301', text: 'The new book is here.' },
+        { id: 2, type: 'message', date_unixtime: String(ts), from: 'Carol', from_id: 'user7', text: 'Thanks!', reply_to_message_id: -999999999 },
+      ],
+    }
+    const channel = {
+      id: 4294967302, type: 'public_channel', name: 'Library Announcements',
+      messages: [{ id: 1, type: 'message', date: '2025-09-04T13:00:00+02:00', from: 'Library Announcements', from_id: 'channel4294967302', text: 'Fall hours', photo: 'photos/hours.jpg', reply_to_message_id: 2, reply_to_peer_id: 'channel4294967301' }],
+    }
+
+    expect(await cli('import', file)).toMatchObject({ code: 1, err: expect.stringContaining('Could not read the Telegram export') })
+    writeFileSync(file, '{')
+    expect(await cli('import', file)).toMatchObject({ code: 1, err: expect.stringContaining('not valid JSON') })
+    writeFileSync(file, '{"messages":[]}')
+    expect(await cli('import', file)).toMatchObject({ code: 1, err: expect.stringContaining('no Telegram chat export') })
+    writeFileSync(file, JSON.stringify({ personal_information: { user_id: 7 }, chats: { list: [dm, group] }, left_chats: { list: [channel] } }))
+    await expect(node.call('bridge', { network: 12, op: 'status' })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(node.call('bridge', { network: 'telegram', op: 'link', exportPath: file }, { person: false })).rejects.toMatchObject({ code: 'needs_person' })
+    expect(await cli('import', file)).toMatchObject({ code: 0, out: expect.stringContaining('5 messages in 3 chats') })
+
+    const inbox = sc(await m.call('waffles_inbox', { network: 'telegram', query: 'maya' }))
+    expect(inbox.chats).toEqual([expect.objectContaining({ title: 'Maya', transport: 'telegram', kind: 'dm', unread: 0, history: expect.objectContaining({ messages: 2 }) })])
+    const chat = inbox.chats[0].chat
+    const read = sc(await m.call('waffles_read', { chat }))
+    expect(read.messages).toEqual([
+      expect.objectContaining({ from: 'Maya', text: 'Meet at the library 📚', ts: (ts - 2) * 1000, author: 'human' }),
+      expect.objectContaining({ from: 'Carol', text: 'I will be there', replyTo: read.messages[0].id }),
+    ])
+    const recent = (await node.call('sync', { since: 0 }) as any).events.find((e: any) => e.message?.text === 'I will be there')
+    expect(recent?.history).toBe(true)
+    const bookClub = sc(await m.call('waffles_read', { chat: 'Book Club' }))
+    expect(bookClub.messages).toEqual([
+      expect.objectContaining({ text: 'The new book is here.' }),
+      expect.objectContaining({ text: 'Thanks!', replyTo: bookClub.messages[0].id }),
+    ])
+    const byTitle = sc(await m.call('waffles_read', { chat: 'Library Announcements' }))
+    expect(byTitle.messages).toEqual([expect.objectContaining({ text: 'Fall hours', time: '2025-09-04T11:00:00.000Z' })])
+    expect(byTitle.messages[0].replyTo).toBeUndefined()
+    await expect(node.call('send', { chat, text: 'A reply' })).rejects.toMatchObject({ code: 'telegram_read_only' })
+
+    expect(await cli('import', file)).toMatchObject({ code: 0, out: expect.stringContaining('5 messages in 3 chats') })
+    writeFileSync(file, JSON.stringify({ ...dm, messages: [...dm.messages, { id: 5, type: 'message', date_unixtime: String(ts), from: 'Maya', from_id: 'user4294967301', text: 'Bring a notebook.' }] }))
+    expect(await cli('import', file)).toMatchObject({ code: 0, out: expect.stringContaining('6 messages in 3 chats') })
+    const after = sc(await m.call('waffles_read', { chat, after: read.messages.at(-1).id }))
+    expect(after.chat.members).toEqual(read.chat.members)
+    expect(after.messages).toEqual([expect.objectContaining({ text: 'Bring a notebook.' })])
+    expect(fake.frames.slice(framesBeforeImport).map((frame) => JSON.parse(frame).t)).not.toContain('env')
+
+    expect(await cli('unlink')).toMatchObject({ code: 0 })
+    expect(sc(await m.call('waffles_inbox', { network: 'telegram' })).chats).toEqual([])
+  }, 20_000)
+
   test('the model cannot do what only the person may: app-only tools need the panel key, which only the UI resource carries', async () => {
     await linked(ALICE, 'alice-for-carol') // someone for Carol to talk to
     const home = await linked(CAROL, 'carol-mac')

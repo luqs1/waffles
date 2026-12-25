@@ -44,8 +44,9 @@ export function personOnly(method: string, p: Record<string, any> = {}): string 
     case 'set_sees': return p.on ? 'Letting the AI see a chat' : null
     // Pointing the always-on agent at a folder of documents widens what it reads: the person's (or waffles_settings with their yes).
     case 'agent': return p.op === 'set' && p.documents ? 'Letting the always-on agent read a folder of documents' : null
-    // Linking a network (bridge) is not here: it takes the person's own phone
-    // code, QR scan or tokens. The MCP servers still keep waffles_bridge to the panel.
+    case 'bridge': return p.network === 'telegram' && (p.op === 'link' || p.op === 'unlink') ? 'Importing or removing Telegram history' : null
+    // Other bridges use the person's phone code, QR scan or tokens. MCP
+    // keeps waffles_bridge to the panel.
     default: return null
   }
 }

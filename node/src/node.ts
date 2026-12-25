@@ -22,6 +22,8 @@ import { BRIDGES, HARNESSES } from '../../shared/shapes.js'
 import { redactBatch } from './redact'
 import { nodeChats, ChoiceError } from './chat-choice'
 import { createBridges, NETWORKS, notSetUp, type BridgeBatch, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
+import { sourceName as NETWORK_NAME } from './bridges/choice'
+import { TELEGRAM_PREFIX } from './bridges/telegram-export'
 import { createConnection, type Frame } from './conn'
 import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEvent, verifyEvent, type Envelope } from './crypto'
 import { basename, dirname, join as joinPath, resolve, sep } from 'node:path'
@@ -149,9 +151,8 @@ const INBOX_TITLE = 120
 const READ_CHARS = 16_000
 const READ_ONE = 6_000
 const READ_MEMBERS = 12
-const NETWORK_NAME = (n: string) => ({ whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Teams', email: 'Email', discord: 'Discord', imessage: 'iMessage' } as Record<string, string>)[n] || n
 // Where each network's ids start, for counting what is here.
-const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:', imessage: 'im:' }
+const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:', imessage: 'im:', telegram: TELEGRAM_PREFIX }
 const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
@@ -200,7 +201,7 @@ export async function startNode(opts: NodeOpts) {
   const deviceTtl = opts.deviceTtlMs ?? 5 * 60_000
   const keys = loadKeys(home)
   const store = openStore(home)
-  const bridges = createBridges({ home, log, ...(opts.bridges || {}) })
+  const bridges = createBridges({ home, log, ...(opts.bridges || {}) }, store)
   const listeners = new Set<(ev: Json) => void>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let cfg: Config = loadConfig(home)
@@ -966,7 +967,7 @@ export async function startNode(opts: NodeOpts) {
       }
       if (hush) return
       e.live = true
-      note({ type: 'message', chatId: e.chat.id, message: msg })
+      note({ type: 'message', chatId: e.chat.id, message: msg, ...(history ? { history: true } : {}) })
     }
 
     for (const m of b.messages) take(m, !!(m.history ?? b.history))
@@ -1774,9 +1775,10 @@ export async function startNode(opts: NodeOpts) {
     },
 
     async bridge(p) {
-      const network = String(p.network || 'whatsapp')
+      const network = p.network || 'whatsapp'
+      const op = p.op || 'status'
+      if (typeof network !== 'string' || typeof op !== 'string') throw new RpcError('bad_request', 'Bridge network and operation must be strings.')
       const b = bridges.get(network as any)
-      const op = String(p.op || 'status')
       if (!b) {
         if (op === 'status') return { network, status: 'unlinked', ...notSetUp(network) }
         throw new RpcError('not_set_up', notSetUp(network).message)
@@ -1803,8 +1805,9 @@ export async function startNode(opts: NodeOpts) {
           const emailOpts = Array.isArray(p.accounts) ? { accounts: p.accounts.map(String) } : undefined
           // WhatsApp: `capture` is a file `waffles whatsapp unlock` wrote in the node's own folder (the key that reads message text).
           const waOpts = network === 'whatsapp' && typeof p.capture === 'string' && resolve(p.capture).startsWith(resolve(home) + sep) ? { capture: p.capture } : undefined
+          const telegramOpts = network === 'telegram' && typeof p.exportPath === 'string' ? { exportPath: p.exportPath } : undefined
           connecting++
-          try { return { network, ...(await b.link(slackOpts || emailOpts || teamsOpts || waOpts)) } } finally { connecting-- }
+          try { return { network, ...(await b.link(telegramOpts || slackOpts || emailOpts || teamsOpts || waOpts)) } } finally { connecting-- }
         }
         // Email accounts that sign in (Gmail): the page for the person's
         // browser comes back; the node does not open it (the sidebar or the CLI
@@ -1825,8 +1828,11 @@ export async function startNode(opts: NodeOpts) {
         }
         if (op === 'unlink') {
           await b.unlink(p.team ? { team: String(p.team) } : undefined)
-          // Email is a copy of the person's mail on this Mac: switched off, it is removed here too.
-          if (network === 'email') { store.forgetPrefix('em:'); emit({ type: 'resync', reason: 'unlinked', network }) }
+          // Disconnecting these copies removes the imported history from this node.
+          if (network === 'email' || network === 'telegram') {
+            store.forgetPrefix(NETWORK_PREFIX[network])
+            emit({ type: 'resync', reason: 'unlinked', network })
+          }
           return { ok: true, network, status: 'unlinked' }
         }
       } catch (e) {
