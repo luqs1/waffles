@@ -109,6 +109,16 @@ describe('the index in node.db', () => {
     expect(next.map((r) => r.message.id)).toEqual(['emoji', 'ar', 'el'])
   })
 
+  test('oldest first, and honest counts: in all, by month and by chat', () => {
+    const first = store.searchMessages({ chats: ['wa:a', 'wa:b'], contains: [' '], limit: 2, oldest: true })
+    expect(first.map((r) => r.message.id)).toEqual(['en', 'el'])
+    const then = store.searchMessages({ chats: ['wa:a', 'wa:b'], contains: [' '], limit: 2, oldest: true, before: { ts: first[1].message.ts, row: first[1].row } })
+    expect(then.map((r) => r.message.id)).toEqual(['ar', 'emoji'])
+    expect(store.searchMessages({ chats: ['wa:a', 'wa:b'], contains: [' '], limit: 9, until: day(5) }).map((r) => r.message.id)).toEqual(['el', 'en'])
+    expect(store.searchCounts({ chats: ['wa:a', 'wa:b'], contains: [' '] })).toEqual({ total: 7, capped: false, months: [['2026-05', 7]], chats: [['wa:b', 4], ['wa:a', 3]] }) // 'notes' has no space
+    expect(store.searchCounts({ chats: ['wa:a', 'wa:b'], contains: [' '] }, 3)).toMatchObject({ total: 3, capped: true })
+  })
+
   test('an edit is searched as it is now; deleted and forgotten messages leave the index', () => {
     put('edit', 'wa:a', 'meet at the station')
     expect(find({ words: ['station'] })).toEqual(['edit'])
@@ -208,6 +218,16 @@ describe('waffles_search in a node', () => {
     expect((await ask({ query: 'holiday from:Mum' })).results.map((m: any) => m.from)).toEqual(['Mum'])
     expect((await ask({ query: 'holiday during:2026-04' })).results).toEqual([])
     expect((await ask({ query: 'holiday has:pinned' })).ignored).toEqual(['has:pinned'])
+  })
+
+  test('says how many match in all and where, so a page of the newest is not taken for everything', async () => {
+    const r = await ask({ query: 'holiday', limit: 1 })
+    expect(r).toMatchObject({ total: 2, more: true, byChat: [{ chat: `wa:${MUM}`, title: 'Mum', n: 1 }, { chat: `wa:${SAM}`, title: 'Sam', n: 1 }] })
+    expect(r.note).toContain('Showing 1 of 2, newest first')
+    expect(r.byMonth).toBeUndefined() // all in one month
+    const old = await ask({ query: 'holiday', order: 'oldest' })
+    expect(old.results.map((m: any) => m.text)).toEqual(['Are we still going on holiday to Crete?', 'Holiday photos!'])
+    expect(old.note).toContain('oldest first')
   })
 
   test('pages, and says when nothing matched or nothing was asked', async () => {

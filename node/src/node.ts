@@ -1457,13 +1457,19 @@ export async function startNode(opts: NodeOpts) {
       }
 
       const { match, short } = splitWords(q.words)
+      // The period (dates, `on:`, `during:`), and where in it this page starts (`cursor`).
+      const when = (v: unknown, name: string) => (v === undefined ? 0 : placeAt(v, name)?.ts ?? 0)
+      const filter = { chats: [...chats.keys()], match, contains: short, from, has: q.has, mentions: q.mentions, after: when(p.after ?? q.after, 'after'), until: when(p.before ?? q.before, 'before') }
+      const oldest = p.order === 'oldest'
       const [curTs, curRow] = String(p.cursor ?? '').split('|').map(Number)
-      const after = p.after ?? q.after
-      const before = p.cursor ? { ts: curTs, row: curRow } : placeAt(p.before ?? q.before, 'before')
-      const rows = store.searchMessages({ chats: [...chats.keys()], match, contains: short, from, has: q.has, mentions: q.mentions, after: after === undefined ? 0 : placeAt(after, 'after')?.ts ?? 0, before, limit: limit + 1 })
+      const rows = store.searchMessages({ ...filter, before: p.cursor ? { ts: curTs, row: curRow } : null, oldest, limit: limit + 1 })
       const page = rows.slice(0, limit)
-      const name = (id: string) => (id === myId ? `${store.user(id)?.name || 'You'} (you)` : store.user(id)?.name || id)
       const last = page.at(-1)
+      // How many in all, and where: a page of the newest is never taken for everything,
+      // and a long period can be covered month by month (during:) or chat by chat (in:).
+      const counts = p.cursor ? null : store.searchCounts(filter)
+      const total = counts ? `${counts.total}${counts.capped ? '+' : ''}` : null
+      const name = (id: string) => (id === myId ? `${store.user(id)?.name || 'You'} (you)` : store.user(id)?.name || id)
       return {
         results: page.map(({ message: m }) => {
           const c = chats.get(m.chatId)!
@@ -1478,8 +1484,14 @@ export async function startNode(opts: NodeOpts) {
             time: new Date(m.ts).toISOString(),
           }
         }),
-        ...(rows.length > limit && last ? { more: true, next: `${last.message.ts}|${last.row}`, note: 'Older matches exist: call again with cursor: next.' } : {}),
-        ...(!page.length ? { note: 'Nothing matched. Try fewer words, part of a word, or a wider time.' } : {}),
+        ...(counts ? { total: counts.capped ? total : counts.total } : {}),
+        // Past the cap, the counts are of the newest only: no months, which would say the opposite.
+        ...(counts && !counts.capped && counts.months.length > 1 ? { byMonth: Object.fromEntries(counts.months) } : {}),
+        ...(counts && !counts.capped && counts.chats.length > 1 ? { byChat: counts.chats.slice(0, 10).map(([id, n]) => ({ chat: id, title: [...String(chats.get(id)?.title || '')].slice(0, INBOX_TITLE).join(''), n })) } : {}),
+        ...(rows.length > limit && last ? { more: true, next: `${last.message.ts}|${last.row}` } : {}),
+        note: !page.length
+          ? 'Nothing matched. Try fewer words, part of a word, or a wider time.'
+          : `${counts ? `Showing ${page.length} of ${total}` : `${page.length} more`}, ${oldest ? 'oldest' : 'newest'} first.${rows.length > limit ? ' Pass cursor: next for more.' : ''}${counts?.capped ? ' That many is too many to go through: narrow it with from:, in:, has: or a time.' : counts && counts.months.length > 1 ? ' For a long period, use byMonth and during: (or order: "oldest"), not only the newest.' : ''}`,
         searched: { chats: chats.size, ...(hidden ? { hiddenChats: hidden } : {}) },
         ...(q.unknown.length ? { ignored: q.unknown } : {}),
       }

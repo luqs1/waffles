@@ -8,7 +8,7 @@ export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thi
 // about WhatsApp went to the settings tool, or to WhatsApp Web in a browser.
 export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams, Discord, iMessage and Telegram: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
 export const READ_DESCRIPTION = 'Read one chat the user lets you see: its newest messages, or pass `before` for older ones or `after` to start from a date. `history` says how many there are and how far back they go. For a question about a long period (a year, "ever"), read parts from all through it, such as some of each month with `after` and `before`, not just the newest page, and tell the user what you covered. Each message\'s `author` says whether a person (human) or an agent wrote it.'
-export const SEARCH_DESCRIPTION = 'Find messages by what they say, across every chat you may see: words, part of a word, or "a phrase", in any language. Filters as in Discord, Slack and WhatsApp, in the query or as fields: from:Sam or from:me, in:Family, has:photo|video|file|voice|sticker|link|poll|location, mentions:Sam, before:/after: a date, on:2026-05-01, during:2026-05, network:whatsapp. Newest first, with a snippet; open one in its place with waffles_read, its chat, and before or after set to its id. Use it before reading chats page by page to find something.'
+export const SEARCH_DESCRIPTION = 'Find messages by what they say, across every chat you may see: words, part of a word, or "a phrase", in any language. Filters as in Discord, Slack and WhatsApp, in the query or as fields: from:Sam or from:me, in:Family, has:photo|video|file|voice|sticker|link|poll|location, mentions:Sam, before:/after: a date, on:2026-05-01, during:2026-05, network:whatsapp. Newest first (or order: oldest), with a snippet, and `total`, `byMonth` and `byChat` saying how many match and where: for a long period, cover it month by month with during:, not only the newest page. Open a result in its place with waffles_read, its chat, and before or after set to its id. Use it before reading chats page by page to find something.'
 export const CONTACTS_DESCRIPTION = 'Find the user\'s contacts: people on Waffles by default, or WhatsApp people with network "whatsapp" and a query. Each comes with the user\'s tier for them and that tier\'s rules; pass `who` for one person\'s verified addresses on every channel and how to reach them there.'
 
 export function listShapes(z: any) {
@@ -36,8 +36,9 @@ export function listShapes(z: any) {
     network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram']).optional().describe('Only chats on this network'),
     after: z.union([z.string(), z.number()]).optional().describe('From this date or time on'),
     before: z.union([z.string(), z.number()]).optional().describe('Before this date or time'),
+    order: z.enum(['newest', 'oldest']).optional().describe('newest first (default), or oldest first'),
     limit: z.number().int().min(1).max(50).optional().describe('How many (default 20)'),
-    cursor: z.string().optional().describe('`next` from the previous answer, for older matches'),
+    cursor: z.string().optional().describe('`next` from the previous answer, for the next page'),
   }
   const CONTACTS_SHAPE = {
     network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram', 'all']).optional().describe('waffles (default): people on Waffles. whatsapp: people from the user\'s WhatsApp chats'),

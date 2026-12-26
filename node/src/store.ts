@@ -17,6 +17,8 @@ export type Place = { ts: number; row: number }
 const asPlace = (at: number | Place): Place => (typeof at === 'number' ? { ts: at, row: 0 } : at)
 
 export type Json = Record<string, any>
+// What a search looks for (./search.ts makes it from a query): see searchMessages.
+export type SearchFilter = { chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; until?: number; before?: Place | null }
 
 const SCHEMA = `
 create table if not exists kv (key text primary key, value text);
@@ -164,6 +166,33 @@ export function openStore(home: string) {
     }
   })()
 
+  // The conditions of a search (searchMessages, searchCounts).
+  const searchWhere = (o: SearchFilter & { oldest?: boolean }) => {
+    putWaiting()
+    // Without words for the index, across many chats: by time, stopping at a page
+    // (the `+` keeps SQLite off the chat index, which would sort every message first).
+    const where = [`${!o.match && o.chats.length > 10 ? '+' : ''}m.chat_id in (select value from json_each(?))`, "ifnull(json_extract(m.json, '$.author'), '') != 'agent'", "json_extract(m.json, '$.deleted') is null"]
+    const args: (string | number)[] = [JSON.stringify(o.chats)]
+    const like = (s: string) => { where.push("json_extract(m.json, '$.text') like ? escape '!'"); args.push(`%${s.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
+    if (o.match) { where.push('m.rowid in (select rowid from message_words where message_words match ?)'); args.push(o.match) }
+    for (const w of o.contains || []) like(w)
+    for (const who of o.mentions || []) like(`@${who}`)
+    if (o.from) { where.push("json_extract(m.json, '$.from') in (select value from json_each(?))"); args.push(JSON.stringify(o.from)) }
+    for (const group of o.has || []) {
+      const any: string[] = []
+      for (const r of group.map((k) => HAS[k]).filter(Boolean) as HasRule[]) {
+        for (const l of r.labels || []) { any.push("json_extract(m.json, '$.text') like ?"); args.push(`%[${l}%`) }
+        if (r.attachment) { any.push("json_extract(m.json, '$.attachment.type') = ?"); args.push(r.attachment) }
+        if (r.link) any.push("json_extract(m.json, '$.text') like '%http://%'", "json_extract(m.json, '$.text') like '%https://%'", "json_extract(m.json, '$.attachment.url') is not null")
+      }
+      where.push(any.length ? `(${any.join(' or ')})` : '0')
+    }
+    if (o.after) { where.push('m.ts >= ?'); args.push(o.after) }
+    if (o.until) { where.push('m.ts < ?'); args.push(o.until) }
+    if (o.before) { where.push(`(m.ts, m.rowid) ${o.oldest ? '>' : '<'} (?, ?)`); args.push(o.before.ts, o.before.row) }
+    return { where: where.join(' and '), args }
+  }
+
   const toDevice = (r: { device_id: string; user_id: string; box_pub: string; sign_pub: string; name: string }): Device => ({ deviceId: r.device_id, userId: r.user_id, boxPub: r.box_pub, signPub: r.sign_pub, name: r.name })
 
   return {
@@ -255,34 +284,25 @@ export function openStore(home: string) {
     dropOwed: (userId: string, evId: string) => void q.dropOwed.run(userId, evId),
     expireOwed: (before: number) => void q.expireOwed.run(before),
 
-    // Messages people wrote in `chats`, newest first, that match: `match`, words for the index
-    // (FTS5); `contains`, words looked for in the text; `from`, any of these people; `has`, a kind
-    // from each group; `mentions`, @someone. Only before `before` and from `after` on. With `row`, to page on.
-    searchMessages: (o: { chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; before?: Place | null; limit: number }): { message: Json; row: number }[] => {
-      putWaiting()
-      // Without words for the index, across many chats: newest first by time, stopping at a page
-      // (the `+` keeps SQLite off the chat index, which would sort every message first).
-      const where = [`${!o.match && o.chats.length > 10 ? '+' : ''}m.chat_id in (select value from json_each(?))`, "ifnull(json_extract(m.json, '$.author'), '') != 'agent'", "json_extract(m.json, '$.deleted') is null"]
-      const args: (string | number)[] = [JSON.stringify(o.chats)]
-      const like = (s: string) => { where.push("json_extract(m.json, '$.text') like ? escape '!'"); args.push(`%${s.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
-      if (o.match) { where.push('m.rowid in (select rowid from message_words where message_words match ?)'); args.push(o.match) }
-      for (const w of o.contains || []) like(w)
-      for (const who of o.mentions || []) like(`@${who}`)
-      if (o.from) { where.push("json_extract(m.json, '$.from') in (select value from json_each(?))"); args.push(JSON.stringify(o.from)) }
-      for (const group of o.has || []) {
-        const any: string[] = []
-        for (const r of group.map((k) => HAS[k]).filter(Boolean) as HasRule[]) {
-          for (const l of r.labels || []) { any.push(`json_extract(m.json, '$.text') like ?`); args.push(`%[${l}%`) }
-          if (r.attachment) { any.push("json_extract(m.json, '$.attachment.type') = ?"); args.push(r.attachment) }
-          if (r.link) any.push("json_extract(m.json, '$.text') like '%http://%'", "json_extract(m.json, '$.text') like '%https://%'", "json_extract(m.json, '$.attachment.url') is not null")
-        }
-        where.push(any.length ? `(${any.join(' or ')})` : '0')
-      }
-      if (o.after) { where.push('m.ts >= ?'); args.push(o.after) }
-      if (o.before) { where.push('(m.ts, m.rowid) < (?, ?)'); args.push(o.before.ts, o.before.row) }
-      args.push(o.limit)
-      const sql = `select m.json, m.rowid as row from messages m where ${where.join(' and ')} order by m.ts desc, m.rowid desc limit ?`
-      return db.query<{ json: string; row: number }, (string | number)[]>(sql).all(...args).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+    // Messages people wrote in `chats` that match: `match`, words for the index (FTS5);
+    // `contains`, words looked for in the text; `from`, any of these people; `has`, a kind from
+    // each group; `mentions`, @someone; from `after` on and before `before`. Newest first (or
+    // `oldest` first, and after `before` then), with `row`, to page on.
+    searchMessages: (o: SearchFilter & { limit: number; oldest?: boolean }): { message: Json; row: number }[] => {
+      const { where, args } = searchWhere(o)
+      const sql = `select m.json, m.rowid as row from messages m where ${where} order by m.ts ${o.oldest ? 'asc' : 'desc'}, m.rowid ${o.oldest ? 'asc' : 'desc'} limit ?`
+      return db.query<{ json: string; row: number }, (string | number)[]>(sql).all(...args, o.limit).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+    },
+    // How many match, in all (up to `cap`), by month and by chat: so a page of the newest
+    // isn't taken for everything, and a long period can be covered month by month.
+    searchCounts: (o: SearchFilter, cap = 50_000): { total: number; capped: boolean; months: [string, number][]; chats: [string, number][] } => {
+      const { where, args } = searchWhere({ ...o, before: null, oldest: false })
+      const rows = db.query<{ month: string; chat: string; n: number }, (string | number)[]>(
+        `select strftime('%Y-%m', ts / 1000, 'unixepoch') as month, chat_id as chat, count(*) as n from (select m.ts, m.chat_id from messages m where ${where} order by m.ts desc limit ?) group by month, chat`,
+      ).all(...args, cap + 1)
+      const sum = (key: 'month' | 'chat') => { const t = new Map<string, number>(); for (const r of rows) t.set(r[key], (t.get(r[key]) || 0) + r.n); return t }
+      const total = rows.reduce((n, r) => n + r.n, 0)
+      return { total: Math.min(total, cap), capped: total > cap, months: [...sum('month')].sort((a, b) => a[0].localeCompare(b[0])), chats: [...sum('chat')].sort((a, b) => b[1] - a[1]) }
     },
 
     close: () => { putWaiting(); db.close() },
