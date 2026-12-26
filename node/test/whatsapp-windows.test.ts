@@ -265,6 +265,6 @@ describe('reading WhatsApp for Windows', () => {
       await until(() => events.some((e) => e.type === 'message'), 'the next new message')
       expect(events.filter((e) => e.type === 'message').map((e) => e.message.text)).toEqual(['hello?'])
       off()
-    })
+    }, 30_000) // 300 messages written and read: past the default 5 s on a slower Windows laptop
   })
 })

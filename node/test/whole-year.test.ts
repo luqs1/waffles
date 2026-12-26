@@ -36,7 +36,7 @@ describe('a question about a whole year', () => {
     await login({ home, openUrl: () => {}, say: () => {}, intervalMs: 5 })
     node = await startNode({ home, readingMs: 5, bridges: { whatsapp: { mode: 'local', local: { dataDir: wa.dir, account: { jid: ME, name: 'Me' }, pollMs: 20, historyDays: 0 } } } })
     for (const end = Date.now() + 4000; Date.now() < end;) { const r = await ask('inbox').catch(() => null); if (r?.chats?.length === 3 && !r.notices) break; await Bun.sleep(20) }
-  })
+  }, 30_000) // 2,600 messages imported, then up to 4 s waited: past the default 5 s on a slower Windows laptop
   afterAll(async () => { await node?.stop().catch(() => {}); fake?.stop(); rmSync(home, { recursive: true, force: true }) })
 
   test('a page says how much of the chat it is not', async () => {
