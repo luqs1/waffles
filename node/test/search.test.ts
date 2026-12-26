@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
-import { fuzzyOf, nearAt, parseQuery, searchable, snippet, spanOf, splitWords } from '../src/search'
+import { fuzzyOf, hasKinds, nearAt, parseQuery, searchable, snippet, spanOf, splitWords } from '../src/search'
 import { openStore, type Store } from '../src/store'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
@@ -15,8 +15,8 @@ import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
 describe('reading a query', () => {
   test('words, phrases and filters, as in Discord and WhatsApp', () => {
     const q = parseQuery('Holiday "running late" from:Sam in:"Family chat" has:photos mentions:@Mum network:WhatsApp 10:30 https://x.example')
-    expect(q).toMatchObject({ words: ['holiday', 'running late', '10:30', 'https://x.example'], from: ['Sam'], chats: ['Family chat'], has: [['photo']], mentions: ['Mum'], network: 'whatsapp', unknown: [] })
-    expect(parseQuery('has:media has:embed has:pinned').has).toEqual([['photo', 'video', 'sticker'], ['link']])
+    expect(q).toMatchObject({ words: ['holiday', 'running late', '10:30', 'https://x.example'], from: ['Sam'], chats: ['Family chat'], has: [['photo']], mentions: ['Mum'], networks: ['whatsapp'], unknown: [] })
+    expect(parseQuery('has:media has:embed has:pinned').has).toEqual([['photo', 'video', 'sticker', 'othermedia'], ['link']])
     expect(parseQuery('has:pinned').unknown).toEqual(['has:pinned'])
   })
 
@@ -45,6 +45,18 @@ describe('reading a query', () => {
     expect(q.unknown).toEqual(['is:pinned', '-to:Mum'])
     expect(parseQuery('well-known - x').words).toEqual(['well-known', '-', 'x'])
     expect(parseQuery('"exact" loose').exact).toEqual(['exact'])
+  })
+
+  test('several networks, OR, and what has: and is: mean in every app', () => {
+    expect(parseQuery('network:slack,discord -network:mail network:myspace')).toMatchObject({ networks: ['slack', 'discord'], not: { networks: ['email'] }, unknown: ['network:myspace'] })
+    expect(parseQuery('dubai OR "abu dhabi" OR doha flight')).toMatchObject({ words: ['flight'], either: [['dubai', 'abu dhabi', 'doha']] })
+    expect(parseQuery('a OR b c OR d')).toMatchObject({ words: [], either: [['a', 'b'], ['c', 'd']] })
+    expect(parseQuery('OR or lower').words).toEqual(['or', 'lower']) // OR in capitals only, between two words
+    expect(parseQuery('is:unread is:edited -is:dm -is:reply')).toMatchObject({ is: ['unread', 'edited', 'group'], unknown: ['-is:reply'] })
+    expect(hasKinds('media')).toEqual(['photo', 'video', 'sticker', 'othermedia'])
+    expect(hasKinds('attachments')).toEqual(['file'])
+    expect(hasKinds('reactions')).toEqual(['reaction'])
+    expect(hasKinds('othermedia')).toBeNull()
   })
 
   test('fuzzy: a typo or two away, in words of four letters or more', () => {
@@ -230,6 +242,32 @@ describe('leaving out, to:, replies and typos, in node.db', () => {
     expect(find({ reply: true })).toEqual(['ans'])
   })
 
+  test('OR, is:edited, has:reaction, has:file in an email or iMessage, unread, and best match', () => {
+    const put = (id: string, from: string, text: string, d: number, o = {}) => store.putMessage({ id, chatId: 'wa:x', from, text, ts: day(d), ...o })
+    put('ed', 'wa:mum', 'Changed my mind', 10, { edited: true })
+    put('rx', 'wa:mum', 'Nice one', 11, { reactions: { '👍': ['u_me'] } })
+    put('mail', 'wa:mum', 'See attached\n\n[Attached: plan.pdf]', 12)
+    put('imsg', 'wa:mum', '[Attachment] two things', 13)
+    put('dub', 'wa:mum', 'Flying to Dubai, then Dubai again: Dubai', 14)
+    put('abu', 'wa:mum', 'Abu Dhabi is hot', 15)
+    put('ok', 'wa:mum', 'ok', 16)
+    put('mine', 'u_me', 'ok then', 17)
+    const x = (o: Partial<Parameters<Store['searchMessages']>[0]>) => find({ chats: ['wa:x'], ...o })
+    expect(x({ either: [{ match: '"dubai" OR "abu dhabi"', contains: ['ok'] }] })).toEqual(['mine', 'ok', 'abu', 'dub'])
+    expect(x({ edited: true })).toEqual(['ed'])
+    expect(x({ has: [['reaction']] })).toEqual(['rx'])
+    expect(x({ has: [['file']] })).toEqual(['imsg', 'mail'])
+    expect(x({ not: { has: [['reaction']] }, contains: ['n'] })).toEqual(['mine', 'dub', 'imsg', 'mail', 'ed'])
+    // The two newest from others are unread; the user's own never are.
+    const from = store.unreadFrom('wa:x', 2, 'u_me')!
+    expect(from).toBe(day(15))
+    expect(x({ unread: [['wa:x', from]], me: 'u_me' })).toEqual(['ok', 'abu'])
+    // Best match: the one that says it most, then the newest.
+    const best = store.searchMessages({ chats: ['wa:x', 'wa:g'], match: '"dubai" OR "restaurant"', limit: 2, best: { offset: 0 } }).map((r) => r.message.id)
+    expect(best[0]).toBe('dub')
+    expect(store.searchMessages({ chats: ['wa:x', 'wa:g'], match: '"dubai" OR "restaurant"', limit: 50, best: { offset: 2 } })).toHaveLength(2)
+  })
+
   test('fuzzy finds a word misspelt either way, and counts only what it found', () => {
     const fuzzy = (w: string) => ({ fuzzy: [fuzzyOf(w)!] })
     expect(find(fuzzy('receive'))).toEqual(['guests', 'typo'])
@@ -322,6 +360,21 @@ describe('waffles_search in a node', () => {
     expect(await texts({ query: 'holiday since:2026-05-01 until:2026-05-01' })).toHaveLength(2)
     expect(await texts({ query: 'holiday until:2026-04' })).toEqual([])
     expect((await ask({ query: 'to:Nobody' })).note).toContain('No one called "Nobody"')
+  })
+
+  test('one network or several, OR, and best match', async () => {
+    const texts = async (p: Record<string, unknown>) => (await ask(p)).results.map((m: any) => m.text)
+    expect(await texts({ query: 'holiday network:slack,discord' })).toEqual([])
+    expect(await texts({ query: 'holiday', network: ['wa', 'slack'] })).toHaveLength(2)
+    expect(await texts({ query: 'holiday -network:whatsapp' })).toEqual([])
+    expect((await ask({ query: 'holiday network:myspace' })).ignored).toEqual(['network:myspace'])
+    expect(await texts({ query: 'crete OR beach' })).toEqual(['[Photo] the beach', 'Are we still going on holiday to Crete?'])
+    const best = await ask({ query: 'holiday', order: 'best', limit: 1 })
+    expect(best).toMatchObject({ more: true, next: 'b1' })
+    expect(best.results[0].text).toBe('Holiday photos!') // shorter: says it more
+    expect(best.note).toContain('best match first')
+    expect((await ask({ query: 'holiday', order: 'best', cursor: best.next })).results[0].text).toBe('Are we still going on holiday to Crete?')
+    expect((await ask({ query: 'has:photo', order: 'best' })).note).toContain('Best match needs words')
   })
 
   test('fuzzy only when asked, and suggested when nothing matched', async () => {

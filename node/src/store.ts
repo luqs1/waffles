@@ -20,7 +20,10 @@ export type Json = Record<string, any>
 // What a search looks for (./search.ts makes it from a query): see searchMessages.
 export type SearchFilter = {
   chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; until?: number; before?: Place | null
-  to?: { chats: string[]; people: string[] } | null; reply?: boolean; fuzzy?: Fuzzy[]
+  to?: { chats: string[]; people: string[] } | null; reply?: boolean; edited?: boolean; fuzzy?: Fuzzy[]
+  either?: { match: string | null; contains: string[] }[] // a OR b: one of each
+  unread?: [chat: string, from: number][] // unread: in each chat, from then on, not the user's own
+  me?: string
   not?: { match?: string | null; contains?: string[]; from?: string[]; has?: string[][] }
 }
 
@@ -193,11 +196,24 @@ export function openStore(home: string) {
         for (const l of r.labels || []) { any.push(`${TEXT} like ?`); args.push(`%[${l}%`) }
         if (r.attachment) { any.push("ifnull(json_extract(m.json, '$.attachment.type'), '') = ?"); args.push(r.attachment) }
         if (r.link) any.push(`${TEXT} like '%http://%'`, `${TEXT} like '%https://%'`, "json_extract(m.json, '$.attachment.url') is not null")
+        if (r.reaction) any.push("exists (select 1 from json_each(m.json, '$.reactions'))")
       }
       return any.length ? `(${any.join(' or ')})` : '0'
     }
     for (const group of o.has || []) where.push(hasOne(group))
     if (o.reply) where.push("json_extract(m.json, '$.replyTo') is not null")
+    if (o.edited) where.push("json_extract(m.json, '$.edited') = 1")
+    for (const g of o.either || []) {
+      const any: string[] = []
+      if (g.match) { any.push('m.rowid in (select rowid from message_words where message_words match ?)'); args.push(g.match) }
+      for (const w of g.contains) { any.push(`${TEXT} like ? escape '!'`); args.push(`%${w.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
+      where.push(any.length ? `(${any.join(' or ')})` : '0')
+    }
+    // Unread: in each of those chats, from its first unread on (each pair is a walk of the chat index).
+    if (o.unread) {
+      where.push(o.unread.length ? `(${o.unread.map(() => '(m.chat_id = ? and m.ts >= ?)').join(' or ')})` : '0', "ifnull(json_extract(m.json, '$.from'), '') != ?")
+      args.push(...o.unread.flat(), o.me || '')
+    }
     // To someone: in a chat with only them (not their own words), or a reply to them.
     if (o.to) {
       where.push(`((m.chat_id in (select value from json_each(?)) and ifnull(json_extract(m.json, '$.from'), '') not in (select value from json_each(?)))
@@ -316,8 +332,13 @@ export function openStore(home: string) {
     // `contains`, words looked for in the text; `from`, any of these people; `has`, a kind from
     // each group; `mentions`, @someone; from `after` on and before `before`. Newest first (or
     // `oldest` first, and after `before` then), with `row`, to page on.
-    searchMessages: (o: SearchFilter & { limit: number; oldest?: boolean }): { message: Json; row: number }[] => {
+    searchMessages: (o: SearchFilter & { limit: number; oldest?: boolean; best?: { offset: number } }): { message: Json; row: number }[] => {
       const { where, args } = searchWhere(o)
+      // Best match first (`best`, with words for the index): bm25, then newest; paged by place.
+      if (o.best && o.match) {
+        const sql = `select m.json, m.rowid as row from messages m join (select rowid, bm25(message_words) as score from message_words where message_words match ?) w on w.rowid = m.rowid where ${where} order by w.score, m.ts desc limit ? offset ?`
+        return db.query<{ json: string; row: number }, (string | number)[]>(sql).all(o.match, ...args, o.limit, o.best.offset).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+      }
       const sql = `select m.json, m.rowid as row from messages m where ${where} order by m.ts ${o.oldest ? 'asc' : 'desc'}, m.rowid ${o.oldest ? 'asc' : 'desc'}`
       if (!o.fuzzy?.length) return db.query<{ json: string; row: number }, (string | number)[]>(`${sql} limit ?`).all(...args, o.limit).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
       // Fuzzy: the index finds messages with enough of the same trigrams, and of those (no
@@ -351,6 +372,10 @@ export function openStore(home: string) {
       const total = rows.reduce((n, r) => n + r.n, 0)
       return { total: Math.min(total, cap), capped, months: [...sum('month')].sort((a, b) => a[0].localeCompare(b[0])), chats: [...sum('chat')].sort((a, b) => b[1] - a[1]) }
     },
+
+    // When the `n` newest messages in a chat that others wrote (not the agent stream) begin: its unread ones.
+    unreadFrom: (chatId: string, n: number, me: string): number | null =>
+      db.query<{ ts: number }, [string, string, number]>("select ts from messages where chat_id = ? and ifnull(json_extract(json, '$.from'), '') != ? and ifnull(json_extract(json, '$.author'), '') != 'agent' and json_extract(json, '$.deleted') is null order by ts desc limit 1 offset ?").get(chatId, me, n - 1)?.ts ?? null,
 
     close: () => { putWaiting(); db.close() },
   }

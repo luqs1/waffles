@@ -19,49 +19,75 @@ export function searchable(s: string): string {
   return s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC').toLowerCase().replace(/ς/g, 'σ')
 }
 
-// What a message carries, from the labels the bridges write ("[Photo]",
-// "[Image: …]", "[File] notes.pdf", "[Voice message]") and its attachment.
-// Each is the names people use for it in Discord, Slack and WhatsApp.
-export type HasRule = { labels?: string[]; attachment?: string; link?: boolean }
+// What a message carries, from the labels the bridges write and its attachment.
+// Each is the names people use for it in Discord, Slack and WhatsApp. The labels, by app:
+//   WhatsApp   [Photo] [Video] [GIF] [Voice message] [Audio] [Document] [Sticker] [Contact] [Location] [Poll] [Event]; [Media] (WhatsApp Web)
+//   Telegram   [Photo] [Video] [GIF] [Voice message] [Audio] [File] [Sticker] [Contact] [Location] [Poll]
+//   iMessage   [Photo] [Video] [Audio] [File] [Attachment] (several kinds)
+//   Discord    [Photo: a.png] [Video: …] [File: …] [Sticker: …] [Poll: …]
+//   Slack      [Image] a.png, [File] notes.pdf      Teams  [Image] [Image: …] [File: plan.pdf]
+//   Email      [Attached: a.pdf, b.png], and link and file attachments
+// `reaction`: someone reacted to it (Waffles chats; the other apps don't pass reactions on).
+export type HasRule = { labels?: string[]; attachment?: string; link?: boolean; reaction?: boolean }
 export const HAS: Record<string, HasRule> = {
   photo: { labels: ['Photo', 'Image'] },
   video: { labels: ['Video', 'GIF'] },
-  file: { labels: ['File', 'Document'], attachment: 'file' },
+  file: { labels: ['File', 'Document', 'Attached', 'Attachment'], attachment: 'file' },
   voice: { labels: ['Voice message', 'Audio'] },
   sticker: { labels: ['Sticker'] },
   link: { attachment: 'link', link: true },
   poll: { labels: ['Poll'] },
   location: { labels: ['Location'] },
+  contact: { labels: ['Contact'] },
+  event: { labels: ['Event'], attachment: 'event' },
+  reaction: { reaction: true },
+  othermedia: { labels: ['Media'] }, // WhatsApp Web, which doesn't say which kind
 }
 const HAS_ALIASES: Record<string, string[]> = {
-  image: ['photo'], picture: ['photo'], gif: ['video'], document: ['file'], audio: ['voice'], sound: ['voice'],
-  embed: ['link'], url: ['link'], media: ['photo', 'video', 'sticker'],
+  image: ['photo'], picture: ['photo'], pic: ['photo'], gif: ['video'], document: ['file'], attachment: ['file'], doc: ['file'],
+  audio: ['voice'], sound: ['voice'], embed: ['link'], url: ['link'], vcard: ['contact'], invite: ['event'], react: ['reaction'], emoji: ['reaction'],
+  media: ['photo', 'video', 'sticker', 'othermedia'],
 }
 // One `has:` value as the kinds it stands for (any of them will do), or null when it means nothing here.
 export function hasKinds(v: string): string[] | null {
   const k = v.trim().toLowerCase().replace(/s$/, '')
-  return HAS[k] ? [k] : HAS_ALIASES[k] ?? null
+  return HAS_ALIASES[k] ?? (HAS[k] && k !== 'othermedia' ? [k] : null)
+}
+
+// Networks by the names people use for them.
+export const NETWORKS = ['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram'] as const
+const NETWORK_ALIASES: Record<string, string> = { wa: 'whatsapp', mail: 'email', gmail: 'email', outlook: 'email', imsg: 'imessage', messages: 'imessage', sms: 'imessage', tg: 'telegram', msteams: 'teams' }
+// One `network:` value, which may be several (slack,discord), as networks, and what means nothing.
+export function networksOf(v: string): { networks: string[]; unknown: string[] } {
+  const out = { networks: [] as string[], unknown: [] as string[] }
+  for (const n of v.toLowerCase().split(/[,|]/).map((x) => x.trim()).filter(Boolean)) {
+    const k = NETWORK_ALIASES[n] ?? n
+    if ((NETWORKS as readonly string[]).includes(k)) out.networks.push(k)
+    else out.unknown.push(n)
+  }
+  return out
 }
 
 export type SearchQuery = {
   words: string[] // searchable(): each must appear
+  either: string[][] // `a OR b`: one of each group must appear
   exact: string[] // the ones in quotes: never fuzzy
   from: string[] // any of these people
   to: string[] // to any of these people: in a chat with only them, or a reply to them
   chats: string[] // any of these chats
   has: string[][] // each group: one of its kinds
   mentions: string[]
-  is: string[] // dm, group, reply
-  network?: string
+  is: string[] // dm, group, reply, unread, edited
+  networks: string[] // any of these
   after?: number | string
   before?: number | string
-  not: { words: string[]; from: string[]; chats: string[]; has: string[][] } // `-`: none of these
+  not: { words: string[]; from: string[]; chats: string[]; has: string[][]; networks: string[] } // `-`: none of these
   unknown: string[] // filters that mean nothing here (has:pinned), said back to the agent
 }
 
 const OPS = new Set(['from', 'to', 'in', 'has', 'is', 'mentions', 'before', 'after', 'since', 'until', 'on', 'during', 'between', 'network'])
-const NOT_OPS = new Set(['from', 'in', 'has'])
-export const IS = new Set(['dm', 'group', 'reply'])
+const NOT_OPS = new Set(['from', 'in', 'has', 'network', 'is'])
+export const IS = new Set(['dm', 'group', 'reply', 'unread', 'edited'])
 const DAY = 86_400_000
 
 // A day, a month or a year (UTC), from its first moment to the next one's.
@@ -88,7 +114,9 @@ export function spanOf(v: string, now = Date.now()): [number, number] | null {
 }
 
 export function parseQuery(query: string, now = Date.now()): SearchQuery {
-  const q: SearchQuery = { words: [], exact: [], from: [], to: [], chats: [], has: [], mentions: [], is: [], not: { words: [], from: [], chats: [], has: [] }, unknown: [] }
+  const q: SearchQuery = { words: [], either: [], exact: [], from: [], to: [], chats: [], has: [], mentions: [], is: [], networks: [], not: { words: [], from: [], chats: [], has: [], networks: [] }, unknown: [] }
+  let or = false // the last token was OR, between two words
+  let lastWasEither = false // the last word went into an OR group (a OR b OR c)
   // A time: a day, month, year or how long ago is its start (`end`: its end); anything else
   // (a moment, or a message id) is for the node to make out.
   const at = (v: string, end: boolean) => { const s = spanOf(v, now); return s ? s[end ? 1 : 0] : v }
@@ -103,9 +131,15 @@ export function parseQuery(query: string, now = Date.now()): SearchQuery {
       else if (op === 'in') into.chats.push(value)
       else if (op === 'to') q.to.push(value)
       else if (op === 'mentions') q.mentions.push(value.replace(/^@/, ''))
-      else if (op === 'network') q.network = value.toLowerCase()
+      else if (op === 'network') { const n = networksOf(value); into.networks.push(...n.networks); q.unknown.push(...n.unknown.map((x) => `network:${x}`)) }
       else if (op === 'has') { const k = hasKinds(value); if (k) into.has.push(k); else q.unknown.push(`${neg ? '-' : ''}has:${value}`) }
-      else if (op === 'is') { const k = value.toLowerCase().replace(/^(direct|private)$/, 'dm'); if (IS.has(k)) q.is.push(k); else q.unknown.push(`is:${value}`) }
+      else if (op === 'is') {
+        const k = value.toLowerCase().replace(/^(direct|private)$/, 'dm').replace(/^(new|unseen)$/, 'unread')
+        // -is:dm is is:group, and the other way round; -is: anything else means nothing here.
+        const flip = { dm: 'group', group: 'dm' } as Record<string, string>
+        if (IS.has(k) && (!neg || flip[k])) q.is.push(neg ? flip[k] : k)
+        else q.unknown.push(`${neg ? '-' : ''}is:${value}`)
+      }
       else if (op === 'before') q.before = at(value, false)
       else if (op === 'until') q.before = at(value, true)
       else if (op === 'after' || op === 'since') q.after = at(value, false)
@@ -118,10 +152,16 @@ export function parseQuery(query: string, now = Date.now()): SearchQuery {
       continue
     }
     const quoted = t[6] !== undefined
+    // OR, in capitals, between two words: either will do.
+    if (!quoted && !neg && t[7] === 'OR') { or = q.words.length > 0 || q.either.length > 0; continue }
     const words = searchable(quoted ? t[6] : (t[2] || t[4] ? t[0].slice(neg ? 1 : 0) : t[7])).trim()
     if (!words) continue
     if (neg) q.not.words.push(words)
+    else if (or && q.either.length && lastWasEither) q.either.at(-1)!.push(words)
+    else if (or && q.words.length) q.either.push([q.words.pop()!, words])
     else { q.words.push(words); if (quoted) q.exact.push(words) }
+    lastWasEither = or
+    or = false
   }
   return q
 }
