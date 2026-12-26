@@ -39,6 +39,7 @@ import { pictureMime } from '../lib/picture'
 import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, thumbOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
 import { WaMediaCache } from '../lib/wa-media'
 import { writePrivate } from '../paths'
+import { appStalled } from './whatsapp-local'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgedPhoto, BridgeStatus } from './types'
 
 export const WHATSAPP_PACKAGE = '5319275A.WhatsAppDesktop_'
@@ -122,7 +123,13 @@ export type WhatsAppWindowsOptions = {
   // How the key that reads message text is taken when the person connects WhatsApp
   // (default: from the app itself, restarting it once: ./whatsapp-unlock.ts).
   takeKey?: () => Promise<Capture>
+  appRunning?: () => boolean | null // is the app running? (tests; default: ask the system)
+  quietAfterMs?: number // app open but nothing written for this long (awake): say so (default 6 hours)
 }
+
+const OWN_STALLS = new Set(['wa_app_closed', 'wa_quiet']) // what watch() says (appStalled)
+const ON_WINDOWS = { app: 'WhatsApp', here: 'this computer', linked: 'WhatsApp on this computer' }
+const IN_ZAPZAP = { app: 'ZapZap', here: 'this computer', linked: 'WhatsApp in ZapZap' }
 
 export class WhatsAppWindowsBridge implements Bridge {
   readonly network = 'whatsapp' as const
@@ -450,10 +457,49 @@ export class WhatsAppWindowsBridge implements Bridge {
     try { return await run } finally { await done }
   }
 
+  // Is the app running? Its store only changes while it is. Null when we can't
+  // tell (a fixture). tasklist takes about 250 ms, so it is asked every 15 seconds
+  // in the background, and the last answer stands meanwhile.
+  private appState: { at: number; running: boolean | null; asking?: boolean } = { at: 0, running: null }
+  private appRunning(): boolean | null {
+    if (this.opts.appRunning) return this.opts.appRunning()
+    const zapzap = this.app === 'ZapZap'
+    if (zapzap ? process.platform !== 'linux' || process.env.WAFFLES_ZAPZAP_DIR : process.platform !== 'win32' || this.opts.dataDir || process.env.WAFFLES_WA_DIR) return null
+    if (!this.appState.asking && Date.now() - this.appState.at >= 15_000) {
+      this.appState.asking = true
+      void import('./whatsapp-unlock').then((u) => u.whatsappRunningLater(zapzap ? 'zapzap' : 'windows'))
+        .then((running) => { this.appState = { at: Date.now(), running } }, () => { this.appState = { at: Date.now(), running: null } })
+    }
+    return this.appState.running
+  }
+
+  // Linked, but is anything going to arrive? Not while the app is closed; and a
+  // long silence with it open is worth a mention (as on the Mac: ./whatsapp-local.ts).
+  // Another warning (wa_port_open) keeps its place until it clears itself.
+  private seenStamp = '' // the files as watch() last saw them
+  private lastTick = 0
+  private quietMs = 0 // how long, awake, since WhatsApp last wrote anything
+  private watch() {
+    const now = Date.now()
+    let stamp = this.seenStamp
+    try { stamp = this.filesStamp() } catch {} // unreadable: look() says so
+    if (stamp !== this.seenStamp) this.quietMs = 0
+    else this.quietMs += Math.min(this.lastTick ? now - this.lastTick : 0, 5 * (this.opts.pollMs ?? 2000)) // time asleep doesn't count
+    this.seenStamp = stamp
+    this.lastTick = now
+    if (this.st.stalled && !OWN_STALLS.has(this.st.stalled.code)) return
+    const stalled = appStalled(this.appRunning(), this.quietMs, this.opts.quietAfterMs, this.app === 'ZapZap' ? IN_ZAPZAP : ON_WINDOWS)
+    if ((stalled?.code || '') !== (this.st.stalled?.code || '')) {
+      this.log(stalled ? `whatsapp: ${stalled.message}` : 'whatsapp: messages are updating again')
+      this.setStatus({ stalled })
+    }
+  }
+
   private lastStamp = ''
   private nextLook = 0 // after a look that took long (much is being written), as long a break
   private async look(force: boolean): Promise<number> {
     if (this.st.status !== 'linked' || this.stopped) return 0
+    this.watch()
     if (!force && Date.now() < this.nextLook) return 0
     if (!this.deliver({ network: 'whatsapp', messages: [] })) { this.retry = true; this.setStatus({ waiting: 'The node is not taking messages yet.' }); return 0 }
     let n = 0
@@ -752,8 +798,10 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.model = 0
     this.files.clear()
     this.lastStamp = ''
+    this.seenStamp = ''
+    this.quietMs = 0
     this.chatsSent = false
-    this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked' })
+    this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked', ...(this.st.stalled && OWN_STALLS.has(this.st.stalled.code) ? { stalled: null } : {}) })
   }
 
   async reimport(o: { days?: number | null } = {}) {
