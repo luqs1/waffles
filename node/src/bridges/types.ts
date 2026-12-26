@@ -82,6 +82,7 @@ export type BridgedMessage = {
   ts: number
   text?: string
   replyTo?: string
+  edited?: boolean // changed after it was sent, as the network says (search: is:edited)
   history?: boolean // part of the first import, not a new arrival
   attachment?: { type: 'link' | 'file' | 'event'; title: string; subtitle?: string; url?: string }
 }

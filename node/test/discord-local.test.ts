@@ -312,6 +312,8 @@ describe('the local bridge', () => {
     expect(fresh[0]).toMatchObject({ replyTo: `dc:${DM}/${dmMsgs[0].id}` })
     expect(fresh[0].history).toBeFalsy()
     expect(next.flatMap((x) => x.updates || []).map((x) => x.text)).toEqual(['thanks!!'])
+    expect(next.flatMap((x) => x.updates || [])[0]).toMatchObject({ edited: true }) // Discord says so: search finds it with is:edited
+    expect(fresh[0].edited).toBeUndefined()
 
     expect((b as any).send).toBeUndefined() // read-only: nothing can send into Discord
     await b.unlink()

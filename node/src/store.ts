@@ -104,6 +104,8 @@ export function openStore(home: string) {
     words: db.query('insert into message_words (rowid, text) values (?, ?)'),
     rowThere: db.query<{ x: number }, [number]>('select 1 as x from messages where rowid = ?'),
     unwords: db.query('delete from message_words where rowid = ?'),
+    // How many messages some chats hold, counting no further than the limit (the chat index).
+    chatsHold: db.query<{ n: number }, [string, number]>('select count(*) as n from (select 1 from messages where chat_id in (select value from json_each(?)) limit ?)'),
     recent: db.query<{ json: string }, [string, number]>('select json from (select json, ts, rowid as r from messages where chat_id = ? order by ts desc, rowid desc limit ?) order by ts asc, r asc'),
     assist: db.query<{ json: string }, [string]>('select json from assists where id = ?'),
     assists: db.query<{ json: string }, []>('select json from assists'),
@@ -178,11 +180,14 @@ export function openStore(home: string) {
 
   // The conditions of a search (searchMessages, searchCounts).
   const TEXT = "ifnull(json_extract(m.json, '$.text'), '')"
+  const MANY = 20_000 // messages: past this, a search without words goes by time
   const searchWhere = (o: SearchFilter & { oldest?: boolean }) => {
     putWaiting()
-    // Without words for the index, across many chats: by time, stopping at a page
-    // (the `+` keeps SQLite off the chat index, which would sort every message first).
-    const where = [`${!o.match && o.chats.length > 10 ? '+' : ''}m.chat_id in (select value from json_each(?))`, "ifnull(json_extract(m.json, '$.author'), '') != 'agent'", "json_extract(m.json, '$.deleted') is null"]
+    // Without words for the index, across chats with many messages: by time, stopping at a page
+    // (the `+` keeps SQLite off the chat index, which would sort every message first). Chats
+    // with few (one network's, say) are quicker through the chat index.
+    const many = !o.match && !o.unread && o.chats.length > 1 && (q.chatsHold.get(JSON.stringify(o.chats), MANY + 1)?.n ?? 0) > MANY
+    const where = [`${many ? '+' : ''}m.chat_id in (select value from json_each(?))`, "ifnull(json_extract(m.json, '$.author'), '') != 'agent'", "json_extract(m.json, '$.deleted') is null"]
     const args: (string | number)[] = [JSON.stringify(o.chats)]
     const like = (s: string) => { where.push("json_extract(m.json, '$.text') like ? escape '!'"); args.push(`%${s.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
     if (o.match) { where.push('m.rowid in (select rowid from message_words where message_words match ?)'); args.push(o.match) }

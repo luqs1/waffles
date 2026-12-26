@@ -55,14 +55,15 @@ export function hasKinds(v: string): string[] | null {
 }
 
 // Networks by the names people use for them.
-export const NETWORKS = ['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram'] as const
+// Every network a chat can be on: the bridges' (./bridges/index.ts NETWORKS) and Waffles itself.
+export const SEARCH_NETWORKS = ['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram'] as const
 const NETWORK_ALIASES: Record<string, string> = { wa: 'whatsapp', mail: 'email', gmail: 'email', outlook: 'email', imsg: 'imessage', messages: 'imessage', sms: 'imessage', tg: 'telegram', msteams: 'teams' }
 // One `network:` value, which may be several (slack,discord), as networks, and what means nothing.
 export function networksOf(v: string): { networks: string[]; unknown: string[] } {
   const out = { networks: [] as string[], unknown: [] as string[] }
   for (const n of v.toLowerCase().split(/[,|]/).map((x) => x.trim()).filter(Boolean)) {
     const k = NETWORK_ALIASES[n] ?? n
-    if ((NETWORKS as readonly string[]).includes(k)) out.networks.push(k)
+    if ((SEARCH_NETWORKS as readonly string[]).includes(k)) out.networks.push(k)
     else out.unknown.push(n)
   }
   return out

@@ -367,7 +367,10 @@ describe('waffles_search in a node', () => {
     expect(await texts({ query: 'holiday network:slack,discord' })).toEqual([])
     expect(await texts({ query: 'holiday', network: ['wa', 'slack'] })).toHaveLength(2)
     expect(await texts({ query: 'holiday -network:whatsapp' })).toEqual([])
-    expect((await ask({ query: 'holiday network:myspace' })).ignored).toEqual(['network:myspace'])
+    const none = await ask({ query: 'holiday network:myspace' })
+    expect(none).toMatchObject({ results: [], ignored: ['network:myspace'] })
+    expect(none.note).toContain('No network called "myspace"')
+    expect((await ask({ query: 'holiday network:wa,myspace' })).results).toHaveLength(2) // one it knows: that one
     expect(await texts({ query: 'crete OR beach' })).toEqual(['[Photo] the beach', 'Are we still going on holiday to Crete?'])
     const best = await ask({ query: 'holiday', order: 'best', limit: 1 })
     expect(best).toMatchObject({ more: true, next: 'b1' })

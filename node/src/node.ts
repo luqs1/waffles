@@ -34,7 +34,7 @@ import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
-import { fuzzyOf, hasKinds, networksOf, parseQuery, snippet, spanOf, splitWords, type Fuzzy } from './search'
+import { SEARCH_NETWORKS, fuzzyOf, hasKinds, networksOf, parseQuery, snippet, spanOf, splitWords, type Fuzzy } from './search'
 import { openStore, type Device, type Json, type Place } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
@@ -952,6 +952,7 @@ export async function startNode(opts: NodeOpts) {
         via: m.network,
         reactions: {},
         ...(m.replyTo ? { replyTo: m.replyTo } : {}),
+        ...(m.edited ? { edited: true } : {}),
         ...(m.attachment ? { attachment: m.attachment } : {}),
       }
       store.putMessage(msg)
@@ -1429,6 +1430,10 @@ export async function startNode(opts: NodeOpts) {
       q.mentions.push(...list(p.mentions).map((m) => m.replace(/^@/, '')))
       for (const h of list(p.has)) { const k = hasKinds(h); if (k) q.has.push(k); else q.unknown.push(`has:${h}`) }
       for (const n of list(p.network)) { const r = networksOf(n); q.networks.push(...r.networks); q.unknown.push(...r.unknown.map((x) => `network:${x}`)) }
+      // Only networks that mean nothing here: say so, rather than search every one.
+      const badNetworks = q.unknown.filter((u) => u.startsWith('network:'))
+      if (badNetworks.length && !q.networks.length)
+        return { results: [], note: `No network called ${badNetworks.map((u) => `"${u.slice(8)}"`).join(' or ')}. Networks: ${SEARCH_NETWORKS.join(', ')}.`, ignored: q.unknown }
       if (!q.words.length && !q.either.length && !q.from.length && !q.to.length && !q.chats.length && !q.has.length && !q.mentions.length && !q.is.length)
         throw new RpcError('bad_request', 'Say what to look for: words, or a filter such as from:, to:, in: or has:photo.')
       const limit = Math.max(1, Math.min(Number(p.limit) || 20, 50))
