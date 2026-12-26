@@ -66,6 +66,7 @@ describe('topics', () => {
 describe('the store, in node.db', () => {
   const store = openStore(wafflesHome())
   const mem = pairMemoryStore(store)
+  afterAll(() => store.close()) // before the home goes: Windows won't remove a database that is still open
   test('feedback survives a rebuild from history; corrections are the owner\'s', () => {
     mem.rebuild('u_sam', both(range(1, 100, 1)), NOW)
     mem.record('u_sam', 'location', 'approved', NOW)

@@ -4,7 +4,7 @@
 // Nothing here reaches Google.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BridgeBatch, BridgedMessage } from '../src/bridges'
@@ -91,6 +91,9 @@ describe('signing in', () => {
     expect(await signIn(g, url, ME.address)).toContain('is connected')
     expect(await done).toEqual({ address: ME.address })
     await r.stop()
+    // Stopped, it holds nothing open: on Windows an open file can't be moved or removed.
+    const cache = join(home, 'bridges', 'email-gmail', 'cache.sqlite')
+    if (existsSync(cache)) { renameSync(cache, `${cache}.moved`); renameSync(`${cache}.moved`, cache) }
   })
 
   test('the secret is kept in a private file, and never handed out', async () => {
