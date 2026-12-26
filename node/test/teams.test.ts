@@ -168,7 +168,8 @@ describe('the bridge against a pretend Microsoft', () => {
     await until(async () => (await b.status()).status === 'linked', 'linked')
     expect(await b.status()).toMatchObject({ status: 'linked', account: 'pat@contoso.test', accountName: 'Pat Doe', readOnly: true })
     const tokenFile = join(home, 'bridges', 'teams', 'token.json')
-    expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+    // Windows has no Unix modes: files under the user's folder are private by Windows' own permissions.
+    if (process.platform !== 'win32') expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
     // The state file has places, never tokens.
     expect(readFileSync(join(home, 'bridges', 'teams', 'state.json'), 'utf8')).not.toContain('rt-')
   })
