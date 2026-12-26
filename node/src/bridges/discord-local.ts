@@ -411,6 +411,7 @@ export class DiscordLocalBridge implements Bridge {
       ts: Date.parse(m.timestamp) || Date.now(),
       text,
       ...(reply ? { replyTo: `${DC}${c.id}/${reply}` } : {}),
+      ...(m.edited_timestamp ? { edited: true } : {}),
       ...(history ? { history: true } : {}),
     }
   }

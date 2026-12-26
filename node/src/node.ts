@@ -34,6 +34,7 @@ import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
+import { SEARCH_NETWORKS, fuzzyOf, hasKinds, networksOf, parseQuery, snippet, spanOf, splitWords, type Fuzzy } from './search'
 import { openStore, type Device, type Json, type Place } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
@@ -951,6 +952,7 @@ export async function startNode(opts: NodeOpts) {
         via: m.network,
         reactions: {},
         ...(m.replyTo ? { replyTo: m.replyTo } : {}),
+        ...(m.edited ? { edited: true } : {}),
         ...(m.attachment ? { attachment: m.attachment } : {}),
       }
       store.putMessage(msg)
@@ -1409,6 +1411,123 @@ export async function startNode(opts: NodeOpts) {
         ...(older ? { more: true, before: msgs[0].id, note: `Older messages exist: call again with before: "${msgs[0].id}", or with after: a date to start there. These alone don't show what the chat was like before ${day(msgs[0].ts)}.` } : {}),
         ...(newer ? { more: true, after: msgs.at(-1)!.id, note: `Newer messages${before ? ' in this period' : ''} exist: call again with after: "${msgs.at(-1)!.id}"${before ? ' and the same before' : ''}.` } : {}),
         ...(late ? { notices: [late] } : {}),
+      }
+    },
+
+    // Find what people said, across every chat the agent may see (waffles_search):
+    // words, "a phrase", and filters as in Discord, Slack and WhatsApp (from:, in:,
+    // has:, mentions:, before:, after:, on:, during:, network:), in the query or as
+    // fields. Newest first, a page at a time; each result opens in its place with
+    // `read` and before/after set to its id. Chats the agent can't see are never
+    // searched; the agent stream never is (./store.ts).
+    search(p) {
+      const myId = needMe()
+      const q = parseQuery(String(p.query ?? ''))
+      const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]).map(String)
+      q.from.push(...list(p.from))
+      q.to.push(...list(p.to))
+      q.chats.push(...list(p.chat))
+      q.mentions.push(...list(p.mentions).map((m) => m.replace(/^@/, '')))
+      for (const h of list(p.has)) { const k = hasKinds(h); if (k) q.has.push(k); else q.unknown.push(`has:${h}`) }
+      for (const n of list(p.network)) { const r = networksOf(n); q.networks.push(...r.networks); q.unknown.push(...r.unknown.map((x) => `network:${x}`)) }
+      // Only networks that mean nothing here: say so, rather than search every one.
+      const badNetworks = q.unknown.filter((u) => u.startsWith('network:'))
+      if (badNetworks.length && !q.networks.length)
+        return { results: [], note: `No network called ${badNetworks.map((u) => `"${u.slice(8)}"`).join(' or ')}. Networks: ${SEARCH_NETWORKS.join(', ')}.`, ignored: q.unknown }
+      if (!q.words.length && !q.either.length && !q.from.length && !q.to.length && !q.chats.length && !q.has.length && !q.mentions.length && !q.is.length)
+        throw new RpcError('bad_request', 'Say what to look for: words, or a filter such as from:, to:, in: or has:photo.')
+      const limit = Math.max(1, Math.min(Number(p.limit) || 20, 50))
+
+      // Which chats: the ones the agent may see, narrowed by networks (and `-network:`), `is:dm` or `is:group`, `in:` and `-in:`.
+      const titled = (c: Json, values: string[]) => values.some((v) => c.id === v || String(c.title || '').toLowerCase().includes(v.toLowerCase()))
+      const kind = q.is.includes('dm') && !q.is.includes('group') ? 'dm' : q.is.includes('group') && !q.is.includes('dm') ? 'group' : null
+      const all = store.chats().filter((c) => (!q.networks.length || q.networks.includes(c.transport)) && !q.not.networks.includes(c.transport) && (!kind || c.kind === kind) && !titled(c, q.not.chats))
+      let pick = all
+      if (q.chats.length) {
+        pick = all.filter((c) => titled(c, q.chats))
+        if (!pick.length) return { results: [], note: `No chat is called ${q.chats.map((v) => `"${v}"`).join(' or ')}. waffles_inbox lists them.` }
+        if (!pick.some((c) => c.sees?.[myId])) throw new RpcError('sees_off', `You can't see ${pick.length === 1 ? `"${pick[0].title}"` : 'those chats'}. Their owner can switch them on in the Waffles panel.`)
+      }
+      const chats = new Map(pick.filter((c) => c.sees?.[myId]).map((c) => [c.id, c]))
+      const hidden = all.length - all.filter((c) => c.sees?.[myId]).length
+
+      // Who: "me", or part of a name, number, handle or email.
+      const users = q.from.length || q.to.length || q.not.from.length ? store.users() : []
+      const people = (values: string[]) => [...new Set(values.flatMap((v) => {
+        const s = v.toLowerCase()
+        if (s === 'me' || s === 'you') return [myId]
+        return users.filter((u) => u.id === v || `${u.name || ''} ${u.handle || ''} ${u.email || ''}`.toLowerCase().includes(s)).map((u) => u.id)
+      }))]
+      const noOne = (values: string[], did: string) => ({ results: [], note: `No one called ${values.map((v) => `"${v}"`).join(' or ')} ${did} in the chats here. waffles_contacts finds people.` })
+      const from = q.from.length ? people(q.from) : null
+      if (from && !from.length) return noOne(q.from, 'wrote')
+      // To them: their chats with only the user, and replies to what they said.
+      let to: { chats: string[]; people: string[] } | null = null
+      if (q.to.length) {
+        const ids = people(q.to)
+        if (!ids.length) return noOne(q.to, 'is')
+        to = { people: ids, chats: [...chats.values()].filter((c) => c.kind === 'dm' && ids.some((id) => c.members?.includes(id) && id !== myId)).map((c) => c.id) }
+      }
+
+      // Fuzzy: words of four letters or more, not in quotes, may be a typo or two away.
+      const fuzzy = p.fuzzy === true ? q.words.filter((w) => !q.exact.includes(w)).map(fuzzyOf).filter((f): f is Fuzzy => !!f) : []
+      const { match, short } = splitWords(q.words.filter((w) => !fuzzy.some((f) => f.word === w)))
+      const not = splitWords(q.not.words, true)
+      const either = q.either.map((g) => { const w = splitWords(g, true); return { match: w.match, contains: w.short } })
+      // Unread: in each chat with some, its newest that many from others.
+      const unread = q.is.includes('unread')
+        ? [...chats.values()].flatMap((c): [string, number][] => { const n = c.unread?.[myId] || 0; const from = n > 0 ? store.unreadFrom(c.id, n, myId) : null; return from === null ? [] : [[c.id, from]] })
+        : undefined
+      // The period (dates, `on:`, `during:`), and where in it this page starts (`cursor`).
+      // A field may be a day, month or year, or how long ago (7d), as in the query: from its start.
+      const when = (v: unknown, name: string) => (v === undefined ? 0 : (typeof v === 'string' && spanOf(v)?.[0]) || (placeAt(v, name)?.ts ?? 0))
+      const filter = {
+        chats: [...chats.keys()], match, contains: short, from, to, fuzzy, either, unread, me: myId, has: q.has, mentions: q.mentions, reply: q.is.includes('reply'), edited: q.is.includes('edited'),
+        not: { match: not.match, contains: not.short, from: people(q.not.from), has: q.not.has },
+        after: when(p.after ?? q.after, 'after'), until: when(p.before ?? q.before, 'before'),
+      }
+      const oldest = p.order === 'oldest'
+      // Best match first needs words for the index (not fuzzy ones); without them, newest first.
+      const best = p.order === 'best' && !!match && !fuzzy.length
+      const cursor = String(p.cursor ?? '')
+      const [curTs, curRow] = cursor.split('|').map(Number)
+      const offset = best && cursor.startsWith('b') ? Math.max(0, Number(cursor.slice(1)) || 0) : 0
+      const rows = store.searchMessages({ ...filter, before: p.cursor && !best ? { ts: curTs, row: curRow } : null, oldest, limit: limit + 1, ...(best ? { best: { offset } } : {}) })
+      const page = rows.slice(0, limit)
+      const last = page.at(-1)
+      // How many in all, and where: a page of the newest is never taken for everything,
+      // and a long period can be covered month by month (during:) or chat by chat (in:).
+      const counts = p.cursor ? null : store.searchCounts(filter)
+      const total = counts ? `${counts.total}${counts.capped ? '+' : ''}` : null
+      const name = (id: string) => (id === myId ? `${store.user(id)?.name || 'You'} (you)` : store.user(id)?.name || id)
+      return {
+        results: page.map(({ message: m }) => {
+          const c = chats.get(m.chatId)!
+          return {
+            chat: c.id,
+            title: [...String(c.title || '')].slice(0, INBOX_TITLE).join(''),
+            transport: c.transport,
+            id: m.id,
+            from: name(m.from),
+            text: snippet(String(m.text || m.attachment?.title || ''), [...q.words, ...q.either.flat()], 200, fuzzy),
+            ts: m.ts,
+            time: new Date(m.ts).toISOString(),
+          }
+        }),
+        ...(counts ? { total: counts.capped ? total : counts.total } : {}),
+        // Past the cap, the counts are of the newest only: no months, which would say the opposite.
+        ...(counts && !counts.capped && counts.months.length > 1 ? { byMonth: Object.fromEntries(counts.months) } : {}),
+        ...(counts && !counts.capped && counts.chats.length > 1 ? { byChat: counts.chats.slice(0, 10).map(([id, n]) => ({ chat: id, title: [...String(chats.get(id)?.title || '')].slice(0, INBOX_TITLE).join(''), n })) } : {}),
+        // And by network, when it is across several (Slack and Discord, say).
+        ...(counts && !counts.capped && new Set(counts.chats.map(([id]) => chats.get(id)?.transport)).size > 1
+          ? { byNetwork: Object.fromEntries([...counts.chats.reduce((t, [id, n]) => t.set(chats.get(id)!.transport, (t.get(chats.get(id)!.transport) || 0) + n), new Map<string, number>())].sort((a, b) => b[1] - a[1])) }
+          : {}),
+        ...(rows.length > limit && last ? { more: true, next: best ? `b${offset + limit}` : `${last.message.ts}|${last.row}` } : {}),
+        note: !page.length
+          ? `Nothing matched. Try fewer words, part of a word, or a wider time${fuzzy.length || !q.words.some((w) => fuzzyOf(w)) ? '' : ', or fuzzy: true for a word that may be misspelt'}.`
+          : `${counts ? `Showing ${page.length} of ${total}` : `${page.length} more`}, ${best ? 'best match' : oldest ? 'oldest' : 'newest'} first.${p.order === 'best' && !best ? ' (Best match needs words of three letters or more, not fuzzy ones.)' : ''}${rows.length > limit ? ' Pass cursor: next for more.' : ''}${counts?.capped ? ' That many is too many to go through: narrow it with from:, in:, has: or a time.' : counts && counts.months.length > 1 ? ' For a long period, use byMonth and during: (or order: "oldest"), not only the newest.' : ''}`,
+        searched: { chats: chats.size, ...(hidden ? { hiddenChats: hidden } : {}) },
+        ...(q.unknown.length ? { ignored: q.unknown } : {}),
       }
     },
 
@@ -2148,7 +2267,7 @@ export async function startNode(opts: NodeOpts) {
     return await fn(name === 'fetch_file' && !from.person ? { ...p, agent: true } : p)
   }
   let lastSession = 0
-  const SESSION_METHODS = new Set(['read', 'agent_send', 'propose', 'free_busy', 'person'])
+  const SESSION_METHODS = new Set(['read', 'search', 'agent_send', 'propose', 'free_busy', 'person'])
   // When this contact's agent last sent anything on the agent stream (in our DM or any shared chat), or 0.
   function agentHeardFrom(userId: string): number {
     let last = 0

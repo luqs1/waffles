@@ -24,7 +24,7 @@ const BOB = { id: 'u_bob', name: 'Bob' }
 const CAROL = { id: 'u_carol', name: 'Carol' }
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
 const APP_ONLY = ['waffles_sync', 'waffles_messages', 'waffles_approve', 'waffles_dismiss', 'waffles_set_sees', 'waffles_react', 'waffles_mark_read', 'waffles_bridge', 'waffles_send_own', 'waffles_create_chat', 'waffles_send_file_own', 'waffles_file_data', 'waffles_set_tier', 'waffles_digest', 'waffles_agent_audit', 'waffles_agent_share']
-const MODEL = ['waffles_panel', 'waffles_inbox', 'waffles_read', 'waffles_send', 'waffles_propose', 'waffles_sign_in', 'waffles_contacts', 'waffles_invite', 'waffles_send_file', 'waffles_fetch_file', 'waffles_agent_send', 'waffles_feedback', 'waffles_settings', 'waffles_free_busy']
+const MODEL = ['waffles_panel', 'waffles_inbox', 'waffles_read', 'waffles_search', 'waffles_send', 'waffles_propose', 'waffles_sign_in', 'waffles_contacts', 'waffles_invite', 'waffles_send_file', 'waffles_fetch_file', 'waffles_agent_send', 'waffles_feedback', 'waffles_settings', 'waffles_free_busy']
 
 let fake: FakeServer
 const uiFile = join(mkdtempSync(join(tmpdir(), 'waffles-ui-')), 'sidebar.html')

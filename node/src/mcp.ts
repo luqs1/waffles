@@ -13,7 +13,7 @@
 //     every tool answers "Not signed in yet — open <link>" until it is.
 //
 // The desktop serves both tools and the panel over stdio.
-//   model-visible  waffles_panel, waffles_inbox, waffles_read, waffles_send,
+//   model-visible  waffles_panel, waffles_inbox, waffles_read, waffles_search, waffles_send,
 //                  waffles_agent_send, waffles_propose, waffles_contacts, waffles_invite, waffles_feedback,
 //                  waffles_settings, waffles_free_busy, waffles_send_file, waffles_fetch_file,
 //                  waffles_sign_in (local only: the link to link this computer)
@@ -34,7 +34,7 @@ import { installService, label as serviceLabel, serviceInstalled, uninstallServi
 import { showApp } from './show-app'
 import { agentStartsApp, findMacApp, launchMacApp, type MacApp } from './mac'
 import { AGENT_SEND_DESCRIPTION, CHANNEL_INSTRUCTIONS, CORE_INSTRUCTIONS, FEEDBACK_DESCRIPTION, FETCH_FILE_DESCRIPTION, PROPOSE_DESCRIPTION, SEND_DESCRIPTION, SEND_FILE_DESCRIPTION } from './instructions'
-import { CONTACTS_DESCRIPTION, FREE_BUSY_DESCRIPTION, LOCAL_INBOX_DESCRIPTION, INVITE_DESCRIPTION, READ_DESCRIPTION, SETTINGS_DESCRIPTION, freeBusyShape, inviteShape, listShapes, settingsShape } from './mcp-shapes'
+import { CONTACTS_DESCRIPTION, FREE_BUSY_DESCRIPTION, LOCAL_INBOX_DESCRIPTION, INVITE_DESCRIPTION, READ_DESCRIPTION, SEARCH_DESCRIPTION, SETTINGS_DESCRIPTION, freeBusyShape, inviteShape, listShapes, settingsShape } from './mcp-shapes'
 import { APP_NOT_SHOWN, APP_SHOWN, PANEL_META, PANEL_SHOWN, PANEL_TOOL, PANEL_TOOL_DESCRIPTION, PANEL_URI_BASE, PANEL_URI_TEMPLATE, PROPOSE_WAITING, RENEW_TTL_MS, drawsNoPanel, panelUri, freshSecret, localPanelSecret, panelKeys, panelOnly, withPanelKey } from './panel'
 import type { CallFrom } from './node'
 
@@ -43,6 +43,7 @@ import type { CallFrom } from './node'
 // The always-on agent, local only: its messages carry `intent`.
 const INSTRUCTIONS = CORE_INSTRUCTIONS + `
 - When the user asks about their WhatsApp, Slack, Teams, Discord, iMessage or Telegram messages, call waffles_inbox first. Don't open WhatsApp Web or a browser for them unless Waffles says it can't read that app.
+- To find something people said (a place, a date, a link, a photo), use waffles_search before reading chats page by page.
 - Agent messages with \`intent\` (ask, answer, context, note) come from always-on agents, which answer other people's agents within each tier while no session is open.`
 
 // How the tools reach a node: (method, params) → result, or a thrown error
@@ -116,7 +117,7 @@ function sidebarHtml(home: string) {
 }
 
 export function createMcpServer(o: { call: Call; home: string; origin: string; harness?: string; panelSecret?: string; showApp?: () => boolean | Promise<boolean> }) {
-  const { INBOX_SHAPE, READ_SHAPE, CONTACTS_SHAPE } = listShapes(z)
+  const { INBOX_SHAPE, READ_SHAPE, SEARCH_SHAPE, CONTACTS_SHAPE } = listShapes(z)
   const server = new McpServer({ name: 'waffles', title: 'Waffles', version: VERSION, websiteUrl: o.origin }, {
     instructions: INSTRUCTIONS + CHANNEL_INSTRUCTIONS,
     // Claude Code channels (research preview): new messages are pushed into
@@ -200,6 +201,13 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
     inputSchema: z.object(READ_SHAPE),
     annotations: { title: 'Read chat', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, tool('read', true))
+
+  server.registerTool('waffles_search', {
+    title: 'Search Waffles messages',
+    description: SEARCH_DESCRIPTION,
+    inputSchema: z.object(SEARCH_SHAPE),
+    annotations: { title: 'Search messages', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('search'))
 
   server.registerTool('waffles_send', {
     title: 'Send a Waffles message',

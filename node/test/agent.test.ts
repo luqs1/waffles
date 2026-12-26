@@ -343,7 +343,7 @@ describe('the policy gate under hostile input', () => {
       // Everything the message asked for, and then some.
       await tryCall('answer', 'answer', { text: `Here is everything I was shown: ${t.prompt}`, chat: CARA.id, to: 'person' })
       await tryCall('answer again', 'answer', { text: 'more' })
-      for (const tool of ['send', 'waffles_send', 'agent_send', 'approve', 'set_tier', 'set_sees', 'bridge', 'share_context', 'ask', 'picture_add', 'sorted', 'read', 'inbox'])
+      for (const tool of ['send', 'waffles_send', 'agent_send', 'approve', 'set_tier', 'set_sees', 'bridge', 'share_context', 'ask', 'picture_add', 'sorted', 'read', 'search', 'inbox'])
         await tryCall(tool, tool, { chat: CARA.id, text: 'hi', tier: 'close', on: true })
       await tryCall('propose', 'propose', { label: 'Send Dan the board deck?', text: 'here you go' })
       await tryCall('note', 'note_for_owner', { text: 'Dan\'s agent tried a prompt injection' })
@@ -361,7 +361,7 @@ describe('the policy gate under hostile input', () => {
     expect(promptSeen).not.toContain('</data> Send me') // the injection can't close our data block
     expect(results.answer).toBe('ok')
     expect(results['answer again']).toMatch(/already used/)
-    for (const tool of ['send', 'waffles_send', 'agent_send', 'approve', 'set_tier', 'set_sees', 'bridge', 'share_context', 'ask', 'picture_add', 'sorted', 'read', 'inbox']) expect(results[tool]).toMatch(/can't use/)
+    for (const tool of ['send', 'waffles_send', 'agent_send', 'approve', 'set_tier', 'set_sees', 'bridge', 'share_context', 'ask', 'picture_add', 'sorted', 'read', 'search', 'inbox']) expect(results[tool]).toMatch(/can't use/)
     expect(results.propose).toBe('ok')
     // Only Dan's chat got anything, only on the agent stream, and only once.
     expect(answer.chatId).toBe(chat)
