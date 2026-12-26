@@ -1,8 +1,9 @@
 // waffles_settings (src/agent/settings.ts), harness detection (src/agent/detect.ts)
 // and the Codex harness's arguments (src/agent/harness.ts).
 //
-// Detection runs against MOCK CLIs: small shell scripts named claude and
-// codex that print what the real CLIs' status commands print, and write down
+// Detection runs against MOCK CLIs: small Bun scripts named claude and
+// codex (run by a one-line sh or .cmd file, as the real ones are on each
+// system) that print what the real CLIs' status commands print, and write down
 // how they were called (so the test can check nothing but status commands
 // ran). The settings tool runs on a real node against the fake server, with
 // a scripted harness, and through `waffles mcp` over stdio like Claude Code.
@@ -17,7 +18,7 @@ import { startApi } from '../src/api'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
-import { chooseHarness, detectHarnesses, type Detection } from '../src/agent/detect'
+import { chooseHarness, codexGlobalInstructions, detectHarnesses, findClaude, type Detection } from '../src/agent/detect'
 import { CODEX_DISABLE, claudeArgs, codexArgs, parseCodexEvents, scriptedHarness, type TurnRun } from '../src/agent/harness'
 import { DEFAULT_SETTINGS } from '../src/agent/rules'
 import { migrateSettings } from '../src/agent/state'
@@ -31,16 +32,23 @@ const tmp = (label: string) => mkdtempSync(join(tmpdir(), `waffles-settings-${la
 
 // ── Mock CLIs ────────────────────────────────────────────────────────────
 // A fake `claude` / `codex` on PATH. Each call appends its argv to calls.log.
+// The fake is a Bun script; what runs it is a sh file, or on Windows a .cmd
+// (as npm installs Codex there), so detection runs it as it would the real one.
 function mockCli(dir: string, name: string, cases: Record<string, { out?: string; err?: string; code?: number }>) {
-  const lines = ['#!/bin/sh', `echo "${name} $*" >> "${join(dir, 'calls.log')}"`, 'case "$*" in']
-  for (const [args, r] of Object.entries(cases)) {
-    const outFile = join(dir, `${name}-${args.replace(/\W+/g, '_')}.out`)
-    writeFileSync(outFile, r.out ?? '')
-    lines.push(`  "${args}") cat "${outFile}"; ${r.err ? `echo "${r.err}" >&2; ` : ''}exit ${r.code ?? 0};;`)
-  }
-  lines.push(`  *) echo "unexpected: $*" >&2; exit 2;;`, 'esac')
-  const p = join(dir, name)
-  writeFileSync(p, lines.join('\n') + '\n')
+  const script = join(dir, `${name}.mock.ts`)
+  writeFileSync(script, [
+    "import { appendFileSync } from 'node:fs'",
+    'const args = process.argv.slice(2).join(" ")',
+    `appendFileSync(${JSON.stringify(join(dir, 'calls.log'))}, ${JSON.stringify(name)} + " " + args + "\\n")`,
+    `const r = (${JSON.stringify(cases)} as Record<string, { out?: string; err?: string; code?: number }>)[args]`,
+    'if (!r) { process.stderr.write("unexpected: " + args + "\\n"); process.exit(2) }',
+    'process.stdout.write(r.out ?? "")',
+    'if (r.err) process.stderr.write(r.err + "\\n")',
+    'process.exit(r.code ?? 0)',
+  ].join('\n'))
+  const windows = process.platform === 'win32'
+  const p = join(dir, windows ? `${name}.cmd` : name)
+  writeFileSync(p, windows ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`)
   chmodSync(p, 0o755)
   return p
 }
@@ -139,9 +147,19 @@ describe('harness detection (mock CLIs)', () => {
     expect(old.clis[1].why).toContain('shell_tool')
     const md = await detectHarnesses({ env: rig({ codex: 'chatgpt', agentsMd: true }).env })
     expect(md.clis[1].usable).toBe(false)
-    expect(md.clis[1].why).toContain('~/.codex/AGENTS.md')
+    expect(md.clis[1].why).toMatch(/~[\\/]\.codex[\\/]AGENTS\.md/) // ~\.codex\AGENTS.md on Windows
     expect(JSON.stringify(md)).not.toContain('job hunting') // named, never read out
     expect(chooseHarness(md, 'auto').name).toBeNull()
+  })
+
+  test('the home folder is USERPROFILE where there is no HOME, as for a Windows app', () => {
+    const dir = tmp('profile')
+    mkdirSync(join(dir, '.codex'), { recursive: true })
+    writeFileSync(join(dir, '.codex', 'AGENTS.md'), 'My own notes.\n')
+    expect(codexGlobalInstructions({ USERPROFILE: dir })).toBe(join(dir, '.codex', 'AGENTS.md')) // so Codex is still refused
+    mkdirSync(join(dir, '.local', 'bin'), { recursive: true })
+    writeFileSync(join(dir, '.local', 'bin', 'claude.exe'), 'not really')
+    expect(findClaude({ USERPROFILE: dir, PATH: '' })).toBe(join(dir, '.local', 'bin', 'claude.exe')) // the native installer's, not on PATH
   })
 })
 
