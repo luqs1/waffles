@@ -26,6 +26,9 @@
 //
 // iMessage reads the Messages app's database on a Mac (./imessage-local.ts):
 // read-only, Mac only, and nothing is read until it is linked.
+// Telegram signs in to the person's own account, as one more device
+// (./telegram.ts): read-only, on every computer, and no chat comes in until the
+// person switches it on. It needs the build's Telegram app id (./telegram-client.ts).
 //
 // Email reads the mail apps' own stores (./email.ts, a reader per app; Apple
 // Mail first): every account, read-only. Off unless asked for (`email: {}` or WAFFLES_EMAIL=1);
@@ -47,10 +50,13 @@ import { teamsBridge, type TeamsOptions } from './teams'
 import { teamsAppInstalled, teamsLocalBridge, type TeamsLocalOptions } from './teams-local'
 import { discordLocalBridge, type DiscordLocalOptions } from './discord-local'
 import { imessageLocalBridge, type IMessageLocalOptions } from './imessage-local'
+import { telegramBridge, type TelegramOptions } from './telegram'
+import { telegramApp, telegramClient } from './telegram-client'
+import encodeQR from 'qr'
 
 export type { Bridge, BridgeBatch, BridgedChatState, BridgeStatus, BridgedMessage, BridgedPerson, MailAccount, Network } from './types'
 
-export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']
+export const NETWORKS: Network[] = ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram']
 
 export type BridgeOptions = {
   home: string
@@ -67,6 +73,8 @@ export type BridgeOptions = {
   discord?: Partial<Omit<DiscordLocalOptions, 'home' | 'log'>> | false
   // false turns iMessage off. Mac only (a folder given here runs it anywhere, for tests); it reads nothing until someone switches it on.
   imessage?: Partial<Omit<IMessageLocalOptions, 'home' | 'log'>> | false
+  // false turns Telegram off. `api` stands in for Telegram (tests). It reads nothing until someone signs in, and then only the chats they switch on.
+  telegram?: (Partial<Omit<TelegramOptions, 'home' | 'log'>> & { version?: string }) | false
   // Email (Apple Mail on a Mac, Gmail by signing in). Absent: only when WAFFLES_EMAIL=1. false: off.
   email?: (Partial<Omit<EmailOptions, 'home' | 'log'>> & { gmail?: Partial<Omit<GmailOptions, 'home' | 'log'>> }) | false
 }
@@ -166,6 +174,17 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
     const im = opts.imessage || {}
     bridges.set('imessage', imessageLocalBridge({ home: opts.home, log: opts.log, ...im, blocked: im.blocked !== undefined ? im.blocked : appBlock('imessage', 'iMessage', !!im.dataDir || !!process.env.WAFFLES_IMESSAGE_DIR) }))
   }
+  if (opts && opts.telegram !== false) {
+    // The person's own Telegram account (./telegram.ts): off until they sign in.
+    const { version, ...tgo } = opts.telegram || {}
+    const app = telegramApp()
+    const log = opts.log
+    bridges.set('telegram', telegramBridge({
+      home: opts.home, log, qrSvg: (url) => encodeQR(url, 'svg'),
+      ...(app ? { api: (dir: string) => telegramClient(dir, app, { version, log }) } : {}),
+      ...tgo,
+    }))
+  }
   const email = opts?.email
   if (opts && email !== false && (email || process.env.WAFFLES_EMAIL === '1')) {
     // The same rule as WhatsApp: on a Mac only Waffles.app's node reads Mail's folder (mac.ts).
@@ -184,6 +203,6 @@ export function createBridges(opts?: BridgeOptions): Map<Network, Bridge> {
 
 // Plain English for "this bridge doesn't exist yet".
 export function notSetUp(network: string) {
-  const name = network === 'whatsapp' ? 'WhatsApp' : network === 'slack' ? 'Slack' : network === 'teams' ? 'Teams' : network === 'email' ? 'Email' : network === 'discord' ? 'Discord' : network === 'imessage' ? 'iMessage' : network
+  const name = network === 'whatsapp' ? 'WhatsApp' : network === 'slack' ? 'Slack' : network === 'teams' ? 'Teams' : network === 'email' ? 'Email' : network === 'discord' ? 'Discord' : network === 'imessage' ? 'iMessage' : network === 'telegram' ? 'Telegram' : network
   return { code: 'not_set_up', message: `${name} bridging isn't set up yet.` }
 }

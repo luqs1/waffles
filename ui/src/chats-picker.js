@@ -24,7 +24,7 @@ export function chatsPicker({ conn, getS, esc, when, rerender, flash, note }) {
   let view = null // the open dialog's element
   let g = null // { session, network, phase, rows, orig: Set, sel: Set, bulk: Set, q, error, connecting }
   // Our own spelling first: a node may name a source in lower case ('discord').
-  const name = (n) => ({ whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams', email: 'Email', imessage: 'iMessage' })[n] || getS().bridges?.[n]?.name || n
+  const name = (n) => ({ whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams', email: 'Email', imessage: 'iMessage', telegram: 'Telegram' })[n] || getS().bridges?.[n]?.name || n
   const count = (n) => Number(n || 0).toLocaleString()
   const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many}`
 
@@ -109,7 +109,9 @@ export function chatsPicker({ conn, getS, esc, when, rerender, flash, note }) {
     const on = g.rows.filter((x) => g.sel.has(x.id)).length
     const quick = (k, label, tip = '') => `<button class="gp-q-b" data-gp-quick="${k}" ${tip ? `title="${esc(tip)}"` : ''}>${label}</button>`
     return {
-      lede: g.connecting
+      lede: getS().bridges?.[g.network]?.chats?.optIn
+        ? `Nothing on ${esc(name(g.network))} comes into Waffles until you switch it on. Choose the chats your AI may read; each brings in its recent history.`
+        : g.connecting
         ? `Everything on ${esc(name(g.network))} comes into Waffles: ${plural(dms, 'one-to-one chat', 'one-to-one chats')} and ${plural(groups, 'group', 'groups')}. Switch off any you don’t want.`
         : 'Only the chats you leave on come into Waffles and to your AI.',
       quick: `${quick('all', 'All')}${quick('none', 'None')}${dms && groups ? quick('dms', 'Only one-to-one') + quick('groups', 'Only groups') : ''}${g.rows.some(recent) ? quick('recent', 'Recently written in', `Chats you wrote in during the last ${RECENT_DAYS} days`) : ''}`,

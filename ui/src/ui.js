@@ -106,7 +106,7 @@ export function mount(root, conn) {
     if (!b || b.status !== 'linked') return ''
     // WhatsApp's first import is all of it (a big account is ~190,000 messages): say what is happening.
     if (b.importing && n === 'whatsapp') return `Bringing in all your WhatsApp history, newest chats first: ${count(b.importing.done)} of ${count(b.importing.total)} messages. Use Waffles meanwhile; it carries on by itself.`
-    if (b.importing) return `Bringing in your ${netName(n)} history: ${count(b.importing.done)} of ${count(b.importing.total)} ${n === 'slack' ? 'conversations' : 'messages'}`
+    if (b.importing) return `Bringing in your ${netName(n)} history: ${count(b.importing.done)} of ${count(b.importing.total)} ${n === 'slack' ? 'conversations' : n === 'telegram' ? 'chats' : 'messages'}`
     return b.stalled?.message || b.error?.message || ''
   }
   // People you can message on Waffles: not you, not someone who only exists
@@ -284,7 +284,7 @@ export function mount(root, conn) {
     const archived = q ? [] : all.filter((c) => c.archived && c.id !== ui.cur)
     const rows = q || ui.showArchived ? all : all.filter((c) => !c.archived || c.id === ui.cur)
     const cap = q ? 200 : ui.listCap || LIST_PAGE
-    const note = q ? '' : (ui.provider ? [ui.provider] : ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage']).map(bridgeNote).filter(Boolean)[0]
+    const note = q ? '' : (ui.provider ? [ui.provider] : ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram']).map(bridgeNote).filter(Boolean)[0]
     let html = (q || ui.provider ? '' : digestHTML()) + (note ? `<div class="rows-k rows-note">${esc(note)}</div>` : '') + rows.slice(0, cap).map((c) => rowHTML(c)).join('')
     if (rows.length > cap) html += `<button class="cp-more" data-more-chats="1">Show more (${count(rows.length - cap)} more chats)</button>`
     if (archived.length) html += `<button class="cp-more" data-archived="1">${ui.showArchived ? 'Hide archived' : `${count(archived.length)} archived`}</button>`
@@ -681,6 +681,7 @@ export function mount(root, conn) {
     let body = ''
     if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${n === 'slack' ? 'Checking with Slack…' : n === 'whatsapp' && MAC !== 'Mac' && isLocal(n) && S.bridges?.whatsapp?.via !== 'firefox' ? 'Restarting WhatsApp once to get your messages. This takes about half a minute…' : isLocal(n) && !L.browser ? `Checking ${esc(nm)} on your ${MAC}…` : 'Opening the sign-in page…'}</p></div>`
     else if (L.phase === 'slack') body = slackHTML(L)
+    else if (L.phase === 'qr') body = telegramHTML(L)
     else if (L.phase === 'needs-app') body = `<div class="lk-done"><p><b>Connect ${esc(nm)} with ${MAC === 'Mac' ? 'Waffles for Mac' : 'the Waffles app'}</b></p><p class="dim">${esc(S.bridges?.[n]?.error?.message || `Open the Waffles app on ${THIS} and connect ${nm} there.`)}</p><button class="btn-text" data-close-link="1">Close</button></div>`
     // Signing in happens in the browser; this card waits for it.
     else if (L.phase === 'browser') body = `<div class="lk-done"><p><b>Finish signing in in your browser</b></p><p class="dim">${n === 'email' ? 'Google asks' : 'Microsoft asks'} whether Waffles may read your ${n === 'email' ? 'mail' : 'Teams chats'}. It is read-only, and what it reads stays on ${THIS}. This card closes by itself when you are done.</p><div class="lk-a"><button class="btn-dark" data-url="${esc(L.url)}">Open the sign-in page again</button><button class="btn-text" data-close-link="1">Close</button></div></div>`
@@ -777,6 +778,22 @@ export function mount(root, conn) {
   // The tokens go from this form straight to the node on this Mac and are
   // never kept in the page. Inside a chat host (an MCP app) there is no form:
   // a key pasted there would pass through the host.
+  // Signing in to Telegram: the code the phone scans (it changes every half minute), then the two-step password if the account has one.
+  function telegramHTML(L) {
+    const b = S.bridges?.telegram || {}
+    L.shown = `${b.qr?.url || ''}|${b.needsPassword ? 1 : 0}|${b.error?.code || ''}`
+    if (b.needsPassword) return `<form class="lk-tg">
+        <p class="lk-help">Scanned. Your Telegram account has a two-step password: type it to finish. It goes to Telegram from ${THIS} and isn’t kept.</p>
+        ${b.error?.code === 'telegram_wrong_password' ? `<p class="lk-err">${esc(b.error.message)}</p>` : ''}
+        <input class="lk-in" name="password" type="password" autocomplete="off" spellcheck="false" aria-label="Telegram two-step password" required>
+        <div class="lk-a"><button class="btn-dark" type="submit">Finish</button></div>
+      </form>`
+    const code = b.qr?.svg ? `<img class="lk-qr" alt="Code to scan with Telegram on your phone" src="data:image/svg+xml,${encodeURIComponent(b.qr.svg)}">` : '<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span></div>'
+    return `<div class="lk-done">${code}
+      <p><b>Scan this with Telegram on your phone</b></p>
+      <p class="dim">In Telegram: Settings › Devices › Link Desktop Device. Waffles signs in as one more device, to read only the chats you then switch on. It never sends and never marks anything read.</p>
+    </div>`
+  }
   function slackHTML(L) {
     const ws = S.bridges?.slack?.workspaces || []
     const linked = ws.length ? `<div class="lk-ws">${ws.map((w) => `<div class="lk-w"><span><b>${esc(w.name)}</b><small>${w.error ? esc(w.error.message) : `${count(w.conversations)} conversations · ${w.source === 'desktop' ? `from the Slack app on ${THIS}` : w.realtime ? (w.live ? 'live' : 'reconnecting') : 'checked every so often'}`}</small></span><button class="btn-text" data-slack-unlink="${esc(w.team)}" title="Stop reading ${esc(w.name)}">Disconnect</button></div>`).join('')}</div><p class="lk-k">${ws.some((w) => w.source === 'desktop') ? 'Add full history and instant messages, or another workspace' : 'Add another workspace'}</p>` : ''
@@ -877,6 +894,8 @@ export function mount(root, conn) {
           }
         }, 2000)
       } else if (r?.status === 'linked') afterLinked(network, r.account)
+      // Telegram: a code for the phone to scan; the node says when it changes and when it is done.
+      else if (r?.status === 'linking' && network === 'telegram') { S.bridges[network] = { ...(S.bridges[network] || {}), status: 'linking', qr: r.qr || null, needsPassword: !!r.needsPassword }; ui.link = { network, phase: 'qr' } }
       else throw Object.assign(new Error(r?.message || 'not set up'), { code: r?.code || 'not_set_up' })
     } catch (e) {
       if (bridgeUnavailable(e)) { ui.canBridge = false; ui.link = null; renderLink(); renderMenu(); return }
@@ -998,6 +1017,11 @@ export function mount(root, conn) {
     // Agents talking (their messages, a suggestion or a sorted line) is when the digest changes; a panel fed by sync sees no digest event.
     if ((ev.type === 'message' && ev.message.author === 'agent') || ev.type === 'assist') { loadDigest(); clearTimeout(digestLater); digestLater = setTimeout(() => loadDigest(true), 20_000) }
     if (ev.type === 'bridge' && ev.status === 'linked') linkDone(ev.network, ev.account)
+    if (ev.type === 'bridge' && ui.link?.phase === 'qr' && ui.link.network === ev.network) {
+      const b = S.bridges?.[ev.network] || {}
+      if (b.status === 'unlinked') { ui.link = { network: ev.network, phase: 'error', error: b.error?.message || 'Signing in was cancelled.', code: b.error?.code }; renderLink() }
+      else if (ui.link.shown !== `${b.qr?.url || ''}|${b.needsPassword ? 1 : 0}|${b.error?.code || ''}`) renderLink()
+    }
     if (ev.type === 'offline' || ev.type === 'online') { ui.notice = ev.type === 'offline' ? ev.message : null; renderNotice() }
     renderSoon(ev.type === 'message' && ev.message.from === ME())
   })
@@ -1208,6 +1232,15 @@ export function mount(root, conn) {
   })
   // The Connect Slack card: tokens from the form to the node, nowhere else.
   root.addEventListener('submit', (e) => {
+    // Telegram's two-step password: to the node, which hands it to Telegram; nowhere else.
+    const tgf = e.target.closest?.('.lk-tg')
+    if (tgf) {
+      e.preventDefault()
+      const password = tgf.elements.password.value
+      tgf.elements.password.value = ''
+      conn.call('bridge', { op: 'link', network: 'telegram', password }).catch((err) => flash(err.message))
+      return
+    }
     const f = e.target.closest?.('.lk-sf')
     if (!f) return
     e.preventDefault()
@@ -1294,7 +1327,11 @@ export function mount(root, conn) {
     if (d.person) return openPerson(d.person)
     if (d.tier) return setTier(d.tier)
     if (d.agentShare) return setShare(d.agentShare)
-    if (d.closeLink) { clearInterval(linkPoll); ui.link = null; return renderLink() }
+    if (d.closeLink) {
+      // Closing the code before it was scanned cancels the sign-in.
+      if (ui.link?.phase === 'qr') conn.call('bridge', { op: 'unlink', network: ui.link.network }).catch(() => {})
+      clearInterval(linkPoll); ui.link = null; return renderLink()
+    }
 
     if (d.url) { e.preventDefault(); return conn.openLink ? conn.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
   })

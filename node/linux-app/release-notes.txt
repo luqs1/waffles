@@ -1,3 +1,2 @@
-New until the end of January: your year on WhatsApp, at the top of your chats. Photos in WhatsApp chats now show.
-Fixed: updating itself, the window getting stuck, and WhatsApp messages going missing. Waffles reads WhatsApp once more now, to fill the gaps.
-If Claude or another AI app is open, quit it and open it again to finish updating.
+New: Telegram. Press + and pick it, then scan the code with your phone to sign in.
+Nothing from Telegram comes in until you switch a chat on. Waffles only reads there: it never sends and never marks anything read.

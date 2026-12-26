@@ -343,6 +343,8 @@ body:has(#waffles[data-layout="compact"]), html:has(#waffles[data-layout="compac
 .lk-in:focus { border-color: #25D366; box-shadow: 0 0 0 3px rgba(37, 211, 102, .18); }
 .lk-help { margin: 0; font-size: 12px; line-height: 1.4; color: var(--mute); }
 .lk-err { color: #C53030; }
+.lk-qr { display: block; width: 216px; height: 216px; margin: 4px auto 10px; padding: 8px; background: #FFFFFF; border-radius: 10px; }
+.lk-tg { display: grid; gap: 10px; padding: 6px 2px 2px; }
 .lk-go { margin-top: 6px; align-self: stretch; padding: 11px; font-size: 14px; }
 .lk-alt { display: block; margin: 10px auto 0; font-size: 12.5px; }
 

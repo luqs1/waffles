@@ -10,11 +10,12 @@
 // Discord app's own HTTP cache, read-only. Email (./email.ts) reads mail apps' stores
 // the same way (Apple Mail first): every account, threads as chats, read-only.
 // iMessage (./imessage-local.ts) reads the Messages app's database on a Mac, read-only.
+// Telegram (./telegram.ts) signs in to the person's own account, read-only.
 // This file is the contract they all meet.
 
 import type { ChatInfo, SourceKind } from './choice'
 
-export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord' | 'imessage'
+export type Network = 'whatsapp' | 'slack' | 'teams' | 'email' | 'discord' | 'imessage' | 'telegram'
 
 // One of the owner's own mail accounts, as an email bridge sees it.
 export type MailAccount = { id: string; address: string | null; addresses: string[]; kind: 'gmail' | 'exchange' | 'imap' | 'local'; on: boolean; messages?: number }
@@ -27,7 +28,8 @@ export type BridgeStatus = {
   // How this bridge connects. 'local' uses the app already on this computer.
   // 'app' (Slack): a Slack app the person created in their own workspace.
   // 'graph' (Teams): Microsoft Graph with the person's own sign-in.
-  mode?: 'local' | 'app' | 'graph'
+  // 'account' (Telegram): signed in to the person's own account, as one more device.
+  mode?: 'local' | 'app' | 'graph' | 'account'
   account?: string | null // e.g. the WhatsApp phone number, once linked
   accountName?: string | null // the name on that account, if known
   connected?: boolean // linked and online right now
@@ -57,6 +59,9 @@ export type BridgeStatus = {
   photos?: boolean // pictures in these chats can be opened here (Bridge.photo)
   via?: 'firefox' // WhatsApp: read from WhatsApp Web in Firefox, not from the WhatsApp app
   note?: string | null // a standing line about this bridge, for the status and the UI
+  // Telegram, while linking: the code to scan with the phone (it changes every half minute), as a link and as a picture.
+  qr?: { url: string; svg: string; expiresAt: number } | null
+  needsPassword?: boolean // Telegram: scanned; the account's two-step password is wanted next
   // Discord: what the app's cache holds, by kind of chat (counts only).
   cache?: { chats: number; messages: number; dms: number; groups: number; channels: number; named: number; fetchedAt: number | null }
 }
@@ -127,7 +132,9 @@ export interface Bridge {
   // person is done there.
   //
   // Email: `accounts` picks which of the owner's mail accounts to read (all by default).
-  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[]; capture?: string }): Promise<{ url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
+  //
+  // Telegram: answers {status:'linking', qr}; `password` is the account's two-step password, when asked for.
+  link(opts?: { token?: string; appToken?: string; team?: string; device?: boolean; channels?: boolean; accounts?: string[]; capture?: string; password?: string }): Promise<{ qr?: BridgeStatus['qr']; needsPassword?: boolean; url?: string; code?: string; expiresAt?: number; status?: string; account?: string | null; accountName?: string | null; warning?: string; manifestUrl?: string; steps?: string[]; team?: string; realtime?: boolean }>
   // `team` (Slack): only that workspace.
   unlink(opts?: { team?: string }): Promise<void>
   // Called for every inbound message; returns an unsubscribe function.
@@ -143,6 +150,8 @@ export interface Bridge {
   // connecting it looks (./choice.ts). Personal shows what comes in, with
   // every chat switchable; professional connects silently.
   readonly source?: SourceKind
+  // Chosen chat by chat: nothing comes in until the person switches a chat on (./choice.ts).
+  readonly chatsOptIn?: boolean
   // Every chat the person can choose from, with what the picker shows.
   // Optional: the node learns chats from what passes through.
   chats?(): Promise<ChatInfo[]> | ChatInfo[]

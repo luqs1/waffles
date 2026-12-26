@@ -5,6 +5,8 @@
 //   - Everything is connected unless the person switched it off. Connecting a
 //     source brings in every chat; installs from before this rule keep
 //     everything they have.
+//   - Except a source that is chosen chat by chat (`Bridge.chatsOptIn`:
+//     Telegram): there nothing is connected until the person switches it on.
 //   - A chat that is not connected is not imported, not in the inbox, not in
 //     unread totals and invisible to the person's AI. Its messages are dropped
 //     here, at the one door every bridge's messages come through (the node's
@@ -40,7 +42,7 @@ export type ChatRow = ChatInfo & { connected: boolean; here: boolean; byHand?: b
 export type SourceKind = 'personal' | 'professional'
 
 // changed: when each chat was last switched by hand (ms); 0 when a quick choice switched it since.
-type Saved = { v: 2; off: Record<string, true>; changed?: Record<string, number>; at?: number }
+type Saved = { v: 2; off: Record<string, true>; on?: Record<string, true>; changed?: Record<string, number>; at?: number }
 export type Kv = { get(k: string): string | undefined; set(k: string, v: string): void }
 
 // "Recently written in": the quick choice's window.
@@ -48,22 +50,24 @@ export const RECENT_DAYS = 30
 export const QUICK = ['all', 'none', 'dms', 'groups', 'recent'] as const
 export type Quick = (typeof QUICK)[number]
 
-export function chatChoice(o: { network: string; kv: Kv; now?: () => number }) {
+export function chatChoice(o: { network: string; kv: Kv; optIn?: boolean; now?: () => number }) {
   const now = o.now || Date.now
   const KEY = `chats:${o.network}`
   const SEEN = `chats_seen:${o.network}`
   const parse = <T>(s: string | undefined): T | null => { try { return s ? JSON.parse(s) : null } catch { return null } }
   let saved = parse<Saved>(o.kv.get(KEY))
   if (!saved || saved.v !== 2 || typeof saved.off !== 'object') saved = { v: 2, off: {} }
+  if (o.optIn && (!saved.on || typeof saved.on !== 'object')) saved.on = {}
   const seen = new Map<string, ChatInfo>(Object.entries(parse<Record<string, ChatInfo>>(o.kv.get(SEEN)) || {}))
   let seenDirty = false
   const save = () => o.kv.set(KEY, JSON.stringify(saved))
   const saveSeen = () => { if (seenDirty) { o.kv.set(SEEN, JSON.stringify(Object.fromEntries(seen))); seenDirty = false } }
 
-  const isConnected = (id: string) => !saved!.off[id]
+  const isConnected = (id: string) => (o.optIn ? !!saved!.on![id] : !saved!.off[id])
   // When it was switched by hand, or 0. Off with nothing kept is still the
-  // person's doing: after the dated ones, before the untouched.
-  const switchedAt = (id: string) => saved!.changed?.[id] ?? (isConnected(id) ? 0 : 1)
+  // person's doing: after the dated ones, before the untouched. Where chats start
+  // off (optIn) it is the other way round: on with nothing kept.
+  const switchedAt = (id: string) => saved!.changed?.[id] ?? (isConnected(id) === !!o.optIn ? 1 : 0)
 
   function note(m: BridgedMessage) {
     const prev = seen.get(m.chat.id)
@@ -83,7 +87,8 @@ export function chatChoice(o: { network: string; kv: Kv; now?: () => number }) {
     isConnected,
     // For a bridge's own reading (setChatFilter).
     keep: (id: string) => isConnected(id),
-    get anyOff() { return Object.keys(saved!.off).length > 0 },
+    optIn: !!o.optIn,
+    get anyOff() { return !!o.optIn || Object.keys(saved!.off).length > 0 },
 
     // The batch without the chats that aren't connected.
     filter(b: BridgeBatch): BridgeBatch {
@@ -126,8 +131,8 @@ export function chatChoice(o: { network: string; kv: Kv; now?: () => number }) {
     change(connect: string[], disconnect: string[], bulk: string[] = []): { connected: string[]; disconnected: string[] } {
       const on = connect.filter((id) => !isConnected(id))
       const off = disconnect.filter((id) => isConnected(id) && !connect.includes(id))
-      for (const id of on) delete saved!.off[id]
-      for (const id of off) saved!.off[id] = true
+      if (o.optIn) { for (const id of on) saved!.on![id] = true; for (const id of off) delete saved!.on![id] }
+      else { for (const id of on) delete saved!.off[id]; for (const id of off) saved!.off[id] = true }
       const at = now(), quick = new Set(bulk)
       if (on.length || off.length) saved!.changed = { ...saved!.changed, ...Object.fromEntries([...on, ...off].map((id) => [id, quick.has(id) ? 0 : at])) }
       saved!.at = at

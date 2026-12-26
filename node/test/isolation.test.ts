@@ -61,10 +61,10 @@ describe('test/setup.ts points every source away from real data', () => {
 })
 
 describe('nothing switches itself on but WhatsApp', () => {
-  test('Slack, Teams, Discord, iMessage and email are there, unlinked, and read nothing until connected', async () => {
+  test('Slack, Teams, Discord, iMessage, Telegram and email are there, unlinked, and read nothing until connected', async () => {
     const home = tmpHome()
     const bridges = createBridges({ home, platform: 'darwin', whatsapp: false, email: { dataDir: join(home, 'no-mail') } })
-    expect([...bridges.keys()]).toEqual(['slack', 'teams', 'discord', 'imessage', 'email'])
+    expect([...bridges.keys()]).toEqual(['slack', 'teams', 'discord', 'imessage', 'telegram', 'email'])
     for (const b of bridges.values()) b.start?.()
     await Bun.sleep(50)
     for (const [n, b] of bridges) expect({ n, status: (await b.status()).status }).toEqual({ n, status: 'unlinked' })

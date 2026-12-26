@@ -44,7 +44,7 @@ export function nodeChats(d: {
   const said = new Map<string, string>()
   const chatsOf = (network: string) => d.store.chatRows().filter((r) => r.chat.transport === network || (d.prefix[network] && String(r.chat.id).startsWith(d.prefix[network])))
   for (const [network, b] of d.bridges) {
-    const c = chatChoice({ network, kv: d.store, now })
+    const c = chatChoice({ network, kv: d.store, now, optIn: !!b.chatsOptIn })
     choices.set(network, c)
     b.setChatFilter?.(c.keep)
   }
@@ -76,7 +76,7 @@ export function nodeChats(d: {
   function summary(n: string) {
     if (!choices.has(n)) return undefined
     const k = counts.get(n)
-    return { source: kindOf(n), connected: k?.connected ?? null, total: k?.total ?? null, dms: k?.dms ?? null, groups: k?.groups ?? null }
+    return { source: kindOf(n), ...(choices.get(n)!.optIn ? { optIn: true } : {}), connected: k?.connected ?? null, total: k?.total ?? null, dms: k?.dms ?? null, groups: k?.groups ?? null }
   }
   // Counts moving by themselves are passing news (not kept for sync); the person's own change is kept.
   const announce = (n: string, durable = false) => {
@@ -134,7 +134,7 @@ export function nodeChats(d: {
         showing: Math.min(limit, Math.max(0, hit.length - offset)),
         ...(hit.length > offset + limit ? { more: true, next: offset + limit } : {}),
         chats: hit.slice(offset, offset + limit).map(brief),
-        rule: `Every chat is connected unless switched off. A chat that isn't connected is not imported, not in the inbox or unread, and you can't read it. Connecting needs confirm: true (the user's yes); disconnecting removes that chat's messages from Waffles.`,
+        rule: `${need(n).c.optIn ? 'No chat is connected until the user switches it on' : 'Every chat is connected unless switched off'}. A chat that isn't connected is not imported, not in the inbox or unread, and you can't read it. Connecting needs confirm: true (the user's yes); disconnecting removes that chat's messages from Waffles.`,
       }
     },
 

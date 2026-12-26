@@ -33,8 +33,10 @@ MIN="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
 (cd ../ui && (bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null) && bun build.ts >/dev/null)
 # Always compile the node afresh: a bundle must never carry a `waffles` older than the source beside it.
 bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null
+. ./telegram-app.sh
 for t in arm64 x64; do
-  bun build src/cli.ts --compile --minify --target="bun-darwin-$t" --outfile="dist/waffles-darwin-$t" >/dev/null
+  # shellcheck disable=SC2046
+  bun build src/cli.ts --compile --minify --target="bun-darwin-$t" --outfile="dist/waffles-darwin-$t" $(telegram_defines) >/dev/null
 done
 
 HOST=arm64; [ "$(uname -m)" = x86_64 ] && HOST=x64

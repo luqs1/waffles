@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { MORE_SOURCES, onLinux, sourceRow } from '../src/sources.js'
 
 test('Teams and email rows: none when the node has no such bridge', () => {
-  expect(MORE_SOURCES).toEqual(['teams', 'email', 'discord', 'imessage'])
+  expect(MORE_SOURCES).toEqual(['teams', 'email', 'discord', 'imessage', 'telegram'])
   expect(sourceRow('email', undefined)).toBeNull()
   // bridgesState() names every network; without a bridge there is no mode.
   expect(sourceRow('email', { name: 'Email', status: 'unlinked' })).toBeNull()
@@ -34,6 +34,13 @@ test('Discord: one click for the app on this Mac, and its name rather than its n
   expect(sourceRow('discord', { mode: 'local', status: 'unlinked', available: true })).toMatchObject({ here: true, title: 'Connect Discord', note: 'Uses Discord on this Mac' })
   expect(sourceRow('discord', { mode: 'local', status: 'linked', account: '100000000000000001', accountName: 'Pat Doe' })).toMatchObject({ linked: true, title: 'Discord', note: 'Getting messages · Pat Doe' })
   expect(sourceRow('discord', { mode: 'local', status: 'unlinked', available: false, error: { code: 'discord_needs_app', message: 'x' } })).toMatchObject({ note: 'Needs Waffles for Mac' })
+})
+
+test('Telegram: signed in from this window where the build can; no row where it cannot', () => {
+  expect(sourceRow('telegram', { mode: 'account', status: 'unlinked', available: true })).toMatchObject({ here: true, title: 'Connect Telegram', note: 'Sign in with your phone' })
+  expect(sourceRow('telegram', { mode: 'account', status: 'linking', available: true })).toMatchObject({ here: true, note: 'Waiting for your phone to scan the code' })
+  expect(sourceRow('telegram', { mode: 'account', status: 'unlinked', available: false })).toBeNull()
+  expect(sourceRow('telegram', { mode: 'account', status: 'linked', account: '@pat', accountName: 'Pat Doe' })).toMatchObject({ linked: true, title: 'Telegram', note: 'Getting messages · Pat Doe' })
 })
 
 test('onLinux: only a Linux desktop (the + menu hides WhatsApp there; elsewhere the row leads to the desktop app)', () => {

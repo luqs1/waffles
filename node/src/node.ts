@@ -59,7 +59,7 @@ import { applyChatState, clearsHere, unreadTotals } from './unread'
 export type CallFrom = { person: boolean; panel?: boolean }
 
 // The one version number: every build reads it from here. Raise it in each release of the desktop apps.
-export const VERSION = '0.2.5'
+export const VERSION = '0.2.6'
 
 // An RPC failure with a code the UI and MCP can show as-is.
 export class RpcError extends Error {
@@ -149,9 +149,9 @@ const INBOX_TITLE = 120
 const READ_CHARS = 16_000
 const READ_ONE = 6_000
 const READ_MEMBERS = 12
-const NETWORK_NAME = (n: string) => ({ whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Teams', email: 'Email', discord: 'Discord', imessage: 'iMessage' } as Record<string, string>)[n] || n
+const NETWORK_NAME = (n: string) => ({ whatsapp: 'WhatsApp', slack: 'Slack', teams: 'Teams', email: 'Email', discord: 'Discord', imessage: 'iMessage', telegram: 'Telegram' } as Record<string, string>)[n] || n
 // Where each network's ids start, for counting what is here.
-const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:', imessage: 'im:' }
+const NETWORK_PREFIX: Record<string, string> = { whatsapp: 'wa:', slack: 'sl:', teams: 'tm:', email: 'em:', discord: 'dc:', imessage: 'im:', telegram: 'tg:' }
 const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
@@ -200,7 +200,7 @@ export async function startNode(opts: NodeOpts) {
   const deviceTtl = opts.deviceTtlMs ?? 5 * 60_000
   const keys = loadKeys(home)
   const store = openStore(home)
-  const bridges = createBridges({ home, log, ...(opts.bridges || {}) })
+  const bridges = createBridges({ home, log, ...(opts.bridges || {}), ...(opts.bridges?.telegram === false ? {} : { telegram: { version: VERSION, ...(opts.bridges?.telegram || {}) } }) })
   const listeners = new Set<(ev: Json) => void>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let cfg: Config = loadConfig(home)
@@ -1028,7 +1028,7 @@ export async function startNode(opts: NodeOpts) {
   }
 
   // Chats from other apps are read-only copies: Waffles never sends into
-  // WhatsApp, Slack, Teams, Discord, iMessage or email. The person replies in that app.
+  // WhatsApp, Slack, Teams, Discord, iMessage, Telegram or email. The person replies in that app.
   function readOnly(chat: Json) {
     const name = NETWORK_NAME(chat.transport)
     return new RpcError(`${chat.transport === 'whatsapp' ? 'wa' : chat.transport}_read_only`, `This chat is a copy from ${name}: Waffles only reads it. Reply in ${chat.transport === 'email' ? 'your mail app' : chat.transport === 'imessage' ? 'the Messages app' : `${name} itself`}.`)
@@ -1803,8 +1803,10 @@ export async function startNode(opts: NodeOpts) {
           const emailOpts = Array.isArray(p.accounts) ? { accounts: p.accounts.map(String) } : undefined
           // WhatsApp: `capture` is a file `waffles whatsapp unlock` wrote in the node's own folder (the key that reads message text).
           const waOpts = network === 'whatsapp' && typeof p.capture === 'string' && resolve(p.capture).startsWith(resolve(home) + sep) ? { capture: p.capture } : undefined
+          // Telegram: `password` is the account's two-step password, asked for after the code is scanned. To the bridge only.
+          const telegramOpts = network === 'telegram' && p.password !== undefined ? { password: String(p.password) } : undefined
           connecting++
-          try { return { network, ...(await b.link(slackOpts || emailOpts || teamsOpts || waOpts)) } } finally { connecting-- }
+          try { return { network, ...(await b.link(slackOpts || emailOpts || teamsOpts || waOpts || telegramOpts)) } } finally { connecting-- }
         }
         // Email accounts that sign in (Gmail): the page for the person's
         // browser comes back; the node does not open it (the sidebar or the CLI

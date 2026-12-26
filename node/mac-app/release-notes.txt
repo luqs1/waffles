@@ -1,3 +1,2 @@
-New: iMessage, from the + button. And until the end of January, your year on WhatsApp, at the top of your chats.
-If your WhatsApp chats stop updating, switch Waffles on again in System Settings > Privacy & Security > Full Disk Access. You only need to do it once.
-If Claude or another AI app is open, quit it and open it again. Copies downloaded from the website can now update themselves again.
+New: Telegram. Press + and pick it, then scan the code with your phone to sign in.
+Nothing from Telegram comes in until you switch a chat on. Waffles only reads there: it never sends and never marks anything read.

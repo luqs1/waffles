@@ -17,12 +17,14 @@
 set -eu
 cd "$(dirname "$0")"
 ONLY="${1:-all}"
+. ./telegram-app.sh
 bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null
 mkdir -p dist
 for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
   case "$ONLY" in all | "${target%-*}") ;; *) continue ;; esac
   echo "building dist/waffles-$target"
-  bun build src/cli.ts --compile --minify --target="bun-$target" --outfile="dist/waffles-$target"
+  # shellcheck disable=SC2046
+  bun build src/cli.ts --compile --minify --target="bun-$target" --outfile="dist/waffles-$target" $(telegram_defines)
   # A Linux distro's own bun (Arch and its derivatives) links that distro's ICU, and --compile for this
   # machine's own target reuses it: the binary then fails on Ubuntu ("libicui18n.so.78").
   if ldd "dist/waffles-$target" 2>/dev/null | grep -q libicu; then
@@ -42,7 +44,8 @@ case "$ONLY" in all | linux)
 esac
 case "$ONLY" in all | windows)
   echo "building dist/waffles-windows-x64.exe"
-  bun build src/cli.ts --compile --minify --target=bun-windows-x64 --outfile=dist/waffles-windows-x64.exe
+  # shellcheck disable=SC2046
+  bun build src/cli.ts --compile --minify --target=bun-windows-x64 --outfile=dist/waffles-windows-x64.exe $(telegram_defines)
   VERSION="$(sed -n "s/^export const VERSION = '\(.*\)'.*/\1/p" src/node.ts)"
   # The build number (as the Mac's: the time, YYYYMMDDHHMM), in the setup and the manifest:
   # the tray app updates only to a higher one. Notes: up to three lines of win-app/release-notes.txt.

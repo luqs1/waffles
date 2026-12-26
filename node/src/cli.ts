@@ -16,6 +16,7 @@
 //   waffles teams link|status|reimport|unlink  read your Teams chats and channels (read-only)
 //   waffles discord link|status|reimport|unlink  read the chats the Discord app has loaded (read-only)
 //   waffles imessage link|status|reimport|unlink  read the Messages app's chats on this Mac (read-only)
+//   waffles telegram link|status|reimport|unlink  sign in to Telegram and read the chats you switch on (read-only)
 //   waffles email status | connect gmail | disconnect <account>   (only with WAFFLES_EMAIL=1: not in releases)
 //   waffles wrapped [facts|guide|add <file>|clear]  your year on WhatsApp, counted on this computer (wrapped.ts)
 //   waffles logout                    unlink this Mac
@@ -53,7 +54,7 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles whatsapp link          connect WhatsApp (Windows; ZapZap on Linux).
                                    Restarts WhatsApp once to take its key.
   waffles whatsapp unlock        take the key again, after WhatsApp was linked again here
-  waffles whatsapp chats         which chats come in (also slack, discord, teams, imessage, email)
+  waffles whatsapp chats         which chats come in (also slack, discord, teams, imessage, telegram, email)
                                    connect|disconnect <name or id>... [--confirm]
   waffles slack link             bring in your Slack (read-only)
   waffles slack status|unlink|reimport
@@ -68,6 +69,9 @@ const HELP = `Waffles: messages beside your agent (the command is waffles)
   waffles imessage link          read the Messages app's chats on this Mac (reply in Messages)
   waffles imessage status|reimport|unlink
   waffles imessage inspect       what Messages keeps on this Mac, as counts
+  waffles telegram link          sign in to Telegram with your phone (read-only; no chat comes in yet)
+  waffles telegram chats connect <name>...   switch a chat on
+  waffles telegram status|reimport|unlink
 ${process.env.WAFFLES_EMAIL === '1' ? `  waffles email status           your mail accounts, and which are read
   waffles email connect gmail    add a Gmail account (opens Google's consent page)
 ` : ''}  waffles settings               your settings, each with what it does (guide: how to set up)
@@ -356,6 +360,7 @@ async function status() {
     if (s.bridges?.teams && s.signedIn) for (const l of teamsLines(await local.rpc('bridge', { op: 'status', network: 'teams' }).catch(() => s.bridges.teams))) say(l)
     if (s.bridges?.discord && s.signedIn) for (const l of discordLines(await local.rpc('bridge', { op: 'status', network: 'discord' }).catch(() => s.bridges.discord))) say(l)
     if (s.bridges?.imessage?.mode && s.signedIn) for (const l of imessageLines(await local.rpc('bridge', { op: 'status', network: 'imessage' }).catch(() => s.bridges.imessage))) say(l)
+    if (s.bridges?.telegram && s.signedIn) for (const l of telegramLines(await local.rpc('bridge', { op: 'status', network: 'telegram' }).catch(() => s.bridges.telegram))) say(l)
   } catch {}
 }
 
@@ -518,6 +523,77 @@ async function imessage(sub: string | undefined, args: string[]) {
     return say('iMessage is disconnected: Waffles stops reading the Messages app. What came in stays here.')
   }
   say('Usage: waffles imessage link | status | reimport [--days N | --all] | unlink | inspect')
+}
+
+// Telegram's line(s) for `waffles status` and `waffles telegram status`.
+function telegramLines(s: any, full = false): string[] {
+  if (!s || s.status === 'unlinked' || !s.status) {
+    if (!full) return []
+    if (s && s.available === false) return ["Telegram: this copy of Waffles has no Telegram app id, so it can't sign in to Telegram."]
+    return [s?.error?.message ? `Telegram: not connected. ${s.error.message}` : 'Telegram: not connected. `waffles telegram link` to sign in with your phone.']
+  }
+  if (s.status === 'linking') return ['Telegram: waiting for you to finish signing in (`waffles telegram link`).']
+  const out = [`Telegram: signed in as ${s.accountName || s.account || 'you'}, read-only (reply in Telegram itself)`]
+  const k = s.chats
+  if (k && k.total !== null) out.push(k.connected ? `  Chats switched on: ${num(k.connected)} of ${num(k.total)}` : `  No chat is switched on yet, so nothing comes in. \`waffles telegram chats\` lists them; \`waffles telegram chats connect <name>\` switches one on.`)
+  if (s.here?.messages) out.push(`  Here: ${num(s.here.chats)} chats, ${num(s.here.messages)} messages`)
+  if (s.importing) out.push(`  Bringing in history: ${num(s.importing.done)} of ${num(s.importing.total)} chats`)
+  if (s.error?.message) out.push(`  Problem: ${s.error.message}`)
+  if (full) out.push('  This session is listed in Telegram under Settings › Devices. `waffles telegram unlink` ends it.')
+  return out
+}
+
+async function telegram(sub: string | undefined, args: string[]) {
+  const local = localClient({ home })
+  const h = await local.health()
+  if (!h.ok) return say(nodeLine(h))
+  const st = async () => ({ ...(await local.rpc('bridge', { op: 'status', network: 'telegram' })), chats: (await local.rpc('state').catch(() => null))?.bridges?.telegram?.chats })
+  if (sub === 'status' || sub === undefined) {
+    for (const l of telegramLines(await st(), true)) say(l)
+    return
+  }
+  if (sub === 'link') {
+    let r = await local.rpc('bridge', { op: 'link', network: 'telegram' })
+    if (r.status !== 'linked') {
+      const { default: encodeQR } = await import('qr')
+      const ask = secretLines()
+      say('Waffles signs in to your Telegram account as one more device, to read the chats you then switch on. It never sends and never marks anything read.')
+      say('On your phone: Telegram › Settings › Devices › Link Desktop Device, and scan this code. It changes every half minute.\n')
+      let shown = ''
+      const until = Date.now() + 5 * 60_000
+      while (r.status === 'linking' && Date.now() < until) {
+        if (r.needsPassword) {
+          if (r.error?.code === 'telegram_wrong_password') say(r.error.message)
+          const password = await ask("Your Telegram two-step password (it goes to Telegram from this computer, and isn't kept): ")
+          if (!password) { await local.rpc('bridge', { op: 'unlink', network: 'telegram' }); return say('Cancelled.') }
+          await local.rpc('bridge', { op: 'link', network: 'telegram', password })
+          shown = ''
+        } else if (r.qr?.url && r.qr.url !== shown) {
+          shown = r.qr.url
+          say(encodeQR(shown, 'ascii'))
+        }
+        await Bun.sleep(1000)
+        r = await local.rpc('bridge', { op: 'status', network: 'telegram' })
+      }
+      if (r.status !== 'linked') {
+        if (r.status === 'linking') await local.rpc('bridge', { op: 'unlink', network: 'telegram' }).catch(() => {})
+        return say(r.error?.message || 'Telegram was not connected: the code was not scanned in time. Run `waffles telegram link` again.')
+      }
+    }
+    return say(`Connected as ${r.accountName || r.account || 'you'}. No chat comes in yet: you choose them.\n\`waffles telegram chats\` lists your chats; \`waffles telegram chats connect <name>\` switches one on, and brings in its recent history.\nBots, channels, Saved Messages, protected chats and self-destructing messages are never read.`)
+  }
+  if (sub === 'reimport') {
+    const all = args.includes('--all')
+    const days = flag(args, '--days')
+    if (days !== undefined && !/^\d+$/.test(days)) return say('--days takes a number of days, like --days 30. For everything, use --all.')
+    const r = await local.rpc('bridge', { op: 'reimport', network: 'telegram', ...(all ? { all: true } : {}), ...(days !== undefined ? { days: Number(days) } : {}) })
+    return say(`Reading ${num(r.total)} Telegram chat${r.total === 1 ? '' : 's'} again${all ? ', all history' : days !== undefined ? `, the last ${days} days` : ''}. \`waffles telegram status\` shows how far along it is.`)
+  }
+  if (sub === 'unlink') {
+    await local.rpc('bridge', { op: 'unlink', network: 'telegram' })
+    return say('Telegram is disconnected: Waffles signed out, and the session is gone from Telegram\'s Devices list. What came in stays here.')
+  }
+  say('Usage: waffles telegram link | status | chats [connect|disconnect <name>...] | reimport [--days N | --all] | unlink')
 }
 
 // Discord's line(s) for `waffles status` and `waffles discord status`.
@@ -794,7 +870,7 @@ async function digestCmd(sub: string | undefined, args: string[]) {
 async function main() {
   const [cmd, sub, ...rest] = process.argv.slice(2)
   // `waffles <source> chats` (and `groups`, only groups): which chats come in (cli-chats.ts).
-  if ((sub === 'chats' || sub === 'groups') && ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage'].includes(cmd)) {
+  if ((sub === 'chats' || sub === 'groups') && ['whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram'].includes(cmd)) {
     const local = localClient({ home })
     const h = await local.health()
     if (!h.ok) return say(nodeLine(h))
@@ -899,6 +975,8 @@ async function main() {
       return discord(sub, rest)
     case 'imessage':
       return imessage(sub, rest)
+    case 'telegram':
+      return telegram(sub, rest)
     case undefined:
     case 'help':
     case '-h':

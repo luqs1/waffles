@@ -26,7 +26,7 @@
 
 ## Your app messages stay off our servers
 
-**Waffles does not store the messages it captures from WhatsApp, iMessage, Slack, Discord, Teams or email on its servers, not even encrypted.** They are read on your computer and kept there, in `~/.waffles`.
+**Waffles does not store the messages it captures from WhatsApp, iMessage, Slack, Discord, Teams, Telegram or email on its servers, not even encrypted.** They are read on your computer and kept there, in `~/.waffles`.
 
 | | Where it's stored | Can the Waffles operator read it? |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Browser tabs and cloud API connections are outside this table.
 - **iMessage** reads the Messages app’s database on a Mac, with the SMS and RCS texts your iPhone forwards to it. It is off until you connect it and needs Full Disk Access. Texts from short codes and named senders (one-time codes, delivery notices) are left out. Names come from the Contacts app on that Mac.
 - **Slack** updates its cache while the app runs. **Discord** keeps recent pages from DMs, group DMs and server channels you’ve opened.
 - **Teams** reads the new Teams desktop app’s cache. Capture has worked on Mac. Windows has [fixture tests](node/test/teams-local.test.ts) and still needs confirmation on a real installation.
+- **Telegram** is the one source that isn’t read from an app’s files: Telegram’s desktop app keeps no history on disk. Waffles [signs in to your account](node/src/bridges/telegram.ts) as one more device (you scan a code with your phone) and only reads. No chat comes in until you switch it on, one by one. Bots, channels, Saved Messages, protected chats and self-destructing messages are never read, and secret chats never leave the device they were made on. A copy built from source needs its own Telegram app id (`WAFFLES_TELEGRAM_API_ID`, `WAFFLES_TELEGRAM_API_HASH`, from my.telegram.org).
 - **Email** capture is off by default. The desktop node can enable [Apple Mail on Mac and Gmail via OAuth](node/src/bridges/mail/) with `WAFFLES_EMAIL=1`. Gmail also needs OAuth client credentials. Your agent’s own email connectors work independently.
 
 ### Desktop features

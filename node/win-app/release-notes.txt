@@ -1,3 +1,2 @@
-New until the end of January: your year on WhatsApp, at the top of your chats. New setup screens too, with one press to connect Claude or Codex.
-Fixed: the window freezing or staying white, and WhatsApp messages going missing. Waffles reads WhatsApp once more after this update to fill the gaps.
-If WhatsApp wouldn't connect, try again: that's fixed. If Claude or another AI app is open, quit it and open it again to finish updating.
+New: Telegram. Press + and pick it, then scan the code with your phone to sign in.
+Nothing from Telegram comes in until you switch a chat on. Waffles only reads there: it never sends and never marks anything read.
