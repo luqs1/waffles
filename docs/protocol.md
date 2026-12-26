@@ -49,7 +49,7 @@ Locally the methods are `POST http://127.0.0.1:7790/rpc {method, params}` and `G
 | `state` | → full UI snapshot `{me, users, chats, messages, assists, bridges, seq}` |
 | `sync` | `{since}` → `{seq, events}` (UI events: message, message_update, assist, chat_update, presence, bridge) |
 | `inbox` | → chats with unread, last message, pending proposals, `sees` |
-| `read` | `{chat, limit}` → messages; refused if `sees` is off. A read records a `reading` assist on the newest message, so the agent's chibi glances at it |
+| `read` | `{chat, limit}` → messages; refused if `sees` is off. A read records a `reading` assist on the newest message, so the agent's chibi glances at it. On the first page (no `before` or `after`), a group with a description has `chat.description: {text, by?, changed?, note}`: the admins' words, from WhatsApp for Windows' `group-metadata` (`desc`, `descTime`, `descOwner`), which bridges send as `description` in a chat state (null when one they sent before has gone) |
 | `send` | `{chat, text, replyTo?}`. Routes over our network or the chat's bridge |
 | `propose` | `{chat, msgId?, label, detail?, action, payload:{kind:'text'|'link'|'file'|'event', …}}` → assist `ready` |
 | `approve` / `dismiss` | `{id}`. Approving sends the payload as the owner's message with `assistedBy` |

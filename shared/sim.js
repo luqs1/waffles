@@ -69,7 +69,7 @@ const BUSY_CHATS = [
   { id: 'em-invoice', kind: 'group', title: 'Invoice 2041', transport: 'email', members: ['luqmaan', 'jane', 'ali'], sees: { luqmaan: true } },
   { id: 'br-ayesha', kind: 'dm', title: 'Ayesha', transport: 'whatsapp', members: ['luqmaan', 'ayesha'], sees: { luqmaan: false } },
   { id: 'wa-family', kind: 'group', title: 'Family', transport: 'whatsapp', members: ['luqmaan', 'mum', 'ayesha'], sees: { luqmaan: false } },
-  { id: 'wa-football', kind: 'group', title: 'Sunday football', transport: 'whatsapp', members: ['luqmaan', 'matt', 'tom', 'ali'], sees: { luqmaan: false } },
+  { id: 'wa-football', kind: 'group', title: 'Sunday football', transport: 'whatsapp', members: ['luqmaan', 'matt', 'tom', 'ali'], sees: { luqmaan: false }, description: { text: 'Kick-off 10am, Victoria Park.\nSay in or out by Friday night.\n£4 for the pitch, to Matt.', by: 'Matt', at: Date.UTC(2026, 8, 3) } },
   { id: 'sl-design', kind: 'group', title: 'design-crit', transport: 'slack', members: ['luqmaan', 'theo', 'ali'], sees: { luqmaan: true } },
   { id: 'sl-launch', kind: 'group', title: 'launch', transport: 'slack', members: ['luqmaan', 'theo', 'jane'], sees: { luqmaan: true } },
   { id: 'im-jane', kind: 'group', title: 'Saturday', transport: 'imessage', members: ['luqmaan', 'aisha', 'jane'], sees: { luqmaan: false } },

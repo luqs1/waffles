@@ -39,6 +39,7 @@ import { pictureMime } from '../lib/picture'
 import { candidateKeys, dropKey, opaqueOf, pickKey, readKey, textOf, thumbOf, writeKey, type Capture, type Opaque } from '../lib/wa-key'
 import { WaMediaCache } from '../lib/wa-media'
 import { writePrivate } from '../paths'
+import { appStalled } from './whatsapp-local'
 import type { Bridge, BridgeBatch, BridgedChatState, BridgedMessage, BridgedPerson, BridgedPhoto, BridgeStatus } from './types'
 
 export const WHATSAPP_PACKAGE = '5319275A.WhatsAppDesktop_'
@@ -86,7 +87,7 @@ const jidOf = (v: unknown): string => (typeof v === 'string' ? v : v && typeof v
 
 const STORES = ['message', 'chat', 'contact', 'group-metadata']
 const BLOBS = 'message-blobs'
-type Named = { seq: number; gone?: boolean; name?: string; shortName?: string; pushname?: string; verifiedName?: string; displayNameLID?: string; phoneNumber?: string; subject?: string; unread?: number; archive?: boolean }
+type Named = { seq: number; gone?: boolean; name?: string; shortName?: string; pushname?: string; verifiedName?: string; displayNameLID?: string; phoneNumber?: string; subject?: string; desc?: string; descTime?: number; descOwner?: string; unread?: number; archive?: boolean }
 type Slim = { id: string; type: string; t: number; author?: string; quotedStanzaID?: string; text?: string }
 
 class BridgeError extends Error {
@@ -103,6 +104,7 @@ type State = {
   account?: string | null
   waiting?: [key: string, seq: number, since: number][] // messages passed that couldn't be read yet: tried again
   checked?: 1 // this store was read by a version that loses none of them (older ones get one more full read)
+  described?: string[] // groups whose description was handed over: when one goes, that is said too
 }
 const WAIT_MS = 7 * 86400_000 // how long a message that can't be read is tried again
 const WAIT_MAX = 2000
@@ -122,7 +124,13 @@ export type WhatsAppWindowsOptions = {
   // How the key that reads message text is taken when the person connects WhatsApp
   // (default: from the app itself, restarting it once: ./whatsapp-unlock.ts).
   takeKey?: () => Promise<Capture>
+  appRunning?: () => boolean | null // is the app running? (tests; default: ask the system)
+  quietAfterMs?: number // app open but nothing written for this long (awake): say so (default 6 hours)
 }
+
+const OWN_STALLS = new Set(['wa_app_closed', 'wa_quiet']) // what watch() says (appStalled)
+const ON_WINDOWS = { app: 'WhatsApp', here: 'this computer', linked: 'WhatsApp on this computer' }
+const IN_ZAPZAP = { app: 'ZapZap', here: 'this computer', linked: 'WhatsApp in ZapZap' }
 
 export class WhatsAppWindowsBridge implements Bridge {
   readonly network = 'whatsapp' as const
@@ -371,6 +379,8 @@ export class WhatsAppWindowsBridge implements Bridge {
       seq: r.seq,
       name: pick('name'), shortName: pick('shortName'), pushname: pick('pushname'), verifiedName: pick('verifiedName'), displayNameLID: pick('displayNameLID'),
       phoneNumber: pick('phoneNumber') || jidOf(v?.phoneNumber) || undefined, subject: pick('subject'),
+      // A group's description (its rules, often), when it last changed and who changed it.
+      desc: pick('desc'), descTime: typeof v?.descTime === 'number' ? v.descTime : undefined, descOwner: jidOf(v?.descOwner) || pick('descOwner'),
       unread: typeof v?.unreadCount === 'number' ? v.unreadCount : 0, archive: !!v?.archive,
     })
     return true
@@ -450,10 +460,49 @@ export class WhatsAppWindowsBridge implements Bridge {
     try { return await run } finally { await done }
   }
 
+  // Is the app running? Its store only changes while it is. Null when we can't
+  // tell (a fixture). tasklist takes about 250 ms, so it is asked every 15 seconds
+  // in the background, and the last answer stands meanwhile.
+  private appState: { at: number; running: boolean | null; asking?: boolean } = { at: 0, running: null }
+  private appRunning(): boolean | null {
+    if (this.opts.appRunning) return this.opts.appRunning()
+    const zapzap = this.app === 'ZapZap'
+    if (zapzap ? process.platform !== 'linux' || process.env.WAFFLES_ZAPZAP_DIR : process.platform !== 'win32' || this.opts.dataDir || process.env.WAFFLES_WA_DIR) return null
+    if (!this.appState.asking && Date.now() - this.appState.at >= 15_000) {
+      this.appState.asking = true
+      void import('./whatsapp-unlock').then((u) => u.whatsappRunningLater(zapzap ? 'zapzap' : 'windows'))
+        .then((running) => { this.appState = { at: Date.now(), running } }, () => { this.appState = { at: Date.now(), running: null } })
+    }
+    return this.appState.running
+  }
+
+  // Linked, but is anything going to arrive? Not while the app is closed; and a
+  // long silence with it open is worth a mention (as on the Mac: ./whatsapp-local.ts).
+  // Another warning (wa_port_open) keeps its place until it clears itself.
+  private seenStamp = '' // the files as watch() last saw them
+  private lastTick = 0
+  private quietMs = 0 // how long, awake, since WhatsApp last wrote anything
+  private watch() {
+    const now = Date.now()
+    let stamp = this.seenStamp
+    try { stamp = this.filesStamp() } catch {} // unreadable: look() says so
+    if (stamp !== this.seenStamp) this.quietMs = 0
+    else this.quietMs += Math.min(this.lastTick ? now - this.lastTick : 0, 5 * (this.opts.pollMs ?? 2000)) // time asleep doesn't count
+    this.seenStamp = stamp
+    this.lastTick = now
+    if (this.st.stalled && !OWN_STALLS.has(this.st.stalled.code)) return
+    const stalled = appStalled(this.appRunning(), this.quietMs, this.opts.quietAfterMs, this.app === 'ZapZap' ? IN_ZAPZAP : ON_WINDOWS)
+    if ((stalled?.code || '') !== (this.st.stalled?.code || '')) {
+      this.log(stalled ? `whatsapp: ${stalled.message}` : 'whatsapp: messages are updating again')
+      this.setStatus({ stalled })
+    }
+  }
+
   private lastStamp = ''
   private nextLook = 0 // after a look that took long (much is being written), as long a break
   private async look(force: boolean): Promise<number> {
     if (this.st.status !== 'linked' || this.stopped) return 0
+    this.watch()
     if (!force && Date.now() < this.nextLook) return 0
     if (!this.deliver({ network: 'whatsapp', messages: [] })) { this.retry = true; this.setStatus({ waiting: 'The node is not taking messages yet.' }); return 0 }
     let n = 0
@@ -499,7 +548,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     const latest = new Map<string, { seq: number; v: Slim | null }>()
     const later: LevelRecord[] = []
     const each = (store: string, r: LevelRecord) => {
-      if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
+      if (store !== 'message') { if (this.noteName(store, r) && (store === 'chat' || store === 'group-metadata')) changedChats.add(normJid(this.keyOf(r))); return }
       top = Math.max(top, r.seq)
       const k = hexKey(r.key)
       if ((latest.get(k)?.seq ?? -1) >= r.seq) return
@@ -571,7 +620,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     const before = JSON.stringify(this.waitingState())
     for (const [k, w] of this.waiting) if (Date.now() - w.since > WAIT_MS) this.waiting.delete(k)
     const missed = await this.scan((store, r) => {
-      if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
+      if (store !== 'message') { if (this.noteName(store, r) && (store === 'chat' || store === 'group-metadata')) changedChats.add(normJid(this.keyOf(r))); return }
       if (r.seq <= cursor && !this.waiting.size) return
       const k = hexKey(r.key)
       if (r.seq <= cursor && !(this.waiting.has(k) && r.seq >= this.waiting.get(k)!.seq)) return
@@ -623,18 +672,31 @@ export class WhatsAppWindowsBridge implements Bridge {
     return messages.filter((m) => !m.history).length
   }
 
-  // WhatsApp's own unread counts and archive flags: all of them after an
-  // import or a start, then those of chats whose record changed.
+  // WhatsApp's own unread counts and archive flags, and each group's description:
+  // all of them after an import or a start, then those of chats whose record changed.
   private chatsSent = false
+  // Nothing for a group without one (or whose record hasn't been seen); null for one whose
+  // description was handed over before and has gone (also while Waffles was closed).
+  private descriptionOf(jid: string, described: Set<string>): Pick<BridgedChatState, 'description'> {
+    const g = this.names['group-metadata'].get(jid)
+    if (!g) return {}
+    const text = str(g.gone ? '' : g.desc)
+    if (!text) return described.delete(jid) ? { description: null } : {}
+    described.add(jid)
+    const by = g.descOwner ? this.person(normJid(g.descOwner)).name : ''
+    return { description: { text, ...(g.descTime ? { at: g.descTime * 1000 } : {}), ...(by && by !== 'Someone' ? { by } : {}) } }
+  }
   private syncChats(changed: Set<string> | null) {
     const all = !changed || !this.chatsSent
     const chats: BridgedChatState[] = []
+    const described = new Set(this.state.described || [])
     for (const [jid, c] of this.names.chat) {
       if (c.gone || !(isDm(jid) || isGroup(jid)) || (!all && !changed!.has(jid))) continue
       const n = c.unread || 0
-      chats.push({ id: `wa:${jid}`, unread: n < 0 ? 1 : n, archived: !!c.archive })
+      chats.push({ id: `wa:${jid}`, unread: n < 0 ? 1 : n, archived: !!c.archive, ...(isGroup(jid) ? this.descriptionOf(jid, described) : {}) })
     }
     if (chats.length && !this.deliver({ network: 'whatsapp', messages: [], chats })) { this.retry = true; return }
+    if ([...described].sort().join() !== [...(this.state.described || [])].sort().join()) this.saveState({ described: [...described] })
     this.chatsSent = true
   }
 
@@ -752,8 +814,10 @@ export class WhatsAppWindowsBridge implements Bridge {
     this.model = 0
     this.files.clear()
     this.lastStamp = ''
+    this.seenStamp = ''
+    this.quietMs = 0
     this.chatsSent = false
-    this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked' })
+    this.setStatus({ status: 'unlinked', account: null, connected: false, error: null, importing: null, reason: 'unlinked', ...(this.st.stalled && OWN_STALLS.has(this.st.stalled.code) ? { stalled: null } : {}) })
   }
 
   async reimport(o: { days?: number | null } = {}) {
