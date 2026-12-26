@@ -650,11 +650,16 @@ describe('files and documents for the always-on agent (e2e-enrich bug 4)', () =>
     writeFileSync(join(root, 'sheets', 'Pricing.csv'), 'plan,price_gbp_month\nStarter,24\n')
     writeFileSync(join(root, 'photo.png'), 'not text')
     writeFileSync(join(root, '.hidden.md'), 'hidden')
-    symlinkSync(join(outside, 'secret.md'), join(root, 'link.md'))
-    expect(listDocuments(root).sort()).toEqual(['link.md', 'sheets/Pricing.csv'])
+    // A link to a folder outside: a junction on Windows, which needs no extra permission (a symlink elsewhere).
+    symlinkSync(outside, join(root, 'elsewhere'), 'junction')
+    // A link to a file outside: Windows refuses those without Developer Mode or an admin, so there it may not be made.
+    let fileLink = true
+    try { symlinkSync(join(outside, 'secret.md'), join(root, 'link.md')) } catch (e) { if ((e as { code?: string }).code !== 'EPERM' || process.platform !== 'win32') throw e; fileLink = false }
+    expect(listDocuments(root).sort()).toEqual(['sheets/Pricing.csv']) // no names from outside either
     expect(readDocument(root, 'sheets/Pricing.csv').text).toContain('Starter,24')
-    expect(() => readDocument(root, '../' + outside.split('/').pop() + '/secret.md')).toThrow()
-    expect(() => readDocument(root, 'link.md')).toThrow(/outside/)
+    expect(() => readDocument(root, '../' + outside.split(/[\\/]/).pop() + '/secret.md')).toThrow()
+    expect(() => readDocument(root, 'elsewhere/secret.md')).toThrow(/outside/)
+    if (fileLink) expect(() => readDocument(root, 'link.md')).toThrow(/outside/)
     expect(() => readDocument(root, 'photo.png')).toThrow(/text/)
     expect(findDocuments(root, 'starter price')[0].path).toBe('sheets/Pricing.csv')
   })
