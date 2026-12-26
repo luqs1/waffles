@@ -69,7 +69,8 @@ test('the same after Waffles was restarted in between', async () => {
 })
 
 test('a file WhatsApp replaced while we looked: what was in it is read from the new one', async () => {
-  symlinkSync(join(home, 'gone'), join(level, '000020.log')) // in the folder's list, but not there to read
+  // In the folder's list, but not there to read. A junction on Windows, which needs no extra permission (a link elsewhere).
+  symlinkSync(join(home, 'gone'), join(level, '000020.log'), 'junction')
   log('000021.log', [NEWER])
   await until(() => got.has('wa:NEWER'), 'the newer message, not held up')
   rmSync(join(level, '000020.log'))

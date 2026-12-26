@@ -265,6 +265,76 @@ describe('reading WhatsApp for Windows', () => {
       await until(() => events.some((e) => e.type === 'message'), 'the next new message')
       expect(events.filter((e) => e.type === 'message').map((e) => e.message.text)).toEqual(['hello?'])
       off()
-    })
+    }, 30_000) // 300 messages written and read: past the default 5 s on a slower Windows laptop
   })
+})
+
+describe('WhatsApp closed, or quiet for long', () => {
+  // A bridge on a fresh pretend WhatsApp, with "is it running?" in the test's hands.
+  const make = (o: Partial<ConstructorParameters<typeof WhatsAppWindowsBridge>[0]> = {}) => {
+    const root = mkdtempSync(join(tmpdir(), 'waffles-waw-closed-'))
+    const wa = fakeWhatsAppWindows(join(root, 'wa'))
+    const b = new WhatsAppWindowsBridge({ home: join(root, 'home'), dataDir: wa.dir, pollMs: 20, takeKey, ...o })
+    b.onBatch(() => true)
+    return { b, wa, done: async () => { await b.stop(); rmSync(root, { recursive: true, force: true }) } }
+  }
+
+  test('closed, opened again, quiet for long, and a write ends the quiet', async () => {
+    let open = false
+    const { b, wa, done } = make({ appRunning: () => open, quietAfterMs: 150 })
+    try {
+      await b.link()
+      await until(() => b.current().stalled?.code === 'wa_app_closed', 'app closed')
+      expect(b.current().stalled!.message).toBe("WhatsApp isn't open on this computer, so messages aren't updating. Open WhatsApp and they'll catch up.")
+      open = true
+      await until(() => !b.current().stalled, 'app open again')
+      await until(() => b.current().stalled?.code === 'wa_quiet', 'a long silence')
+      expect(b.current().stalled!.message).toContain('check that WhatsApp on this computer is connected')
+      const v = msg({ chat: MUM, stanza: 'WAKE1', t: wa.now + 5, words: 'hello' })
+      wa.put('message', v.id, v)
+      await until(() => !b.current().stalled, 'a write ends the silence')
+    } finally { await done() }
+  })
+
+  test("can't tell (a fixture, or tasklist failed): says nothing", async () => {
+    for (const appRunning of [undefined, () => null]) {
+      const { b, done } = make({ appRunning, quietAfterMs: 0 })
+      try {
+        await b.link()
+        await until(() => b.current().connected, 'reading')
+        await Bun.sleep(150)
+        expect(b.current().stalled ?? null).toBeNull()
+      } finally { await done() }
+    }
+  })
+
+  test('the warning to restart WhatsApp after connecting keeps its place', async () => {
+    const { b, done } = make({ appRunning: () => false })
+    try {
+      await b.link()
+      await until(() => b.current().stalled?.code === 'wa_app_closed', 'app closed')
+      const set = (stalled: unknown) => (b as unknown as { setStatus(p: object): void }).setStatus({ stalled })
+      set({ code: 'wa_port_open', message: 'Quit WhatsApp and open it again.' })
+      await Bun.sleep(150)
+      expect(b.current().stalled?.code).toBe('wa_port_open')
+      set(null) // it clears itself once the port is gone
+      await until(() => b.current().stalled?.code === 'wa_app_closed', 'app closed, said again')
+    } finally { await done() }
+  })
+
+  test('ZapZap is named as ZapZap; unlinking clears the notice', async () => {
+    let open = false
+    const { b, done } = make({ app: 'ZapZap', appRunning: () => open, quietAfterMs: 100 })
+    try {
+      await b.link()
+      await until(() => b.current().stalled?.code === 'wa_app_closed', 'app closed')
+      expect(b.current().stalled!.message).toBe("ZapZap isn't open on this computer, so messages aren't updating. Open ZapZap and they'll catch up.")
+      open = true
+      await until(() => b.current().stalled?.code === 'wa_quiet', 'a long silence')
+      expect(b.current().stalled!.message).toContain('check that WhatsApp in ZapZap is connected')
+      await b.unlink()
+      expect(b.current().stalled ?? null).toBeNull()
+    } finally { await done() }
+  })
+
 })

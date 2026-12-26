@@ -11,8 +11,10 @@ const TEXT = new Set(['.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.yam
 const MAX_BYTES = 200_000
 const MAX_FILES = 2000
 const MAX_CHARS = 12_000
+// A path as the agent sees it: relative to the folder, with / on every system.
+const shown = (base: string, p: string) => relative(base, p).split(sep).join('/')
 
-// Every readable file in the folder, as paths relative to it (hidden files and folders skipped).
+// Every readable file in the folder, as paths relative to it (hidden files and folders skipped, and links out of it).
 export function listDocuments(root: string): string[] {
   let base: string
   try { base = realpathSync(root) } catch { return [] }
@@ -24,10 +26,14 @@ export function listDocuments(root: string): string[] {
     for (const name of names.sort()) {
       if (name.startsWith('.')) continue
       const p = join(dir, name)
+      // A link that leads out of the folder (to a file, or to a folder of files) isn't listed: not even names from outside.
+      let real
+      try { real = realpathSync(p) } catch { continue }
+      if (real !== base && !real.startsWith(base + sep)) continue
       let st
       try { st = statSync(p) } catch { continue }
       if (st.isDirectory()) walk(p, depth + 1)
-      else if (st.isFile() && TEXT.has(extname(name).toLowerCase()) && st.size <= MAX_BYTES) out.push(relative(base, p))
+      else if (st.isFile() && TEXT.has(extname(name).toLowerCase()) && st.size <= MAX_BYTES) out.push(shown(base, p))
     }
   }
   walk(base, 0)
@@ -46,7 +52,7 @@ export function readDocument(root: string, rel: string): { path: string; text: s
   if (!st.isFile() || !TEXT.has(extname(real).toLowerCase())) throw new Error('Only text documents can be read here.')
   if (st.size > MAX_BYTES) throw new Error('That document is too big to read here.')
   const text = readFileSync(real, 'utf8')
-  return { path: relative(base, real), text: text.slice(0, MAX_CHARS), cut: text.length > MAX_CHARS }
+  return { path: shown(base, real), text: text.slice(0, MAX_CHARS), cut: text.length > MAX_CHARS }
 }
 
 // Which documents mention these words (in the name or the text), best first, with the lines that match.
