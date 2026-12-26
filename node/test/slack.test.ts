@@ -173,7 +173,8 @@ describe('linking', () => {
     const r = await b.link({ token: s.userToken })
     expect(r).toMatchObject({ status: 'linked', account: 'Acme', accountName: 'Me Myself', team: 'T0TEAM', realtime: false })
     const file = join(home, 'bridges', 'slack', 'tokens.json')
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    // Windows has no Unix modes: files under the user's folder are private by Windows' own permissions.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ T0TEAM: { user: s.userToken } })
     expect(readFileSync(join(home, 'bridges', 'slack', 'state.json'), 'utf8')).not.toContain(s.userToken)
     expect(b.current()).toMatchObject({ status: 'linked', account: 'Acme', readOnly: true })

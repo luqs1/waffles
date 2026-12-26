@@ -3,10 +3,10 @@
 
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { wafflesHome } from '../src/paths'
 
-const inside = (p: string, dir: string) => { const a = resolve(p), b = resolve(dir); return a === b || a.startsWith(b + '/') }
+const inside = (p: string, dir: string) => { const a = resolve(p), b = resolve(dir); return a === b || a.startsWith(b + sep) }
 
 // The real home is read once, before anything changes HOME.
 const REAL_HOME = process.env.WAFFLES_REAL_HOME || homedir()
