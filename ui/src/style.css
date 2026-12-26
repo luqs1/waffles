@@ -514,6 +514,8 @@ small.pl-url { color: var(--mute); }
 .dg-list time { display: block; color: var(--mute); font-size: 11px; margin-top: 2px; }
 .dg-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--mute); }
 .dg-foot span { flex: 1; }
+/* "Finn's agent replied": a dot on the chat (the app's icon gets a "!") */
+.li-ag { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink2); margin-left: 4px; align-self: center; }
 
 /* The always-on agent in a person's card (ui.js agentHTML). */
 .pc-agent { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

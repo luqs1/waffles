@@ -196,7 +196,7 @@ namespace Waffles {
     public bool HasPage => arrived;
     public MainWindow() {
       Text = "Waffles";
-      Icon = App.MakeIcon(32);
+      Icon = App.WindowIcon;
       ClientSize = new Size(1100, 760);
       MinimumSize = new Size(560, 420);
       // On a small screen, no bigger than what the taskbar leaves: the setup's switches are at the bottom.
@@ -206,6 +206,8 @@ namespace Waffles {
       Controls.Add(web);
       FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; setup?.Closed(); Hide(); } };
     }
+    // Its taskbar button: the "!" while a friend's agent has replied (App.ShowReplies).
+    public void Replied(bool on) { var i = on ? App.WindowIconReplied : App.WindowIcon; if (Icon != i) Icon = i; }
     Task starting;
     Setup setup; // while its pages are shown; null for the node's page
     public bool InSetup => setup != null;
@@ -449,6 +451,7 @@ namespace Waffles {
         window = new MainWindow { FromPage = FromPage };
         window.VisibleChanged += (s, e) => watch.Opened();
         window.Activated += (s, e) => watch.Opened();
+        window.Replied(replied != null);
       }
       return window;
     }
@@ -552,7 +555,7 @@ namespace Waffles {
 
     public App(bool background, EventWaitHandle show) {
       AppLog.Write($"app: started, build {(Updater.Installed() is Dictionary<string, object> b0 && b0.TryGetValue("build", out var bn0) ? bn0 : "unknown")}{(background ? ", in the tray" : "")}");
-      tray.Icon = MakeIcon(16);
+      tray.Icon = TrayIcon;
       tray.Text = "Waffles";
       tray.ContextMenuStrip = menu;
       menu.Items.Add("Starting…");
@@ -601,12 +604,13 @@ namespace Waffles {
       if (free) held = null; else held = held ?? now;
       if (now - held > TimeSpan.FromMinutes(30)) free = true;
       if (free && (window == null || window.IsDisposed || !window.Visible)) updater.ApplyByItself();
-      if (h == null) { status = null; whatsapp = null; tray.Text = paused ? "Waffles: paused" : "Waffles"; return; }
+      if (h == null) { status = null; whatsapp = null; ShowReplies(); tray.Text = paused ? "Waffles: paused" : "Waffles"; return; }
       try { status = await api.RpcAsync(h.Base, "status") as Dictionary<string, object>; } catch { status = null; }
       Reports.FromEngine(status);
       try { whatsapp = await api.RpcAsync(h.Base, "bridge", new { op = "status", network = "whatsapp" }) as Dictionary<string, object>; } catch { whatsapp = null; }
       tray.Text = h.Connected ? "Waffles: connected" : "Waffles";
       TellRequest();
+      ShowReplies();
       PromoteTrayIconOnce();
       TellPage();
       if (!first && h.SignedIn && window?.Visible == true && !window.InSetup && SetupState.Offer) ShowSetup();
@@ -694,6 +698,7 @@ namespace Waffles {
       Add(menu, "Open Waffles", OpenWindow).Font = new Font(menu.Font, FontStyle.Bold);
       // In December and January (node/src/wrapped.ts, inSeason).
       if (DateTime.Now.Month == 12 || DateTime.Now.Month == 1) Add(menu, "Your year on WhatsApp…", ShowYear, enabled: !paused);
+      if (replied != null) Add(menu, replied + "\u2026", OpenWindow);
       var a = Agent;
       if (a != null && last != null && last.SignedIn && !paused) {
         var digest = a.TryGetValue("digest", out var dg) ? Convert.ToInt32(dg) : 0;
@@ -709,6 +714,7 @@ namespace Waffles {
       Add(more, "Overlay", () => SetupState.SetOverlay(null, !SetupState.Overlay), on: SetupState.Overlay);
       if (SetupState.Overlay) Add(more, "    On WhatsApp", () => SetupState.SetOverlay("whatsapp", !OverlayOnWhatsApp), on: OverlayOnWhatsApp);
       if (Config.IsDefaultHome && !first) Add(more, "Share usage data", () => { try { SetupState.Share(!SetupState.Sharing); } catch { } }, on: SetupState.Sharing);
+      if (last?.SignedIn == true && !paused) Add(more, "Show ! when a friend\u2019s agent replies", ToggleReplies, on: repliesOn);
       Add(more, "Start at login", ToggleLogin, on: StartsAtLogin());
       Add(more, "Update automatically", () => Updater.Automatic = !Updater.Automatic, on: Updater.Automatic);
       more.Items.Add(new ToolStripSeparator());
@@ -838,6 +844,74 @@ namespace Waffles {
     // The icon: the "ff" mark (Waffles.ico, built by make-icon.swift, embedded in the exe).
     public static Icon MakeIcon(int px) {
       using (var st = typeof(App).Assembly.GetManifestResourceStream("Waffles.ico")) return new Icon(st, px, px);
+    }
+    // The icon with a red "!" in its corner, like Discord's badge without a number: a friend's
+    // agent replied. Drawn once each; the tray's is 16 px, the taskbar's 32.
+    public static Icon MakeRepliedIcon(int px) {
+      using (var plain = MakeIcon(px))
+      using (var bmp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+        using (var g = Graphics.FromImage(bmp)) {
+          g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+          g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+          g.DrawIcon(plain, new Rectangle(0, 0, px, px));
+          float d = px * 0.6f, gap = px / 16f;
+          var dot = new RectangleF(px - d, px - d, d, d);
+          // A clear ring round the badge, as Discord cuts one, so it stands apart from the icon's own red.
+          g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+          using (var clear = new SolidBrush(Color.Transparent)) g.FillEllipse(clear, dot.X - gap, dot.Y - gap, d + 2 * gap, d + 2 * gap);
+          g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
+          using (var red = new SolidBrush(Color.FromArgb(0xF0, 0x3E, 0x3E))) g.FillEllipse(red, dot);
+          using (var font = new Font("Segoe UI", d * 0.78f, FontStyle.Bold, GraphicsUnit.Pixel))
+          using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            g.DrawString("!", font, Brushes.White, dot, mid);
+        }
+        var h = bmp.GetHicon();
+        try { using (var made = Icon.FromHandle(h)) return (Icon)made.Clone(); } finally { DestroyIcon(h); }
+      }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    public static readonly Icon WindowIcon = MakeIcon(32), WindowIconReplied = MakeRepliedIcon(32);
+    static readonly Icon TrayIcon = MakeIcon(16), TrayIconReplied = MakeRepliedIcon(16);
+
+    // "Finn's agent replied": the node's `status` says whose agents wrote back to the owner's AI and
+    // haven't been read (never what they said). The tray icon and the window's taskbar button get a
+    // "!" until the AI reads the chat or the owner opens it in Waffles, as the Mac swaps its menu-bar
+    // icon. Off with Settings › "Show ! when a friend's agent replies", or waffles_settings' agentReplies.
+    string replied; // the line, or null
+    bool repliesOn = true;
+    void ShowReplies() {
+      var r = Get<Dictionary<string, object>>(status, "replies");
+      repliesOn = r == null || !Equals(r.TryGetValue("on", out var on) ? on : null, false);
+      var names = new List<string>();
+      int count = 0;
+      if (r != null && r.TryGetValue("items", out var it) && it is object[] items)
+        foreach (var o in items) {
+          if (!(o is Dictionary<string, object> item)) continue;
+          count += item.TryGetValue("count", out var c) ? Convert.ToInt32(c) : 0;
+          if (item.TryGetValue("from", out var f) && f is object[] from)
+            foreach (var u in from) if (u is Dictionary<string, object> who) {
+              var first = ((who.TryGetValue("name", out var n) ? n as string : null) ?? "Someone").Trim().Split(' ')[0];
+              if (!names.Contains(first)) names.Add(first);
+            }
+        }
+      replied = RepliedLine(names, count);
+      tray.Icon = replied == null ? TrayIcon : TrayIconReplied;
+      if (replied != null) tray.Text = Clip("Waffles: " + replied, 63);
+      if (window != null && !window.IsDisposed) window.Replied(replied != null);
+    }
+    // The window's wording (ui/src/replies.js).
+    public static string RepliedLine(List<string> names, int count) {
+      if (names.Count == 0) return null;
+      if (names.Count == 1) return $"{names[0]}\u2019s agent replied" + (count > 1 ? $" {count} times" : "");
+      if (names.Count == 2) return $"{names[0]}\u2019s and {names[1]}\u2019s agents replied";
+      var more = names.Count - 2;
+      return $"{names[0]}\u2019s, {names[1]}\u2019s and {more} other{(more > 1 ? "s\u2019" : "\u2019s")} agents replied";
+    }
+    static string Clip(string t, int n) => t.Length <= n ? t : t.Substring(0, n - 1) + "\u2026";
+    async void ToggleReplies() {
+      var h = last; if (h == null) return;
+      try { await api.RpcAsync(h.Base, "agent_replies", new { op = repliesOn ? "off" : "on" }); } catch { }
+      await Refresh();
     }
 
     // Windows 11 puts a new tray icon behind the ^ overflow arrow. The Mac's menu-bar item is

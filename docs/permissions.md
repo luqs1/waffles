@@ -198,7 +198,11 @@ each turn sees and may do:
   name ("via Claude").
 - **Agent stream**: for agents. People never see it: it isn't shown as a
   message and doesn't count as unread. It's refused on bridged chats
-  (WhatsApp can't hide messages from people).
+  (WhatsApp can't hide messages from people). When your AI asked another
+  person's agent something and their agent wrote back, your window says so in
+  one line ("Sam's agent replied"): whose agent, how many times and when,
+  never what it said. To know that, you ask your AI. You can switch the line
+  off.
 - Every message records `author: human | agent`, so neither side's agent can
   pass one off as the other.
 

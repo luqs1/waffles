@@ -60,6 +60,7 @@ Locally the methods are `POST http://127.0.0.1:7790/rpc {method, params}` and `G
 | `approve` / `dismiss` | `{id}`. Approving sends the payload as the owner's message with `assistedBy` |
 | `set_sees` | `{chat, on}` |
 | `react`, `mark_read` | as named |
+| `agent_replies` | `{op?: 'list'|'seen'|'on'|'off', chat?}` → `{on, items: [{chat, from: [{id, name}], count, at}]}`: other people's agents that wrote back to what the owner's AI (in a session) sent on the agent stream. Never the text. A `read` of the chat by the AI, or `seen`, clears it. The window shows it as one line above the chats; `waffles_settings`' `agentReplies` switches it off too |
 | `bridge` | `{op:'status'|'link'|'unlink', network:'whatsapp'|'slack'}`. `link` returns a QR code payload for WhatsApp |
 
 **UI data shapes** match `shared/shapes.js` (chats with `transport`, messages, assists with `state/line/proposal/log`, `sees`) so the mockups' rendering carries over. Bridged chats carry `transport:'whatsapp'|'slack'` and the UI labels them unmistakably.

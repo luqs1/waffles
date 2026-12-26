@@ -81,6 +81,7 @@ export async function connectDemo({ onWaiting } = {}) {
     store.apply({ type: 'bridge', network, ...bridges[network] })
   }
   const chatOf = (id) => sim.snapshot(user).assists[id]?.chatId
+  const replies = { on: true, items: params.get('replies') === '1' ? [{ chat: 'dm-finn', from: [{ id: 'finn', name: 'Finn' }], count: 2, at: Date.now() - 4 * 60_000 }] : [] }
   const ok = (r) => unwrap(r && r.error ? { error: r.error } : { result: r })
 
   async function call(method, p = {}) {
@@ -107,6 +108,12 @@ export async function connectDemo({ onWaiting } = {}) {
           return r
         }
         unwrap({ error: { code: 'not_supported', message: 'Not in this demo.' } })
+      }
+      // ?replies=1: Finn's agent has written back to yours, twice (made up).
+      case 'agent_replies': {
+        if (p.op === 'seen') replies.items = []
+        if (p.op === 'on' || p.op === 'off') replies.on = p.op === 'on'
+        return { on: replies.on, items: replies.on ? replies.items : [] }
       }
       case 'invite': return { code: 'demo', url: 'https://waffles.to/i/demo' }
       case 'send': {
