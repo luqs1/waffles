@@ -10,6 +10,7 @@ import { Database } from 'bun:sqlite'
 import { chmodSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ensureHome } from './paths'
+import { HAS, searchable, type HasRule } from './search'
 
 // A place in a chat: a message's time and row. Row 0 comes before every message of that time.
 export type Place = { ts: number; row: number }
@@ -23,6 +24,12 @@ create table if not exists users (id text primary key, json text not null);
 create table if not exists chats (id text primary key, json text not null, last_ts integer not null default 0);
 create table if not exists messages (id text primary key, chat_id text not null, ts integer not null, json text not null);
 create index if not exists messages_chat on messages (chat_id, ts);
+create index if not exists messages_ts on messages (ts); -- search without words, newest first: it stops at a page
+-- What people said, for search (./search.ts): each message's words, made searchable,
+-- under its rowid. The words themselves stay in messages.json. Written by putMessage,
+-- a few hundred at a time; a message that goes takes its words with it.
+create virtual table if not exists message_words using fts5(text, content='', contentless_delete=1, tokenize='trigram');
+create trigger if not exists message_words_gone after delete on messages begin delete from message_words where rowid = old.rowid; end;
 create table if not exists assists (id text primary key, chat_id text not null, msg_id text, json text not null);
 create index if not exists assists_msg on assists (msg_id);
 create table if not exists events (seq integer primary key autoincrement, json text not null);
@@ -84,6 +91,10 @@ export function openStore(home: string) {
     putChat: db.query('insert into chats (id, json, last_ts) values (?, ?, ?) on conflict(id) do update set json = excluded.json, last_ts = max(chats.last_ts, excluded.last_ts)'),
     msg: db.query<{ json: string }, [string]>('select json from messages where id = ?'),
     putMsg: db.query('insert into messages (id, chat_id, ts, json) values (?, ?, ?, ?) on conflict(id) do update set json = excluded.json'),
+    msgRow: db.query<{ row: number }, [string]>('select rowid as row from messages where id = ?'),
+    words: db.query('insert into message_words (rowid, text) values (?, ?)'),
+    rowThere: db.query<{ x: number }, [number]>('select 1 as x from messages where rowid = ?'),
+    unwords: db.query('delete from message_words where rowid = ?'),
     recent: db.query<{ json: string }, [string, number]>('select json from (select json, ts, rowid as r from messages where chat_id = ? order by ts desc, rowid desc limit ?) order by ts asc, r asc'),
     assist: db.query<{ json: string }, [string]>('select json from assists where id = ?'),
     assists: db.query<{ json: string }, []>('select json from assists'),
@@ -108,6 +119,51 @@ export function openStore(home: string) {
     expireOwed: db.query('delete from owed where at < ?'),
   }
 
+  // The words of a message for the index: what a person wrote, and the name of what they sent.
+  // Never the agent stream, nor what was deleted.
+  const wordsOf = (m: Json) => (m.author === 'agent' || m.deleted ? '' : searchable([m.text, m.attachment?.title].filter(Boolean).join('\n')))
+  // Words go in a few hundred at a time: one at a time, beside each message, an import
+  // of 186,000 took ten times as long. What is waiting goes in at 500, at the next turn
+  // of the event loop, before a search and on close, so a search never misses a message.
+  // (`had`: the message was there before, with words to take out.)
+  const waiting = new Map<number, { words: string; had: boolean }>()
+  let soon: ReturnType<typeof setTimeout> | null = null
+  const putWaiting = () => {
+    if (soon) clearTimeout(soon)
+    soon = null
+    if (!waiting.size) return
+    db.transaction(() => {
+      for (const [row, w] of waiting) {
+        if (w.had) q.unwords.run(row)
+        if (w.words && q.rowThere.get(row)) q.words.run(row, w.words) // gone again meanwhile: nothing
+      }
+    })()
+    waiting.clear()
+  }
+  const putMessage = (m: Json) => {
+    // Its row: the one it had, or the new one (`returning rowid` made every write three times as slow).
+    const had = q.msgRow.get(m.id)?.row
+    const put = q.putMsg.run(m.id, m.chatId, m.ts, JSON.stringify(m))
+    const row = had ?? Number(put.lastInsertRowid)
+    waiting.set(row, { words: wordsOf(m), had: waiting.get(row)?.had ?? had !== undefined })
+    if (waiting.size >= 500) putWaiting()
+    else soon ??= setTimeout(() => { try { putWaiting() } catch {} }, 0) // the store closed without close(): nothing to do
+  }
+  // Every message once: a store from before search, or from an older way of making words
+  // searchable. Then the messages a crash left without words (newer than any in the index).
+  const SEARCH_VERSION = '1'
+  const index = (rows: Iterable<{ row: number; json: string }>) => { for (const r of rows) { const w = wordsOf(JSON.parse(r.json)); if (w) q.words.run(r.row, w) } }
+  db.transaction(() => {
+    if (q.kvGet.get('search_words')?.value !== SEARCH_VERSION) {
+      db.run("insert into message_words (message_words) values ('delete-all')")
+      index(db.query<{ row: number; json: string }, []>('select rowid as row, json from messages').iterate())
+      q.kvSet.run('search_words', SEARCH_VERSION)
+    } else {
+      const top = db.query<{ r: number | null }, []>('select max(rowid) as r from message_words').get()?.r ?? 0
+      index(db.query<{ row: number; json: string }, [number]>('select rowid as row, json from messages where rowid > ?').iterate(top))
+    }
+  })()
+
   const toDevice = (r: { device_id: string; user_id: string; box_pub: string; sign_pub: string; name: string }): Device => ({ deviceId: r.device_id, userId: r.user_id, boxPub: r.box_pub, signPub: r.sign_pub, name: r.name })
 
   return {
@@ -127,7 +183,7 @@ export function openStore(home: string) {
 
     message: (id: string): Json | undefined => parse(q.msg.get(id)),
     messages: (chatId: string, limit = 200): Json[] => q.recent.all(chatId, limit).map(parse),
-    putMessage: (m: Json) => void q.putMsg.run(m.id, m.chatId, m.ts, JSON.stringify(m)),
+    putMessage,
     hasMessage: (id: string): boolean => !!q.hasMsg.get(id),
     // Which chat a message is in, without reading the message.
     chatOfMessage: (id: string): string | undefined => q.msgChat.get(id)?.chat_id,
@@ -199,7 +255,37 @@ export function openStore(home: string) {
     dropOwed: (userId: string, evId: string) => void q.dropOwed.run(userId, evId),
     expireOwed: (before: number) => void q.expireOwed.run(before),
 
-    close: () => db.close(),
+    // Messages people wrote in `chats`, newest first, that match: `match`, words for the index
+    // (FTS5); `contains`, words looked for in the text; `from`, any of these people; `has`, a kind
+    // from each group; `mentions`, @someone. Only before `before` and from `after` on. With `row`, to page on.
+    searchMessages: (o: { chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; before?: Place | null; limit: number }): { message: Json; row: number }[] => {
+      putWaiting()
+      // Without words for the index, across many chats: newest first by time, stopping at a page
+      // (the `+` keeps SQLite off the chat index, which would sort every message first).
+      const where = [`${!o.match && o.chats.length > 10 ? '+' : ''}m.chat_id in (select value from json_each(?))`, "ifnull(json_extract(m.json, '$.author'), '') != 'agent'", "json_extract(m.json, '$.deleted') is null"]
+      const args: (string | number)[] = [JSON.stringify(o.chats)]
+      const like = (s: string) => { where.push("json_extract(m.json, '$.text') like ? escape '!'"); args.push(`%${s.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
+      if (o.match) { where.push('m.rowid in (select rowid from message_words where message_words match ?)'); args.push(o.match) }
+      for (const w of o.contains || []) like(w)
+      for (const who of o.mentions || []) like(`@${who}`)
+      if (o.from) { where.push("json_extract(m.json, '$.from') in (select value from json_each(?))"); args.push(JSON.stringify(o.from)) }
+      for (const group of o.has || []) {
+        const any: string[] = []
+        for (const r of group.map((k) => HAS[k]).filter(Boolean) as HasRule[]) {
+          for (const l of r.labels || []) { any.push(`json_extract(m.json, '$.text') like ?`); args.push(`%[${l}%`) }
+          if (r.attachment) { any.push("json_extract(m.json, '$.attachment.type') = ?"); args.push(r.attachment) }
+          if (r.link) any.push("json_extract(m.json, '$.text') like '%http://%'", "json_extract(m.json, '$.text') like '%https://%'", "json_extract(m.json, '$.attachment.url') is not null")
+        }
+        where.push(any.length ? `(${any.join(' or ')})` : '0')
+      }
+      if (o.after) { where.push('m.ts >= ?'); args.push(o.after) }
+      if (o.before) { where.push('(m.ts, m.rowid) < (?, ?)'); args.push(o.before.ts, o.before.row) }
+      args.push(o.limit)
+      const sql = `select m.json, m.rowid as row from messages m where ${where.join(' and ')} order by m.ts desc, m.rowid desc limit ?`
+      return db.query<{ json: string; row: number }, (string | number)[]>(sql).all(...args).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+    },
+
+    close: () => { putWaiting(); db.close() },
   }
 }
 

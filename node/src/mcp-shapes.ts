@@ -1,4 +1,4 @@
-// The three tools that answer with lists (waffles_inbox, waffles_read, waffles_contacts):
+// The tools that answer with lists (waffles_inbox, waffles_read, waffles_search, waffles_contacts):
 // what they say and take, for `waffles mcp` (./mcp.ts). The defaults keep an answer to a few
 // thousand characters on an account with hundreds of chats and thousands of
 // WhatsApp people.
@@ -8,6 +8,7 @@ export const INBOX_DESCRIPTION = 'List the user\'s chats, most recent first, thi
 // about WhatsApp went to the settings tool, or to WhatsApp Web in a browser.
 export const LOCAL_INBOX_DESCRIPTION = `Start here when the user asks about their messages, including WhatsApp, Slack, Teams, Discord, iMessage and Telegram: try it before a browser or WhatsApp Web. ${INBOX_DESCRIPTION}`
 export const READ_DESCRIPTION = 'Read one chat the user lets you see: its newest messages, or pass `before` for older ones or `after` to start from a date. `history` says how many there are and how far back they go. For a question about a long period (a year, "ever"), read parts from all through it, such as some of each month with `after` and `before`, not just the newest page, and tell the user what you covered. Each message\'s `author` says whether a person (human) or an agent wrote it.'
+export const SEARCH_DESCRIPTION = 'Find messages by what they say, across every chat you may see: words, part of a word, or "a phrase", in any language. Filters as in Discord, Slack and WhatsApp, in the query or as fields: from:Sam or from:me, in:Family, has:photo|video|file|voice|sticker|link|poll|location, mentions:Sam, before:/after: a date, on:2026-05-01, during:2026-05, network:whatsapp. Newest first, with a snippet; open one in its place with waffles_read, its chat, and before or after set to its id. Use it before reading chats page by page to find something.'
 export const CONTACTS_DESCRIPTION = 'Find the user\'s contacts: people on Waffles by default, or WhatsApp people with network "whatsapp" and a query. Each comes with the user\'s tier for them and that tier\'s rules; pass `who` for one person\'s verified addresses on every channel and how to reach them there.'
 
 export function listShapes(z: any) {
@@ -26,6 +27,18 @@ export function listShapes(z: any) {
     before: z.union([z.string(), z.number()]).optional().describe('A message id (the `before` from the previous answer) or a time: read the messages older than it. Dates like 2026-04-01'),
     after: z.union([z.string(), z.number()]).optional().describe('A date or time, or a message id (the `after` from the previous answer): read from there on, oldest first. With `before`, only the messages between the two'),
   }
+  const SEARCH_SHAPE = {
+    query: z.string().max(300).optional().describe('Words, "a phrase", and filters: holiday dubai from:Sam has:photo during:2026-05'),
+    from: z.union([z.string(), z.array(z.string())]).optional().describe('Who wrote it: part of a name, a number, or "me"'),
+    chat: z.union([z.string(), z.array(z.string())]).optional().describe('A chat id from waffles_inbox, or part of a chat\'s name'),
+    has: z.union([z.string(), z.array(z.string())]).optional().describe('What it carries: photo, video, file, voice, sticker, link, poll, location, media'),
+    mentions: z.string().optional().describe('Someone it @mentions'),
+    network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram']).optional().describe('Only chats on this network'),
+    after: z.union([z.string(), z.number()]).optional().describe('From this date or time on'),
+    before: z.union([z.string(), z.number()]).optional().describe('Before this date or time'),
+    limit: z.number().int().min(1).max(50).optional().describe('How many (default 20)'),
+    cursor: z.string().optional().describe('`next` from the previous answer, for older matches'),
+  }
   const CONTACTS_SHAPE = {
     network: z.enum(['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram', 'all']).optional().describe('waffles (default): people on Waffles. whatsapp: people from the user\'s WhatsApp chats'),
     query: z.string().max(100).optional().describe('Part of a name, number or email'),
@@ -33,7 +46,7 @@ export function listShapes(z: any) {
     cursor: z.string().optional().describe('`next` from the previous answer'),
     who: z.string().min(1).max(200).optional().describe('One person: part of a name, an email, a @username or a contact id'),
   }
-  return { INBOX_SHAPE, READ_SHAPE, CONTACTS_SHAPE }
+  return { INBOX_SHAPE, READ_SHAPE, SEARCH_SHAPE, CONTACTS_SHAPE }
 }
 
 // waffles_invite: one person, or one link for a whole group chat.

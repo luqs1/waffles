@@ -34,6 +34,7 @@ import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
+import { hasKinds, parseQuery, snippet, splitWords } from './search'
 import { openStore, type Device, type Json, type Place } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
@@ -1412,6 +1413,78 @@ export async function startNode(opts: NodeOpts) {
       }
     },
 
+    // Find what people said, across every chat the agent may see (waffles_search):
+    // words, "a phrase", and filters as in Discord, Slack and WhatsApp (from:, in:,
+    // has:, mentions:, before:, after:, on:, during:, network:), in the query or as
+    // fields. Newest first, a page at a time; each result opens in its place with
+    // `read` and before/after set to its id. Chats the agent can't see are never
+    // searched; the agent stream never is (./store.ts).
+    search(p) {
+      const myId = needMe()
+      const q = parseQuery(String(p.query ?? ''))
+      const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]).map(String)
+      q.from.push(...list(p.from))
+      q.chats.push(...list(p.chat))
+      q.mentions.push(...list(p.mentions).map((m) => m.replace(/^@/, '')))
+      for (const h of list(p.has)) { const k = hasKinds(h); if (k) q.has.push(k); else q.unknown.push(`has:${h}`) }
+      const network = String(p.network ?? q.network ?? '').trim().toLowerCase()
+      if (!q.words.length && !q.from.length && !q.chats.length && !q.has.length && !q.mentions.length)
+        throw new RpcError('bad_request', 'Say what to look for: words, or a filter such as from:, in: or has:photo.')
+      const limit = Math.max(1, Math.min(Number(p.limit) || 20, 50))
+
+      // Which chats: the ones the agent may see, narrowed by network and `in:`.
+      const all = store.chats().filter((c) => !network || c.transport === network)
+      let pick = all
+      if (q.chats.length) {
+        const named = q.chats.map((v) => v.toLowerCase())
+        pick = all.filter((c) => q.chats.includes(c.id) || named.some((v) => String(c.title || '').toLowerCase().includes(v)))
+        if (!pick.length) return { results: [], note: `No chat is called ${q.chats.map((v) => `"${v}"`).join(' or ')}. waffles_inbox lists them.` }
+        if (!pick.some((c) => c.sees?.[myId])) throw new RpcError('sees_off', `You can't see ${pick.length === 1 ? `"${pick[0].title}"` : 'those chats'}. Their owner can switch them on in the Waffles panel.`)
+      }
+      const chats = new Map(pick.filter((c) => c.sees?.[myId]).map((c) => [c.id, c]))
+      const hidden = all.length - all.filter((c) => c.sees?.[myId]).length
+
+      // Who: "me", or part of a name, number, handle or email.
+      let from: string[] | null = null
+      if (q.from.length) {
+        const users = store.users()
+        from = [...new Set(q.from.flatMap((v) => {
+          const s = v.toLowerCase()
+          if (s === 'me' || s === 'you') return [myId]
+          return users.filter((u) => u.id === v || `${u.name || ''} ${u.handle || ''} ${u.email || ''}`.toLowerCase().includes(s)).map((u) => u.id)
+        }))]
+        if (!from.length) return { results: [], note: `No one called ${q.from.map((v) => `"${v}"`).join(' or ')} wrote in the chats here. waffles_contacts finds people.` }
+      }
+
+      const { match, short } = splitWords(q.words)
+      const [curTs, curRow] = String(p.cursor ?? '').split('|').map(Number)
+      const after = p.after ?? q.after
+      const before = p.cursor ? { ts: curTs, row: curRow } : placeAt(p.before ?? q.before, 'before')
+      const rows = store.searchMessages({ chats: [...chats.keys()], match, contains: short, from, has: q.has, mentions: q.mentions, after: after === undefined ? 0 : placeAt(after, 'after')?.ts ?? 0, before, limit: limit + 1 })
+      const page = rows.slice(0, limit)
+      const name = (id: string) => (id === myId ? `${store.user(id)?.name || 'You'} (you)` : store.user(id)?.name || id)
+      const last = page.at(-1)
+      return {
+        results: page.map(({ message: m }) => {
+          const c = chats.get(m.chatId)!
+          return {
+            chat: c.id,
+            title: [...String(c.title || '')].slice(0, INBOX_TITLE).join(''),
+            transport: c.transport,
+            id: m.id,
+            from: name(m.from),
+            text: snippet(String(m.text || m.attachment?.title || ''), q.words),
+            ts: m.ts,
+            time: new Date(m.ts).toISOString(),
+          }
+        }),
+        ...(rows.length > limit && last ? { more: true, next: `${last.message.ts}|${last.row}`, note: 'Older matches exist: call again with cursor: next.' } : {}),
+        ...(!page.length ? { note: 'Nothing matched. Try fewer words, part of a word, or a wider time.' } : {}),
+        searched: { chats: chats.size, ...(hidden ? { hiddenChats: hidden } : {}) },
+        ...(q.unknown.length ? { ignored: q.unknown } : {}),
+      }
+    },
+
     // The owner's own words, over our network or the chat's bridge. A call an
     // agent makes (`agent: true`) is held to the same "sees" rule as read:
     // it can't send into a chat hidden from it.
@@ -2148,7 +2221,7 @@ export async function startNode(opts: NodeOpts) {
     return await fn(name === 'fetch_file' && !from.person ? { ...p, agent: true } : p)
   }
   let lastSession = 0
-  const SESSION_METHODS = new Set(['read', 'agent_send', 'propose', 'free_busy', 'person'])
+  const SESSION_METHODS = new Set(['read', 'search', 'agent_send', 'propose', 'free_busy', 'person'])
   // When this contact's agent last sent anything on the agent stream (in our DM or any shared chat), or 0.
   function agentHeardFrom(userId: string): number {
     let last = 0
