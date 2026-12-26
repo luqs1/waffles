@@ -10,7 +10,7 @@ import { Database } from 'bun:sqlite'
 import { chmodSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ensureHome } from './paths'
-import { HAS, searchable, type HasRule } from './search'
+import { HAS, nearAt, searchable, type Fuzzy, type HasRule } from './search'
 
 // A place in a chat: a message's time and row. Row 0 comes before every message of that time.
 export type Place = { ts: number; row: number }
@@ -18,7 +18,11 @@ const asPlace = (at: number | Place): Place => (typeof at === 'number' ? { ts: a
 
 export type Json = Record<string, any>
 // What a search looks for (./search.ts makes it from a query): see searchMessages.
-export type SearchFilter = { chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; until?: number; before?: Place | null }
+export type SearchFilter = {
+  chats: string[]; match?: string | null; contains?: string[]; from?: string[] | null; has?: string[][]; mentions?: string[]; after?: number; until?: number; before?: Place | null
+  to?: { chats: string[]; people: string[] } | null; reply?: boolean; fuzzy?: Fuzzy[]
+  not?: { match?: string | null; contains?: string[]; from?: string[]; has?: string[][] }
+}
 
 const SCHEMA = `
 create table if not exists kv (key text primary key, value text);
@@ -123,6 +127,9 @@ export function openStore(home: string) {
 
   // The words of a message for the index: what a person wrote, and the name of what they sent.
   // Never the agent stream, nor what was deleted.
+  // Fuzzy search looks at no more than this many of the messages the index finds.
+  const FUZZY_SCAN = 20_000
+  const isNear = (words: string, fuzzy: Fuzzy[]) => fuzzy.every((f) => nearAt(words, f.word, f.edits) >= 0)
   const wordsOf = (m: Json) => (m.author === 'agent' || m.deleted ? '' : searchable([m.text, m.attachment?.title].filter(Boolean).join('\n')))
   // Words go in a few hundred at a time: one at a time, beside each message, an import
   // of 186,000 took ten times as long. What is waiting goes in at 500, at the next turn
@@ -167,6 +174,7 @@ export function openStore(home: string) {
   })()
 
   // The conditions of a search (searchMessages, searchCounts).
+  const TEXT = "ifnull(json_extract(m.json, '$.text'), '')"
   const searchWhere = (o: SearchFilter & { oldest?: boolean }) => {
     putWaiting()
     // Without words for the index, across many chats: by time, stopping at a page
@@ -178,15 +186,35 @@ export function openStore(home: string) {
     for (const w of o.contains || []) like(w)
     for (const who of o.mentions || []) like(`@${who}`)
     if (o.from) { where.push("json_extract(m.json, '$.from') in (select value from json_each(?))"); args.push(JSON.stringify(o.from)) }
-    for (const group of o.has || []) {
+    // One of the kinds in a group (a message without text has none of the labels).
+    const hasOne = (group: string[]) => {
       const any: string[] = []
       for (const r of group.map((k) => HAS[k]).filter(Boolean) as HasRule[]) {
-        for (const l of r.labels || []) { any.push("json_extract(m.json, '$.text') like ?"); args.push(`%[${l}%`) }
-        if (r.attachment) { any.push("json_extract(m.json, '$.attachment.type') = ?"); args.push(r.attachment) }
-        if (r.link) any.push("json_extract(m.json, '$.text') like '%http://%'", "json_extract(m.json, '$.text') like '%https://%'", "json_extract(m.json, '$.attachment.url') is not null")
+        for (const l of r.labels || []) { any.push(`${TEXT} like ?`); args.push(`%[${l}%`) }
+        if (r.attachment) { any.push("ifnull(json_extract(m.json, '$.attachment.type'), '') = ?"); args.push(r.attachment) }
+        if (r.link) any.push(`${TEXT} like '%http://%'`, `${TEXT} like '%https://%'`, "json_extract(m.json, '$.attachment.url') is not null")
       }
-      where.push(any.length ? `(${any.join(' or ')})` : '0')
+      return any.length ? `(${any.join(' or ')})` : '0'
     }
+    for (const group of o.has || []) where.push(hasOne(group))
+    if (o.reply) where.push("json_extract(m.json, '$.replyTo') is not null")
+    // To someone: in a chat with only them (not their own words), or a reply to them.
+    if (o.to) {
+      where.push(`((m.chat_id in (select value from json_each(?)) and ifnull(json_extract(m.json, '$.from'), '') not in (select value from json_each(?)))
+        or exists (select 1 from messages r where r.id = json_extract(m.json, '$.replyTo') and json_extract(r.json, '$.from') in (select value from json_each(?))))`)
+      args.push(JSON.stringify(o.to.chats), JSON.stringify(o.to.people), JSON.stringify(o.to.people))
+    }
+    // Fuzzy: messages with enough of each word's trigrams (searchMessages checks the rest).
+    for (const f of o.fuzzy || []) {
+      where.push(`m.rowid in (select rowid from (${f.grams.map(() => 'select rowid from message_words where message_words match ?').join(' union all ')}) group by rowid having count(*) >= ?)`)
+      args.push(...f.grams.map((g) => `"${g.replace(/"/g, '""')}"`), f.least)
+    }
+    // `-`: none of these.
+    const not = o.not || {}
+    if (not.match) { where.push('m.rowid not in (select rowid from message_words where message_words match ?)'); args.push(not.match) }
+    for (const w of not.contains || []) { where.push(`${TEXT} not like ? escape '!'`); args.push(`%${w.replace(/[!%_]/g, (c) => `!${c}`)}%`) }
+    if (not.from?.length) { where.push("ifnull(json_extract(m.json, '$.from'), '') not in (select value from json_each(?))"); args.push(JSON.stringify(not.from)) }
+    for (const group of not.has || []) where.push(`not ${hasOne(group)}`)
     if (o.after) { where.push('m.ts >= ?'); args.push(o.after) }
     if (o.until) { where.push('m.ts < ?'); args.push(o.until) }
     if (o.before) { where.push(`(m.ts, m.rowid) ${o.oldest ? '>' : '<'} (?, ?)`); args.push(o.before.ts, o.before.row) }
@@ -290,19 +318,38 @@ export function openStore(home: string) {
     // `oldest` first, and after `before` then), with `row`, to page on.
     searchMessages: (o: SearchFilter & { limit: number; oldest?: boolean }): { message: Json; row: number }[] => {
       const { where, args } = searchWhere(o)
-      const sql = `select m.json, m.rowid as row from messages m where ${where} order by m.ts ${o.oldest ? 'asc' : 'desc'}, m.rowid ${o.oldest ? 'asc' : 'desc'} limit ?`
-      return db.query<{ json: string; row: number }, (string | number)[]>(sql).all(...args, o.limit).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+      const sql = `select m.json, m.rowid as row from messages m where ${where} order by m.ts ${o.oldest ? 'asc' : 'desc'}, m.rowid ${o.oldest ? 'asc' : 'desc'}`
+      if (!o.fuzzy?.length) return db.query<{ json: string; row: number }, (string | number)[]>(`${sql} limit ?`).all(...args, o.limit).map((r) => ({ message: JSON.parse(r.json), row: r.row }))
+      // Fuzzy: the index finds messages with enough of the same trigrams, and of those (no
+      // more than FUZZY_SCAN), this keeps the ones with the words close enough.
+      const out: { message: Json; row: number }[] = []
+      let seen = 0
+      for (const r of db.query<{ json: string; row: number }, (string | number)[]>(sql).iterate(...args)) {
+        const message = JSON.parse(r.json)
+        if (isNear(wordsOf(message), o.fuzzy) && out.push({ message, row: r.row }) >= o.limit) break
+        if (++seen >= FUZZY_SCAN) break
+      }
+      return out
     },
     // How many match, in all (up to `cap`), by month and by chat: so a page of the newest
     // isn't taken for everything, and a long period can be covered month by month.
     searchCounts: (o: SearchFilter, cap = 50_000): { total: number; capped: boolean; months: [string, number][]; chats: [string, number][] } => {
       const { where, args } = searchWhere({ ...o, before: null, oldest: false })
-      const rows = db.query<{ month: string; chat: string; n: number }, (string | number)[]>(
-        `select strftime('%Y-%m', ts / 1000, 'unixepoch') as month, chat_id as chat, count(*) as n from (select m.ts, m.chat_id from messages m where ${where} order by m.ts desc limit ?) group by month, chat`,
-      ).all(...args, cap + 1)
+      type Row = { month: string; chat: string; n: number }
+      const month = "strftime('%Y-%m', m.ts / 1000, 'unixepoch')"
+      // Fuzzy: of the newest FUZZY_SCAN the index finds, the ones close enough (past that, a count of those).
+      let rows: Row[], capped: boolean
+      if (o.fuzzy?.length) {
+        const found = db.query<{ words: string; month: string; chat: string }, (string | number)[]>(`select concat_ws(char(10), json_extract(m.json, '$.text'), json_extract(m.json, '$.attachment.title')) as words, ${month} as month, m.chat_id as chat from messages m where ${where} order by m.ts desc limit ?`).all(...args, FUZZY_SCAN + 1)
+        rows = found.slice(0, FUZZY_SCAN).filter((r) => isNear(searchable(r.words), o.fuzzy!)).slice(0, cap).map((r) => ({ month: r.month, chat: r.chat, n: 1 }))
+        capped = found.length > FUZZY_SCAN || rows.length >= cap
+      } else {
+        rows = db.query<Row, (string | number)[]>(`select month, chat, count(*) as n from (select ${month} as month, m.chat_id as chat from messages m where ${where} order by m.ts desc limit ?) group by month, chat`).all(...args, cap + 1)
+        capped = rows.reduce((n, r) => n + r.n, 0) > cap
+      }
       const sum = (key: 'month' | 'chat') => { const t = new Map<string, number>(); for (const r of rows) t.set(r[key], (t.get(r[key]) || 0) + r.n); return t }
       const total = rows.reduce((n, r) => n + r.n, 0)
-      return { total: Math.min(total, cap), capped: total > cap, months: [...sum('month')].sort((a, b) => a[0].localeCompare(b[0])), chats: [...sum('chat')].sort((a, b) => b[1] - a[1]) }
+      return { total: Math.min(total, cap), capped, months: [...sum('month')].sort((a, b) => a[0].localeCompare(b[0])), chats: [...sum('chat')].sort((a, b) => b[1] - a[1]) }
     },
 
     close: () => { putWaiting(); db.close() },

@@ -34,7 +34,7 @@ import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { THIS, loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
-import { hasKinds, parseQuery, snippet, splitWords } from './search'
+import { fuzzyOf, hasKinds, parseQuery, snippet, spanOf, splitWords, type Fuzzy } from './search'
 import { openStore, type Device, type Json, type Place } from './store'
 import { policyGate } from './policy-gate'
 import { apiInfo } from './paths'
@@ -1424,20 +1424,22 @@ export async function startNode(opts: NodeOpts) {
       const q = parseQuery(String(p.query ?? ''))
       const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]).map(String)
       q.from.push(...list(p.from))
+      q.to.push(...list(p.to))
       q.chats.push(...list(p.chat))
       q.mentions.push(...list(p.mentions).map((m) => m.replace(/^@/, '')))
       for (const h of list(p.has)) { const k = hasKinds(h); if (k) q.has.push(k); else q.unknown.push(`has:${h}`) }
       const network = String(p.network ?? q.network ?? '').trim().toLowerCase()
-      if (!q.words.length && !q.from.length && !q.chats.length && !q.has.length && !q.mentions.length)
-        throw new RpcError('bad_request', 'Say what to look for: words, or a filter such as from:, in: or has:photo.')
+      if (!q.words.length && !q.from.length && !q.to.length && !q.chats.length && !q.has.length && !q.mentions.length && !q.is.length)
+        throw new RpcError('bad_request', 'Say what to look for: words, or a filter such as from:, to:, in: or has:photo.')
       const limit = Math.max(1, Math.min(Number(p.limit) || 20, 50))
 
-      // Which chats: the ones the agent may see, narrowed by network and `in:`.
-      const all = store.chats().filter((c) => !network || c.transport === network)
+      // Which chats: the ones the agent may see, narrowed by network, `is:dm` or `is:group`, `in:` and `-in:`.
+      const titled = (c: Json, values: string[]) => values.some((v) => c.id === v || String(c.title || '').toLowerCase().includes(v.toLowerCase()))
+      const kind = q.is.includes('dm') && !q.is.includes('group') ? 'dm' : q.is.includes('group') && !q.is.includes('dm') ? 'group' : null
+      const all = store.chats().filter((c) => (!network || c.transport === network) && (!kind || c.kind === kind) && !titled(c, q.not.chats))
       let pick = all
       if (q.chats.length) {
-        const named = q.chats.map((v) => v.toLowerCase())
-        pick = all.filter((c) => q.chats.includes(c.id) || named.some((v) => String(c.title || '').toLowerCase().includes(v)))
+        pick = all.filter((c) => titled(c, q.chats))
         if (!pick.length) return { results: [], note: `No chat is called ${q.chats.map((v) => `"${v}"`).join(' or ')}. waffles_inbox lists them.` }
         if (!pick.some((c) => c.sees?.[myId])) throw new RpcError('sees_off', `You can't see ${pick.length === 1 ? `"${pick[0].title}"` : 'those chats'}. Their owner can switch them on in the Waffles panel.`)
       }
@@ -1445,21 +1447,35 @@ export async function startNode(opts: NodeOpts) {
       const hidden = all.length - all.filter((c) => c.sees?.[myId]).length
 
       // Who: "me", or part of a name, number, handle or email.
-      let from: string[] | null = null
-      if (q.from.length) {
-        const users = store.users()
-        from = [...new Set(q.from.flatMap((v) => {
-          const s = v.toLowerCase()
-          if (s === 'me' || s === 'you') return [myId]
-          return users.filter((u) => u.id === v || `${u.name || ''} ${u.handle || ''} ${u.email || ''}`.toLowerCase().includes(s)).map((u) => u.id)
-        }))]
-        if (!from.length) return { results: [], note: `No one called ${q.from.map((v) => `"${v}"`).join(' or ')} wrote in the chats here. waffles_contacts finds people.` }
+      const users = q.from.length || q.to.length || q.not.from.length ? store.users() : []
+      const people = (values: string[]) => [...new Set(values.flatMap((v) => {
+        const s = v.toLowerCase()
+        if (s === 'me' || s === 'you') return [myId]
+        return users.filter((u) => u.id === v || `${u.name || ''} ${u.handle || ''} ${u.email || ''}`.toLowerCase().includes(s)).map((u) => u.id)
+      }))]
+      const noOne = (values: string[], did: string) => ({ results: [], note: `No one called ${values.map((v) => `"${v}"`).join(' or ')} ${did} in the chats here. waffles_contacts finds people.` })
+      const from = q.from.length ? people(q.from) : null
+      if (from && !from.length) return noOne(q.from, 'wrote')
+      // To them: their chats with only the user, and replies to what they said.
+      let to: { chats: string[]; people: string[] } | null = null
+      if (q.to.length) {
+        const ids = people(q.to)
+        if (!ids.length) return noOne(q.to, 'is')
+        to = { people: ids, chats: [...chats.values()].filter((c) => c.kind === 'dm' && ids.some((id) => c.members?.includes(id) && id !== myId)).map((c) => c.id) }
       }
 
-      const { match, short } = splitWords(q.words)
+      // Fuzzy: words of four letters or more, not in quotes, may be a typo or two away.
+      const fuzzy = p.fuzzy === true ? q.words.filter((w) => !q.exact.includes(w)).map(fuzzyOf).filter((f): f is Fuzzy => !!f) : []
+      const { match, short } = splitWords(q.words.filter((w) => !fuzzy.some((f) => f.word === w)))
+      const not = splitWords(q.not.words, true)
       // The period (dates, `on:`, `during:`), and where in it this page starts (`cursor`).
-      const when = (v: unknown, name: string) => (v === undefined ? 0 : placeAt(v, name)?.ts ?? 0)
-      const filter = { chats: [...chats.keys()], match, contains: short, from, has: q.has, mentions: q.mentions, after: when(p.after ?? q.after, 'after'), until: when(p.before ?? q.before, 'before') }
+      // A field may be a day, month or year, or how long ago (7d), as in the query: from its start.
+      const when = (v: unknown, name: string) => (v === undefined ? 0 : (typeof v === 'string' && spanOf(v)?.[0]) || (placeAt(v, name)?.ts ?? 0))
+      const filter = {
+        chats: [...chats.keys()], match, contains: short, from, to, fuzzy, has: q.has, mentions: q.mentions, reply: q.is.includes('reply'),
+        not: { match: not.match, contains: not.short, from: people(q.not.from), has: q.not.has },
+        after: when(p.after ?? q.after, 'after'), until: when(p.before ?? q.before, 'before'),
+      }
       const oldest = p.order === 'oldest'
       const [curTs, curRow] = String(p.cursor ?? '').split('|').map(Number)
       const rows = store.searchMessages({ ...filter, before: p.cursor ? { ts: curTs, row: curRow } : null, oldest, limit: limit + 1 })
@@ -1479,7 +1495,7 @@ export async function startNode(opts: NodeOpts) {
             transport: c.transport,
             id: m.id,
             from: name(m.from),
-            text: snippet(String(m.text || m.attachment?.title || ''), q.words),
+            text: snippet(String(m.text || m.attachment?.title || ''), q.words, 200, fuzzy),
             ts: m.ts,
             time: new Date(m.ts).toISOString(),
           }
@@ -1490,7 +1506,7 @@ export async function startNode(opts: NodeOpts) {
         ...(counts && !counts.capped && counts.chats.length > 1 ? { byChat: counts.chats.slice(0, 10).map(([id, n]) => ({ chat: id, title: [...String(chats.get(id)?.title || '')].slice(0, INBOX_TITLE).join(''), n })) } : {}),
         ...(rows.length > limit && last ? { more: true, next: `${last.message.ts}|${last.row}` } : {}),
         note: !page.length
-          ? 'Nothing matched. Try fewer words, part of a word, or a wider time.'
+          ? `Nothing matched. Try fewer words, part of a word, or a wider time${fuzzy.length || !q.words.some((w) => fuzzyOf(w)) ? '' : ', or fuzzy: true for a word that may be misspelt'}.`
           : `${counts ? `Showing ${page.length} of ${total}` : `${page.length} more`}, ${oldest ? 'oldest' : 'newest'} first.${rows.length > limit ? ' Pass cursor: next for more.' : ''}${counts?.capped ? ' That many is too many to go through: narrow it with from:, in:, has: or a time.' : counts && counts.months.length > 1 ? ' For a long period, use byMonth and during: (or order: "oldest"), not only the newest.' : ''}`,
         searched: { chats: chats.size, ...(hidden ? { hiddenChats: hidden } : {}) },
         ...(q.unknown.length ? { ignored: q.unknown } : {}),

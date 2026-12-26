@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { login } from '../src/login'
 import { startNode, type WafflesNode } from '../src/node'
 import { saveConfig } from '../src/paths'
-import { parseQuery, searchable, snippet, spanOf, splitWords } from '../src/search'
+import { fuzzyOf, nearAt, parseQuery, searchable, snippet, spanOf, splitWords } from '../src/search'
 import { openStore, type Store } from '../src/store'
 import { fakeServer, type FakeServer } from './fake-server'
 import { fakeWhatsApp, type FakeWhatsApp } from './fake-wa-local'
@@ -26,6 +26,37 @@ describe('reading a query', () => {
     expect(spanOf('2026')).toEqual([Date.UTC(2026, 0, 1), Date.UTC(2027, 0, 1)])
     expect(spanOf('soon')).toBeNull()
     expect(parseQuery('during:2026-05')).toMatchObject({ after: Date.UTC(2026, 4, 1), before: Date.UTC(2026, 5, 1) })
+  })
+
+  test('since:, until:, between:, and how long ago', () => {
+    const now = Date.UTC(2026, 11, 26, 15)
+    expect(parseQuery('since:2026-05 until:2026-06', now)).toMatchObject({ after: Date.UTC(2026, 4, 1), before: Date.UTC(2026, 6, 1) }) // until: takes in June
+    expect(parseQuery('between:2026-01..2026-03', now)).toMatchObject({ after: Date.UTC(2026, 0, 1), before: Date.UTC(2026, 3, 1) })
+    expect(parseQuery('after:7d', now).after).toBe(now - 7 * 86_400_000)
+    expect(parseQuery('since:3m', now).after).toBe(Date.UTC(2026, 8, 26, 15))
+    expect(parseQuery('on:yesterday', now)).toMatchObject({ after: Date.UTC(2026, 11, 25), before: Date.UTC(2026, 11, 26) })
+    expect(parseQuery('before:2026-03-01T09:00', now).before).toBe('2026-03-01T09:00') // a moment, or a message id: for the node
+    expect(parseQuery('between:2026', now).unknown).toEqual(['between:2026'])
+  })
+
+  test('to:, is:, and - to leave something out', () => {
+    const q = parseQuery('dinner -pizza -"too late" to:Sam is:group is:reply is:pinned -from:Mum -in:Work -has:link -to:Mum')
+    expect(q).toMatchObject({ words: ['dinner'], to: ['Sam'], is: ['group', 'reply'], not: { words: ['pizza', 'too late'], from: ['Mum'], chats: ['Work'], has: [['link']] } })
+    expect(q.unknown).toEqual(['is:pinned', '-to:Mum'])
+    expect(parseQuery('well-known - x').words).toEqual(['well-known', '-', 'x'])
+    expect(parseQuery('"exact" loose').exact).toEqual(['exact'])
+  })
+
+  test('fuzzy: a typo or two away, in words of four letters or more', () => {
+    expect(fuzzyOf('ok')).toBeNull()
+    expect(fuzzyOf('two words')).toBeNull()
+    expect(fuzzyOf('receive')).toMatchObject({ edits: 1, least: 1 })
+    expect(fuzzyOf('restaurant')).toMatchObject({ edits: 2 })
+    expect(nearAt('i recieve them', 'receive', 1)).toBeGreaterThan(0) // two letters swapped
+    expect(nearAt('the resturant', 'restaurant', 2)).toBeGreaterThan(0)
+    expect(nearAt('see you tommorow', 'tomorrow', 2)).toBeGreaterThan(0)
+    expect(nearAt('nothing like it', 'receive', 1)).toBe(-1)
+    expect(snippet(`${'blah '.repeat(100)}the resturant 🍝 ${'blah '.repeat(100)}`, [], 40, [fuzzyOf('restaurant')!])).toContain('resturant')
   })
 
   test('text is searchable without accents or case, in every script', () => {
@@ -168,6 +199,48 @@ describe('the index in node.db', () => {
   })
 })
 
+describe('leaving out, to:, replies and typos, in node.db', () => {
+  let home: string
+  let store: Store
+  const day = (d: number) => Date.UTC(2026, 5, d)
+  const find = (o: Partial<Parameters<Store['searchMessages']>[0]>) => store.searchMessages({ chats: ['wa:dm', 'wa:g'], limit: 50, ...o }).map((r) => r.message.id)
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), 'waffles-search-more-'))
+    store = openStore(home)
+    const put = (id: string, chatId: string, from: string, text: string, d: number, o = {}) => store.putMessage({ id, chatId, from, text, ts: day(d), ...o })
+    put('ask', 'wa:g', 'wa:sam', 'Which restaurant tonight?', 1)
+    put('ans', 'wa:g', 'u_me', 'The Italian one', 2, { replyTo: 'ask' })
+    put('late', 'wa:dm', 'u_me', 'Running late, sorry', 3)
+    put('fine', 'wa:dm', 'wa:sam', 'No worries 👍', 4)
+    put('typo', 'wa:g', 'wa:mum', 'I recieve the tickets tommorow', 5)
+    put('guests', 'wa:g', 'wa:mum', 'Receiving guests at the restaurant', 6)
+    put('pic', 'wa:g', 'wa:mum', '[Photo] restaurant menu', 7)
+  })
+  afterAll(() => { store.close(); rmSync(home, { recursive: true, force: true }) })
+
+  test('- leaves out words, short words, people and kinds', () => {
+    expect(find({ match: '"restaurant"' })).toEqual(['pic', 'guests', 'ask'])
+    expect(find({ match: '"restaurant"', not: { match: '"guests" OR "menu"' } })).toEqual(['ask'])
+    expect(find({ match: '"restaurant"', not: { has: [['photo']], from: ['wa:sam'] } })).toEqual(['guests'])
+    expect(find({ from: ['wa:sam'], not: { contains: ['👍'] } })).toEqual(['ask'])
+  })
+
+  test('to: is their chat with only the user, and replies to them; is:reply', () => {
+    expect(find({ to: { chats: ['wa:dm'], people: ['wa:sam'] } })).toEqual(['late', 'ans'])
+    expect(find({ reply: true })).toEqual(['ans'])
+  })
+
+  test('fuzzy finds a word misspelt either way, and counts only what it found', () => {
+    const fuzzy = (w: string) => ({ fuzzy: [fuzzyOf(w)!] })
+    expect(find(fuzzy('receive'))).toEqual(['guests', 'typo'])
+    expect(find(fuzzy('tomorrow'))).toEqual(['typo'])
+    expect(find(fuzzy('resturant'))).toEqual(['pic', 'guests', 'ask'])
+    expect(find({ ...fuzzy('resturant'), limit: 1 })).toEqual(['pic'])
+    expect(find({ ...fuzzy('resturant'), not: { has: [['photo']] } })).toEqual(['guests', 'ask'])
+    expect(store.searchCounts({ chats: ['wa:dm', 'wa:g'], ...fuzzy('receive') })).toMatchObject({ total: 2, capped: false })
+  })
+})
+
 describe('waffles_search in a node', () => {
   const ME = '447700900000@s.whatsapp.net'
   const MUM = '447700900111@s.whatsapp.net'
@@ -238,5 +311,26 @@ describe('waffles_search in a node', () => {
     expect((await ask({ query: 'skiing' })).note).toContain('Nothing matched')
     expect((await ask({ query: 'from:Nobody' })).note).toContain('No one called "Nobody"')
     await expect(ask({})).rejects.toMatchObject({ code: 'bad_request' })
+  })
+
+  test('to:, is:, -in:, since: and until:', async () => {
+    const texts = async (p: Record<string, unknown>) => (await ask(p)).results.map((m: any) => m.text)
+    expect(await texts({ query: 'to:Mum' })).toEqual(['Yes, flights are booked'])
+    expect(await texts({ to: 'Mum' })).toEqual(['Yes, flights are booked'])
+    expect(await texts({ query: 'holiday is:group' })).toEqual([]) // these are all chats with one person
+    expect(await texts({ query: 'holiday is:dm -in:Sam' })).toEqual(['Are we still going on holiday to Crete?'])
+    expect(await texts({ query: 'holiday since:2026-05-01 until:2026-05-01' })).toHaveLength(2)
+    expect(await texts({ query: 'holiday until:2026-04' })).toEqual([])
+    expect((await ask({ query: 'to:Nobody' })).note).toContain('No one called "Nobody"')
+  })
+
+  test('fuzzy only when asked, and suggested when nothing matched', async () => {
+    const miss = await ask({ query: 'holliday' })
+    expect(miss.results).toEqual([])
+    expect(miss.note).toContain('fuzzy: true')
+    const r = await ask({ query: 'holliday', fuzzy: true })
+    expect(r.results.map((m: any) => m.text)).toEqual(['Holiday photos!', 'Are we still going on holiday to Crete?'])
+    expect(r.total).toBe(2)
+    expect((await ask({ query: '"holliday"', fuzzy: true })).results).toEqual([]) // in quotes: as written
   })
 })
