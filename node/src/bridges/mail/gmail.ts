@@ -321,7 +321,9 @@ export class GmailReader implements MailReader {
     void this.sync()
   }
   private stopSync() { if (this.timer) clearInterval(this.timer); this.timer = null }
-  async stop() { this.stopSync(); await this.syncing?.catch(() => {}) }
+  // Stopped: the cache is closed too (cache() opens it again if needed), so nothing in the folder is held
+  // open: on Windows a file left open can't be removed or replaced.
+  async stop() { this.stopSync(); await this.syncing?.catch(() => {}); this.db?.close(); this.db = null }
 
   sync(): Promise<void> {
     if (this.syncing) return this.syncing
