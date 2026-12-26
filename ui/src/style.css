@@ -413,6 +413,14 @@ body:has(#waffles.inplace), html:has(#waffles.inplace) { height: auto; overflow:
 .ch-peers-c { display: grid; opacity: .8; }
 @container chat (max-width: 470px) { .ch-peers { padding-left: 2px; } }
 
+/* a group's description: one quiet line under the header, all of it when opened */
+.ch-desc { order: 11; flex-basis: 100%; min-width: 0; padding: 0 0 0 44px; font-size: 11.5px; color: var(--mute); }
+.ch-desc summary { cursor: pointer; list-style: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-desc summary::-webkit-details-marker { display: none; }
+.ch-desc[open] summary { white-space: pre-wrap; color: var(--ink2); max-height: 40vh; overflow-y: auto; padding-bottom: 2px; }
+.ch-desc small { display: block; padding-bottom: 2px; }
+@container chat (max-width: 470px) { .ch-desc { padding-left: 2px; } }
+
 /* what will be sent, on a proposal card */
 .prop-pl { margin: 8px 0 0; font-size: 12.5px; line-height: 1.42; color: var(--ink); }
 .pl-text { border-left: 2px solid var(--fb-accent); background: var(--bg2); border-radius: 0 8px 8px 0; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 168px; overflow-y: auto; }

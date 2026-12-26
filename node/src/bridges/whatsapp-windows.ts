@@ -87,7 +87,7 @@ const jidOf = (v: unknown): string => (typeof v === 'string' ? v : v && typeof v
 
 const STORES = ['message', 'chat', 'contact', 'group-metadata']
 const BLOBS = 'message-blobs'
-type Named = { seq: number; gone?: boolean; name?: string; shortName?: string; pushname?: string; verifiedName?: string; displayNameLID?: string; phoneNumber?: string; subject?: string; unread?: number; archive?: boolean }
+type Named = { seq: number; gone?: boolean; name?: string; shortName?: string; pushname?: string; verifiedName?: string; displayNameLID?: string; phoneNumber?: string; subject?: string; desc?: string; descTime?: number; descOwner?: string; unread?: number; archive?: boolean }
 type Slim = { id: string; type: string; t: number; author?: string; quotedStanzaID?: string; text?: string }
 
 class BridgeError extends Error {
@@ -104,6 +104,7 @@ type State = {
   account?: string | null
   waiting?: [key: string, seq: number, since: number][] // messages passed that couldn't be read yet: tried again
   checked?: 1 // this store was read by a version that loses none of them (older ones get one more full read)
+  described?: string[] // groups whose description was handed over: when one goes, that is said too
 }
 const WAIT_MS = 7 * 86400_000 // how long a message that can't be read is tried again
 const WAIT_MAX = 2000
@@ -378,6 +379,8 @@ export class WhatsAppWindowsBridge implements Bridge {
       seq: r.seq,
       name: pick('name'), shortName: pick('shortName'), pushname: pick('pushname'), verifiedName: pick('verifiedName'), displayNameLID: pick('displayNameLID'),
       phoneNumber: pick('phoneNumber') || jidOf(v?.phoneNumber) || undefined, subject: pick('subject'),
+      // A group's description (its rules, often), when it last changed and who changed it.
+      desc: pick('desc'), descTime: typeof v?.descTime === 'number' ? v.descTime : undefined, descOwner: jidOf(v?.descOwner) || pick('descOwner'),
       unread: typeof v?.unreadCount === 'number' ? v.unreadCount : 0, archive: !!v?.archive,
     })
     return true
@@ -545,7 +548,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     const latest = new Map<string, { seq: number; v: Slim | null }>()
     const later: LevelRecord[] = []
     const each = (store: string, r: LevelRecord) => {
-      if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
+      if (store !== 'message') { if (this.noteName(store, r) && (store === 'chat' || store === 'group-metadata')) changedChats.add(normJid(this.keyOf(r))); return }
       top = Math.max(top, r.seq)
       const k = hexKey(r.key)
       if ((latest.get(k)?.seq ?? -1) >= r.seq) return
@@ -617,7 +620,7 @@ export class WhatsAppWindowsBridge implements Bridge {
     const before = JSON.stringify(this.waitingState())
     for (const [k, w] of this.waiting) if (Date.now() - w.since > WAIT_MS) this.waiting.delete(k)
     const missed = await this.scan((store, r) => {
-      if (store !== 'message') { if (this.noteName(store, r) && store === 'chat') changedChats.add(normJid(this.keyOf(r))); return }
+      if (store !== 'message') { if (this.noteName(store, r) && (store === 'chat' || store === 'group-metadata')) changedChats.add(normJid(this.keyOf(r))); return }
       if (r.seq <= cursor && !this.waiting.size) return
       const k = hexKey(r.key)
       if (r.seq <= cursor && !(this.waiting.has(k) && r.seq >= this.waiting.get(k)!.seq)) return
@@ -669,18 +672,31 @@ export class WhatsAppWindowsBridge implements Bridge {
     return messages.filter((m) => !m.history).length
   }
 
-  // WhatsApp's own unread counts and archive flags: all of them after an
-  // import or a start, then those of chats whose record changed.
+  // WhatsApp's own unread counts and archive flags, and each group's description:
+  // all of them after an import or a start, then those of chats whose record changed.
   private chatsSent = false
+  // Nothing for a group without one (or whose record hasn't been seen); null for one whose
+  // description was handed over before and has gone (also while Waffles was closed).
+  private descriptionOf(jid: string, described: Set<string>): Pick<BridgedChatState, 'description'> {
+    const g = this.names['group-metadata'].get(jid)
+    if (!g) return {}
+    const text = str(g.gone ? '' : g.desc)
+    if (!text) return described.delete(jid) ? { description: null } : {}
+    described.add(jid)
+    const by = g.descOwner ? this.person(normJid(g.descOwner)).name : ''
+    return { description: { text, ...(g.descTime ? { at: g.descTime * 1000 } : {}), ...(by && by !== 'Someone' ? { by } : {}) } }
+  }
   private syncChats(changed: Set<string> | null) {
     const all = !changed || !this.chatsSent
     const chats: BridgedChatState[] = []
+    const described = new Set(this.state.described || [])
     for (const [jid, c] of this.names.chat) {
       if (c.gone || !(isDm(jid) || isGroup(jid)) || (!all && !changed!.has(jid))) continue
       const n = c.unread || 0
-      chats.push({ id: `wa:${jid}`, unread: n < 0 ? 1 : n, archived: !!c.archive })
+      chats.push({ id: `wa:${jid}`, unread: n < 0 ? 1 : n, archived: !!c.archive, ...(isGroup(jid) ? this.descriptionOf(jid, described) : {}) })
     }
     if (chats.length && !this.deliver({ network: 'whatsapp', messages: [], chats })) { this.retry = true; return }
+    if ([...described].sort().join() !== [...(this.state.described || [])].sort().join()) this.saveState({ described: [...described] })
     this.chatsSent = true
   }
 

@@ -95,7 +95,11 @@ export type BridgedPhoto = { data: Uint8Array; mime: string; preview?: boolean }
 // but stays out of totals. `readThereOnly`: the count is the network's alone and
 // only clears when the chat is read there (Waffles can't mark a WhatsApp chat
 // read), so opening it in Waffles leaves it as it is.
-export type BridgedChatState = { id: string; unread: number; archived?: boolean; marked?: boolean; muted?: boolean; readThereOnly?: boolean }
+export type BridgedChatState = {
+  id: string; unread: number; archived?: boolean; marked?: boolean; muted?: boolean; readThereOnly?: boolean
+  // A group's description, as its admins wrote it (null: it has none; absent: not known here). Someone else's words.
+  description?: { text: string; at?: number; by?: string } | null
+}
 
 // A bridge that follows a store (the local WhatsApp bridge) hands things over
 // in batches. The node answers whether it took the batch: `false` means "not
