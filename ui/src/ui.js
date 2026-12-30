@@ -341,7 +341,15 @@ export function mount(root, conn) {
         const o = c.kind === 'dm' && !net(c) && !c.draft ? other(c) : null
         return o?.id && conn.supports('tiers') ? `<button class="ch-who ch-who-b" data-person="${esc(o.id)}" title="About ${esc(o.name || 'them')}">${inner}</button>` : `<div class="ch-who">${inner}</div>`
       })()}
-      ${full}`
+      ${full}${descriptionHTML(c)}`
+  }
+  // A group's description (its rules, often): one line under the name, the whole of it on a click.
+  function descriptionHTML(c) {
+    const d = c.kind === 'group' && c.description?.text ? c.description : null
+    if (!d) return ''
+    const when = d.at ? new Date(d.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+    const who = [d.by && `by ${d.by}`, when && `changed ${when}`].filter(Boolean).join(', ')
+    return `<details class="ch-desc"${ui.descOpen === c.id ? ' open' : ''}><summary title="Group description">${esc(d.text)}</summary>${who ? `<small>${esc(who)}</small>` : ''}</details>`
   }
 
   // ───────────── messages ─────────────
@@ -1388,6 +1396,9 @@ export function mount(root, conn) {
   presses.look()
   new MutationObserver(() => presses.look()).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] })
   root.addEventListener('click', (e) => {
+    // A group's description, opened or closed: kept so when the header is drawn again.
+    const desc = e.target.closest('.ch-desc')
+    if (desc) ui.descOpen = desc.open ? null : chat()?.id || null // the click comes before the toggle
     const t = e.target.closest('button, a[data-url], [data-chat]')
     if (!presses.press(t, e)) return
     if (!t) {

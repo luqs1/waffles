@@ -184,6 +184,16 @@ export function unreadState(r: { unread: number | null; archived: number | null 
     readThereOnly: true,
   }
 }
+// What to say when nothing new can come in from the WhatsApp app: it is closed
+// (`running` false), or open and silent for `quietMs` awake. Null: all is well,
+// or we can't tell. Also for WhatsApp for Windows and ZapZap (./whatsapp-windows.ts).
+const ON_MAC = { app: 'WhatsApp', here: 'this Mac', linked: 'WhatsApp on this Mac' }
+export function appStalled(running: boolean | null, quietMs: number, quietAfterMs = 6 * 3600_000, w = ON_MAC): BridgeStatus['stalled'] {
+  if (running === false) return { code: 'wa_app_closed', message: `${w.app} isn't open on ${w.here}, so messages aren't updating. Open ${w.app} and they'll catch up.` }
+  if (running !== true || quietMs < quietAfterMs) return null
+  const h = Math.max(1, Math.round(quietMs / 3600_000))
+  return { code: 'wa_quiet', message: `${w.app} is open, but nothing has changed in it for ${h} hour${h === 1 ? '' : 's'}. If you're expecting messages, check that ${w.linked} is connected.` }
+}
 const stateKey = (s: BridgedChatState) => `${s.unread}|${s.archived ? 1 : 0}|${s.marked ? 1 : 0}|${s.muted ? 1 : 0}`
 
 const phoneOfJid = (jid: string) => (/^\d+@s\.whatsapp\.net$/.test(jid) ? jid.split('@')[0] : '')
@@ -577,14 +587,7 @@ export class WhatsAppLocalBridge implements Bridge {
   private watch(changed: boolean, dt: number) {
     if (changed) this.quietMs = 0
     else this.quietMs += Math.min(dt, 5 * (this.opts.pollMs ?? 1000)) // time asleep doesn't count
-    const running = this.appRunning()
-    const quietAfter = this.opts.quietAfterMs ?? 6 * 3600_000
-    let stalled: BridgeStatus['stalled'] = null
-    if (running === false) stalled = { code: 'wa_app_closed', message: "WhatsApp isn't open on this Mac, so messages aren't updating. Open WhatsApp and they'll catch up." }
-    else if (running === true && this.quietMs >= quietAfter) {
-      const h = Math.max(1, Math.round(this.quietMs / 3600_000))
-      stalled = { code: 'wa_quiet', message: `WhatsApp is open, but nothing has changed in it for ${h} hour${h === 1 ? '' : 's'}. If you're expecting messages, check that WhatsApp on this Mac is connected.` }
-    }
+    const stalled = appStalled(this.appRunning(), this.quietMs, this.opts.quietAfterMs)
     if ((stalled?.code || '') !== (this.st.stalled?.code || '')) {
       this.log(stalled ? `whatsapp: ${stalled.message}` : 'whatsapp: messages are updating again')
       this.setStatus({ stalled }, true)
