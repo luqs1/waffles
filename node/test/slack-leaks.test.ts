@@ -141,5 +141,6 @@ test('stored files: none has a token, except the keys file itself', async () => 
   }
   // The keys file holds exactly the person's own two keys, privately.
   expect(JSON.parse(readFileSync(keys, 'utf8'))).toEqual({ T0TEAM: { user: api.userToken, app: api.appToken } })
-  expect(statSync(keys).mode & 0o777).toBe(0o600)
+  // Windows has no Unix modes: files under the user's folder are private by Windows' own permissions.
+  if (process.platform !== 'win32') expect(statSync(keys).mode & 0o777).toBe(0o600)
 })

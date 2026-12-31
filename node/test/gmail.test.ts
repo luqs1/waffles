@@ -95,7 +95,8 @@ describe('signing in', () => {
 
   test('the secret is kept in a private file, and never handed out', async () => {
     const file = join(home, 'bridges', 'email-gmail', 'accounts.json')
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    // Windows has no Unix modes: files under the user's folder are private by Windows' own permissions.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(readFileSync(file, 'utf8')).toMatch(/"refresh":"rt-/)
     const r = new GmailReader({ home, client: g.client, endpoints: g.endpoints })
     expect(JSON.stringify(r.list())).not.toContain('rt-')

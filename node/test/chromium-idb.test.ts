@@ -15,7 +15,8 @@ import { LevelDbFolder, newest } from '../src/lib/leveldb'
 let ldb = ''
 beforeAll(() => {
   const dir = mkdtempSync(join(tmpdir(), 'waffles-idb-'))
-  const r = Bun.spawnSync(['tar', '-xzf', join(import.meta.dir, 'fixtures', 'chromium-idb', 'idb.tgz'), '-C', dir])
+  // The archive on stdin, inside the folder: no paths for tar, which on Windows (GNU tar, from Git) takes "C:" for another computer.
+  const r = Bun.spawnSync(['tar', '-xzf', '-'], { cwd: dir, stdin: readFileSync(join(import.meta.dir, 'fixtures', 'chromium-idb', 'idb.tgz')) })
   if (r.exitCode !== 0) throw new Error(r.stderr.toString())
   // The folder, not a macOS "._" sidecar of it (some tars write those out as files).
   ldb = join(dir, readdirSync(dir, { withFileTypes: true }).find((e) => e.isDirectory() && e.name.endsWith('.indexeddb.leveldb'))!.name)

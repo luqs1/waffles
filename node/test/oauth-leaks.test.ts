@@ -219,7 +219,8 @@ describe('Teams (Microsoft Graph) and Gmail on one node', () => {
     const { files, leaks } = storedLeaks(h.home, [...secrets, ...PLANTS], keys)
     expect(files.some((f) => f.endsWith('cache.sqlite'))).toBe(true)
     expect(leaks).toEqual([])
-    for (const k of keys) expect(statSync(k).mode & 0o777).toBe(0o600)
+    // Windows has no Unix modes: files under the user's folder are private by Windows' own permissions.
+    if (process.platform !== 'win32') for (const k of keys) expect(statSync(k).mode & 0o777).toBe(0o600)
   })
 })
 
