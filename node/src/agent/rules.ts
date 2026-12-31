@@ -102,6 +102,8 @@ export type Settings = {
   // 'model': a local System One decision model at contextSharingModel.
   contextSharing: ContextSharingMode
   contextSharingModel?: string // http://127.0.0.1:<port>: local only, so message text stays on this computer
+  // A line in the window when another person's agent replied to the owner's AI: who and when, never what.
+  replies: boolean
 }
 export const DEFAULT_SETTINGS: Settings = {
   on: false,
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
   derivedShare: 'close',
   workHours: { start: 9, end: 18 },
   contextSharing: 'off',
+  replies: true,
 }
 export const HARNESS_CHOICES = ['auto', 'claude', 'codex'] as const
 export const NETWORK_SOURCES = ['waffles', 'whatsapp', 'slack', 'teams', 'email', 'discord', 'imessage', 'telegram'] as const

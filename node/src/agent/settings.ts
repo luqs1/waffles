@@ -169,6 +169,12 @@ export function readSettings(ctx: SettingsCtx): Json {
       recommended: null,
     })
   }
+  settings.push({
+    key: 'agentReplies', label: 'When a friend\'s agent replies', value: s.replies,
+    explain: 'When your AI asked another person\'s agent something and their agent wrote back, the Waffles window shows one quiet line: "Sam\'s agent replied". Never what it said: ask your AI for that. No sound or pop-up.',
+    ifChanged: s.replies ? 'Off: the window stops showing the line. Their agents\' replies still reach your AI.' : 'On: the window shows the line again.',
+    recommended: true,
+  })
   if (billed) settings.push({
     key: 'apiSafetyCapUsdPerDay', label: 'API safety cap', value: s.apiUsdPerDay, spentToday: st.today.usd ?? 0,
     explain: `${which.cli!.says} So there is a hard cap on what it may spend a day (and $${s.apiUsdPerTurn} a turn). On a Claude or ChatGPT subscription this doesn't apply.`,
@@ -193,7 +199,7 @@ function detected(ctx: SettingsCtx): CliStatus[] {
 }
 
 // ── Change ───────────────────────────────────────────────────────────────
-const KEYS = ['alwaysOnAgent', 'harness', 'model', 'turnsPerDay', 'quietHours', 'learnFrom', 'shareWhatItWorksOut', 'calendar', 'documents', 'apiSafetyCapUsdPerDay', 'overlay', 'overlayStyle', 'overlayTint'] as const
+const KEYS = ['alwaysOnAgent', 'harness', 'model', 'turnsPerDay', 'quietHours', 'learnFrom', 'shareWhatItWorksOut', 'calendar', 'documents', 'apiSafetyCapUsdPerDay', 'overlay', 'overlayStyle', 'overlayTint', 'agentReplies'] as const
 const APP_NAMES: Record<string, string> = { whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord', teams: 'Teams' }
 function overlayAppsText(o: OverlaySetting) {
   const on = OVERLAY_APPS.filter((a) => o.apps[a]).map((a) => APP_NAMES[a])
@@ -330,6 +336,12 @@ export async function changeSettings(ctx: SettingsCtx, changes: unknown, confirm
       if (widened) needs.push({ key: 'overlay', why: `Waffles would draw over ${overlayAppsText(next)} on ${THIS}${process.platform === 'darwin' ? ', and the app would ask for Accessibility so it can' : '. It would'} see which chat is open there (the chat's name only; nothing is sent into those apps).` })
     }
   }
+  // Only what the window shows the owner: either way is safe.
+  if ('agentReplies' in c) {
+    if (typeof c.agentReplies !== 'boolean') throw new SettingsError('bad_request', 'agentReplies: true or false.')
+    if (c.agentReplies !== before.replies) { patch.replies = c.agentReplies; did.push(`a line when a friend's agent replies: ${c.agentReplies ? 'on' : 'off'}`) }
+  }
+
   if ('alwaysOnAgent' in c) {
     if (typeof c.alwaysOnAgent !== 'boolean') throw new SettingsError('bad_request', 'alwaysOnAgent: true or false.')
     if (c.alwaysOnAgent !== before.on) {

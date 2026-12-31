@@ -245,7 +245,7 @@ describe('waffles_settings on a node', () => {
   test('read: every setting has a value, a one-line explanation and what changing it does; no dollars on a subscription', async () => {
     const r = await rpc('settings', { action: 'read' })
     const keys = r.settings.map((s: any) => s.key)
-    expect(keys).toEqual(['alwaysOnAgent', 'harness', 'turnsPerDay', 'quietHours', 'learnFrom', 'shareWhatItWorksOut', 'calendar', 'documents', 'overlay', 'overlayStyle', 'overlayTint'])
+    expect(keys).toEqual(['alwaysOnAgent', 'harness', 'turnsPerDay', 'quietHours', 'learnFrom', 'shareWhatItWorksOut', 'calendar', 'documents', 'overlay', 'overlayStyle', 'overlayTint', 'agentReplies'])
     for (const s of r.settings) { expect(s.explain.length).toBeGreaterThan(20); expect(s.ifChanged.length).toBeGreaterThan(20) }
     expect(await value('quietHours')).toBe('off')
     expect(r.settings.find((s: any) => s.key === 'quietHours').explain).toContain('works through the night')
@@ -264,7 +264,7 @@ describe('waffles_settings on a node', () => {
     expect(g.steps[0]).toMatchObject({ recommended: true, needsConfirm: true })
     expect(g.steps[1].onThisComputer).toEqual(['Claude Code: on a subscription.', 'Codex: on a subscription.'])
     expect(g.steps[3].recommended).toBe('off')
-    expect(g.current.length).toBe(11) // with the overlay, its style and its tint (Mac app), off by default
+    expect(g.current.length).toBe(12) // with the overlay, its style and its tint (Mac app), off by default, and the line when a friend's agent replies
   })
 
   test('a narrowing or neutral change goes through without confirm', async () => {

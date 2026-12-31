@@ -17,6 +17,7 @@ import { accountHTML } from './account.js'
 import { agentRow, calendarHTML, calendarLine, cantRun } from './calendar.js'
 import { askHTML, askLine, cardAsksHTML, goLabel, inviteHTML, requestsHTML, waitingCount } from './requests.js'
 import { careful } from './careful.js'
+import { repliesLine } from './replies.js'
 
 const params = new URLSearchParams(location.search)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -57,6 +58,7 @@ export function mount(root, conn) {
     answering: new Set(), // requests on their way to the node
     doubt: null, // the question whether a chat is with the contact it counts as ("Not them?")
     apart: null, // the last chat said not to be with a contact, to take that back: { id, chat, user, was, now }
+    replies: { items: [] }, // other people's agents that wrote back to the owner's AI (node `agent_replies`): a dot on the chat
     variant: readVariants(), // see VARIANTS
     cueOpen: new Set(), // quiet cues the person opened
   }
@@ -222,10 +224,11 @@ export function mount(root, conn) {
     const busy = sees(c) && helpers.busy(S, c.id)[0]
     const on = c.id === ui.cur && layout() === 'full'
     const nm = c.kind === 'group' ? c.title : title(c)
+    const replied = ui.replies.items.find((r) => r.chat === c.id)
     return `<button class="li ${on ? 'on' : ''} ${n ? 'has-un' : ''}" data-chat="${esc(c.id)}">
       ${chatAv(c, compact ? 34 : 40)}
       <span class="li-main">
-        <span class="li-top"><b class="li-n">${esc(nm)}</b>${chip(net(c) || 'waffles')}${c.pinned && !compact ? `<span class="pin" title="Pinned">${I.pin}</span>` : ''}<time>${timeLabel(lastTs(c))}</time></span>
+        <span class="li-top"><b class="li-n">${esc(nm)}</b>${chip(net(c) || 'waffles')}${replied ? `<span class="li-ag" title="${esc(repliesLine([replied]))}" aria-label="${esc(repliesLine([replied]))}" role="img"></span>` : ''}${c.pinned && !compact ? `<span class="pin" title="Pinned">${I.pin}</span>` : ''}<time>${timeLabel(lastTs(c))}</time></span>
         <span class="li-sub"><span class="li-pv">${preview(c)}</span>${p ? `<span class="li-cb" title="${esc(HOST_NAME())} has something ready for you" aria-label="${esc(HOST_NAME())} has something ready for you" role="img">${mark(p.agents?.[0]?.harness, { state: 'ready', size: 16 })}</span>` : busy ? `<span class="li-cb" title="${esc(HOST_NAME())} is handling a message here" aria-label="${esc(HOST_NAME())} is handling a message here" role="img">${mark(busy.agents?.[0]?.harness, { state: CHIBI_STATE[busy.state], size: 16 })}</span>` : ''}${n ? unreadBadge(c, n) : ''}</span>
       </span>
     </button>`
@@ -244,6 +247,14 @@ export function mount(root, conn) {
     if (!force && Date.now() - digestAt < 3000) return
     digestAt = Date.now()
     conn.call('digest').then((r) => { ui.digest.items = Array.isArray(r?.items) ? r.items : []; renderList() }).catch(() => {})
+  }
+  // "Finn's agent replied" (replies.js): whose agent wrote back to the owner's AI, never what it said.
+  // A dot on that chat here; the "!" on the app's icon is the tray app's (node/win-app). Opening the chat clears both.
+  let repliesAt = 0
+  function loadReplies(force = false) {
+    if (!force && Date.now() - repliesAt < 3000) return
+    repliesAt = Date.now()
+    conn.call('agent_replies').then((r) => { ui.replies.items = Array.isArray(r?.items) ? r.items : []; renderList() }).catch(() => {})
   }
   function digestHTML() {
     const items = ui.digest.items
@@ -1020,6 +1031,8 @@ export function mount(root, conn) {
     if (!chat(id)) return
     const changed = id !== ui.cur
     ui.cur = id
+    // They've seen that this chat's agent replied: the dot and the app icon's "!" go.
+    if (ui.replies.items.some((r) => r.chat === id)) { ui.replies.items = ui.replies.items.filter((r) => r.chat !== id); conn.call('agent_replies', { op: 'seen', chat: id }).catch(() => {}) }
     photos.opened((S.messages[id] || []).map((m) => m.id))
     ui.view = 'chat'
     if (changed) { ui.replyTo = null; ui.observe = null }
@@ -1067,6 +1080,7 @@ export function mount(root, conn) {
     if (ev.type === 'resync' || ev.type === 'bridge') wrapped?.offer()
     if (ev.type === 'account' && ui.link?.yours?.data && !ui.link.yours.busy) conn.call('account', { op: 'read' }).then((data) => setAccount({ data }), () => {})
     if (ev.type === 'digest' || ev.type === 'agent') loadDigest(ev.type === 'digest')
+    if (ev.type === 'agent_replies' || (ev.type === 'message' && ev.message.author === 'agent')) loadReplies(true)
     // Agents talking (their messages, a suggestion or a sorted line) is when the digest changes; a panel fed by sync sees no digest event.
     if ((ev.type === 'message' && ev.message.author === 'agent') || ev.type === 'assist') { loadDigest(); clearTimeout(digestLater); digestLater = setTimeout(() => loadDigest(true), 20_000) }
     if (ev.type === 'bridge' && ev.status === 'linked') linkDone(ev.network, ev.account)
@@ -1294,8 +1308,9 @@ export function mount(root, conn) {
   if (!S.chats.length) refreshContacts()
   loadDigest(true)
   loadAgent().catch(() => {}) // so the settings menu is whole when it opens
+  loadReplies(true)
   if (params.get('person')) openPerson(params.get('person')) // debug: ?person=<user id> opens their card
-  setInterval(() => loadDigest(), 60_000)
+  setInterval(() => { loadDigest(); loadReplies() }, 60_000)
   // Show the connect buttons only where the host has the bridge tool.
   probeBridge((m, p) => conn.call(m, p)).then((ok) => {
     ui.canBridge = ok

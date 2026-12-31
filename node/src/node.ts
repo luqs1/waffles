@@ -1387,6 +1387,8 @@ export async function startNode(opts: NodeOpts) {
         fit++
       }
       msgs = after ? all.slice(0, fit) : all.slice(all.length - fit)
+      // Their agents' replies the AI now has: no longer news for the window (agentReplies).
+      seenReplies(chat.id, msgs.filter((m) => m.author === 'agent' && m.from !== myId))
       const older = !after && msgs.length ? store.messagesBefore(chat.id, store.placeOf(msgs[0].id)!, 1).length > 0 : false
       const next = after && msgs.length ? store.messagesAfter(chat.id, store.placeOf(msgs.at(-1)!.id)!, 1)[0] : undefined
       const newer = !!next && (!before || isBefore(next, before))
@@ -1980,7 +1982,7 @@ export async function startNode(opts: NodeOpts) {
       const linked: Json = {}
       // Bridges that are on, and ones that could be (WhatsApp is on this Mac but we aren't signed in yet).
       for (const [n, s] of Object.entries(bridgesState()) as [string, Json][]) if ((s.status && s.status !== 'unlinked') || s.available) linked[n] = s
-      return { version: VERSION, pid: process.pid, signedIn: !!me(), user: cfg.user ?? null, deviceId: cfg.deviceId ?? null, server: cfg.server, connected: conn.connected, seq: store.seq(), outbox: store.outbox().length, bridges: linked, busy: busyWith(), ...(ended.list.length ? { ended: ended.list } : {}), ...(me() ? { agent: runtime.status(), requests: { count: asks.count(), latest: asks.latest() ?? null } } : {}) }
+      return { version: VERSION, pid: process.pid, signedIn: !!me(), user: cfg.user ?? null, deviceId: cfg.deviceId ?? null, server: cfg.server, connected: conn.connected, seq: store.seq(), outbox: store.outbox().length, bridges: linked, busy: busyWith(), ...(ended.list.length ? { ended: ended.list } : {}), ...(me() ? { agent: runtime.status(), requests: { count: asks.count(), latest: asks.latest() ?? null }, replies: repliesNow() } : {}) }
     },
 
     // ── The always-on agent (agent/): the owner's controls ──
@@ -2056,6 +2058,16 @@ export async function startNode(opts: NodeOpts) {
       if (op === 'seen') { runtime.state.markSeen(p.id ? String(p.id) : undefined); return { ok: true, unseen: runtime.state.digest().length } }
       const items = runtime.state.digest({ all: op === 'all' || p.all === true, limit: Math.max(1, Math.min(Number(p.limit) || 50, 200)) })
       return { items, unseen: runtime.state.digest().length }
+    },
+
+    // "Sam's agent replied": who wrote back to the owner's AI, how often and when, never what (agentReplies).
+    // The tray app gets the same in `status` (replies), for the "!" on its icon.
+    // op: list (the default), seen (all, or one `chat`), on or off (the window's switch; also waffles_settings' agentReplies).
+    agent_replies(p) {
+      needMe()
+      if (p.op === 'on' || p.op === 'off') { runtime.state.saveSettings({ replies: p.op === 'on' }); emit({ type: 'agent_replies' }, false) }
+      if (p.op === 'seen') for (const r of agentReplies()) if (!p.chat || r.chat === String(p.chat)) seenReplies(r.chat, [{ ts: r.at }])
+      return repliesNow()
     },
 
     // The year as a story (wrapped.ts), and saving one of its pictures. The Mac app saves
@@ -2340,6 +2352,43 @@ export async function startNode(opts: NodeOpts) {
     later(everyDay, 30 * 60_000)
   }
   let lastSession = 0
+  // ── A friend's agent replied ──
+  // The owner's AI, in a session, sent something on the agent stream, and another
+  // person's agent wrote back. The window says so: whose agent, how many times,
+  // when. Never what it said: people don't see the agent stream (docs/permissions.md),
+  // so to know, they ask their AI. It stops being news when their AI reads the chat
+  // or they mark it read. Notes their agents start (no question from ours) aren't
+  // replies: the always-on agent decides which of those reach the digest.
+  const REPLIES_FOR = 7 * 86400_000
+  const repliesSeen = (chatId: string) => Number(store.get(`agent_replies_seen:${chatId}`) || 0)
+  function seenReplies(chatId: string, msgs: { ts?: unknown }[]) {
+    const at = Math.max(0, ...msgs.map((m) => Number(m.ts) || 0))
+    if (at <= repliesSeen(chatId)) return
+    store.set(`agent_replies_seen:${chatId}`, String(at))
+    emit({ type: 'agent_replies' }, false)
+  }
+  function agentReplies(): { chat: string; from: { id: string; name: string }[]; count: number; at: number }[] {
+    const myId = needMe()
+    const out: { chat: string; from: { id: string; name: string }[]; count: number; at: number }[] = []
+    for (const c of store.chats()) {
+      if (c.transport !== 'waffles') continue
+      const list = store.messages(c.id, 100)
+      // The owner's AI in a session asked; an always-on agent's turns carry an intent.
+      const asked = Math.max(0, ...list.filter((m) => m.from === myId && m.author === 'agent' && !m.intent).map((m) => m.ts))
+      if (!asked) continue
+      const after = Math.max(asked, repliesSeen(c.id), Date.now() - REPLIES_FOR)
+      const got = list.filter((m) => m.author === 'agent' && m.from !== myId && m.ts > after)
+      if (!got.length) continue
+      const from = [...new Set(got.map((m) => m.from as string))].map((id) => ({ id, name: store.user(id)?.name || 'Someone' }))
+      out.push({ chat: c.id, from, count: got.length, at: got[got.length - 1].ts })
+    }
+    return out.sort((a, b) => b.at - a.at)
+  }
+  // What the window and the tray app show (the tray's "!", on Windows): nothing when it's switched off.
+  function repliesNow() {
+    const on = runtime.state.settings().replies !== false
+    return { on, items: on ? agentReplies() : [] }
+  }
   const SESSION_METHODS = new Set(['read', 'agent_send', 'propose', 'free_busy', 'person'])
   // When this contact's agent last sent anything on the agent stream (in our DM or any shared chat), or 0.
   function agentHeardFrom(userId: string): number {
