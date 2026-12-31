@@ -53,11 +53,13 @@ export const spawnRunner: Runner = async (argv, o) => {
 }
 
 const has = (p: string | undefined | null) => { if (!p) return false; try { return statSync(p).size > 0 } catch { return false } }
+// The person's home folder. Windows apps usually have no HOME, only USERPROFILE.
+export const homeOf = (env: Record<string, string | undefined>) => env.HOME || env.USERPROFILE || ''
 
-// Where `claude` is: $WAFFLES_CLAUDE, ~/.local/bin/claude (the native installer's), or PATH.
+// Where `claude` is: $WAFFLES_CLAUDE, ~/.local/bin/claude (the native installer's; claude.exe on Windows), or PATH.
 export function findClaude(env: Record<string, string | undefined> = process.env): string | null {
-  const home = env.HOME || ''
-  for (const p of [env.WAFFLES_CLAUDE, home && join(home, '.local', 'bin', 'claude'), home && join(home, '.claude', 'local', 'claude')]) if (has(p)) return p as string
+  const home = homeOf(env)
+  for (const p of [env.WAFFLES_CLAUDE, home && join(home, '.local', 'bin', 'claude'), home && join(home, '.local', 'bin', 'claude.exe'), home && join(home, '.claude', 'local', 'claude')]) if (has(p)) return p as string
   if (env.WAFFLES_CLAUDE !== undefined) return null // pinned (tests): don't look further
   return Bun.which('claude', { PATH: env.PATH || process.env.PATH || '' })
 }
@@ -66,7 +68,7 @@ export function findCodex(env: Record<string, string | undefined> = process.env)
   if (env.WAFFLES_CODEX !== undefined) return has(env.WAFFLES_CODEX) ? env.WAFFLES_CODEX! : null
   const onPath = Bun.which('codex', { PATH: env.PATH || process.env.PATH || '' })
   if (onPath) return onPath
-  const home = env.HOME || ''
+  const home = homeOf(env)
   for (const p of ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', home && join(home, '.local', 'bin', 'codex'), home && join(home, '.npm-global', 'bin', 'codex')]) if (has(p)) return p as string
   return null
 }
@@ -106,7 +108,7 @@ export const CODEX_MUST_DISABLE = ['shell_tool', 'view_image'] as const
 // answers someone else's agent must not see the person's own notes, so
 // with one there Codex can't run the always-on agent.
 export function codexGlobalInstructions(env: Record<string, string | undefined>): string | null {
-  const dir = env.CODEX_HOME || (env.HOME ? join(env.HOME, '.codex') : '')
+  const dir = env.CODEX_HOME || (homeOf(env) ? join(homeOf(env), '.codex') : '')
   if (!dir) return null
   for (const f of ['AGENTS.override.md', 'AGENTS.md']) {
     const p = join(dir, f)
@@ -137,7 +139,7 @@ export async function detectCodex(bin: string | null, env: Record<string, string
   const missing = CODEX_MUST_DISABLE.filter((f) => !features.includes(f))
   if (missing.length) return { ...base, installed: true, signedIn: true, billing, ...(plan ? { plan } : {}), usable: false, features, why: `This version of Codex can't switch off its ${missing.join(' and ')} tool${missing.length > 1 ? 's' : ''}, so Waffles won't run turns on it. Update Codex (\`brew upgrade codex\` or \`npm i -g @openai/codex\`).`, says }
   const agentsMd = codexGlobalInstructions(env)
-  if (agentsMd) return { ...base, installed: true, signedIn: true, billing, ...(plan ? { plan } : {}), usable: false, features, why: `Codex would read your own instructions file (${agentsMd.replace(env.HOME || '\0', '~')}) into every turn, including turns that answer other people's agents, and it has no switch to skip it. Use Claude Code, or rename that file, to run the always-on agent on Codex.`, says }
+  if (agentsMd) return { ...base, installed: true, signedIn: true, billing, ...(plan ? { plan } : {}), usable: false, features, why: `Codex would read your own instructions file (${agentsMd.replace(homeOf(env) || '\0', '~')}) into every turn, including turns that answer other people's agents, and it has no switch to skip it. Use Claude Code, or rename that file, to run the always-on agent on Codex.`, says }
   return { ...base, installed: true, signedIn: true, billing, ...(plan ? { plan } : {}), usable: true, features, says }
 }
 
