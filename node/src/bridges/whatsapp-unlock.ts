@@ -51,6 +51,26 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true })
 const detached = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => { spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, ...(env ? { env } : {}) }).unref() }
 
+// Is WhatsApp for Windows (or ZapZap) running? Null when we can't tell.
+// Signed in, WhatsApp for Windows only hides when its window is closed, and
+// keeps writing its store: closed here means it has quit.
+type Ran = { status: number | null; stdout?: string | null; error?: Error }
+function runningQuery(app: 'windows' | 'zapzap', env: NodeJS.ProcessEnv): { cmd: string[]; answer: (r: Ran) => boolean | null } {
+  if (app === 'windows') return { cmd: ['tasklist.exe', '/FI', 'IMAGENAME eq WhatsApp.Root.exe', '/NH'], answer: (r) => r.error || r.status !== 0 ? null : /WhatsApp\.Root\.exe/i.test(r.stdout || '') }
+  if (zapzapIsFlatpak(env)) return { cmd: ['flatpak', 'ps', '--columns=application'], answer: (r) => r.error || r.status !== 0 ? null : (r.stdout || '').split('\n').some((l) => l.trim() === ZAPZAP_FLATPAK) }
+  return { cmd: ['pgrep', '-x', 'zapzap'], answer: (r) => r.status === 0 ? true : r.status === 1 ? false : null } // 1: none
+}
+const whatsappRunning = (app: 'windows' | 'zapzap', env: NodeJS.ProcessEnv) => { const q = runningQuery(app, env); return q.answer(run(q.cmd[0], q.cmd.slice(1))) === true }
+// The same without holding up the node, for the reader (./whatsapp-windows.ts).
+export async function whatsappRunningLater(app: 'windows' | 'zapzap', env = process.env): Promise<boolean | null> {
+  try {
+    const q = runningQuery(app, env)
+    const p = Bun.spawn(q.cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', windowsHide: true })
+    const stdout = await new Response(p.stdout).text()
+    return q.answer({ status: await p.exited, stdout })
+  } catch { return null }
+}
+
 export type UnlockSteps = {
   running: () => boolean
   stop: () => void | Promise<unknown> // close it the way its own Exit does
@@ -134,7 +154,7 @@ export function windowsSteps(env = process.env): UnlockSteps {
     show: open,
     // No /F: that sends its windows a close message. Signed out, it exits on that; signed in, it only hides.
     ask: () => void run('taskkill.exe', ['/IM', 'WhatsApp.Root.exe']),
-    running: () => /WhatsApp\.Root\.exe/i.test(run('tasklist.exe', ['/FI', 'IMAGENAME eq WhatsApp.Root.exe', '/NH']).stdout || ''),
+    running: () => whatsappRunning('windows', env),
     stop: () => psNow(EXIT, 25_000),
     saving: () => existsSync(lock),
     // With the port: as the person would open it. Without (the last start): minimised
@@ -154,7 +174,7 @@ export function zapzapSteps(env = process.env): UnlockSteps {
   const flatpak = zapzapIsFlatpak(env)
   if (!flatpak && run('which', ['zapzap']).status !== 0) throw new CaptureError('wa_not_installed', "ZapZap isn't on this computer.")
   return {
-    running: () => (flatpak ? (run('flatpak', ['ps', '--columns=application']).stdout || '').split('\n').some((l) => l.trim() === ZAPZAP_FLATPAK) : run('pgrep', ['-x', 'zapzap']).status === 0),
+    running: () => whatsappRunning('zapzap', env),
     // ZapZap quits properly on SIGTERM, saving as it goes. Its own process, by name, in a Flatpak too:
     // `flatpak kill` gives it no chance to save.
     stop: () => void run('pkill', ['-TERM', '-u', String(process.getuid?.() ?? ''), '-x', 'zapzap']),
